@@ -60,12 +60,17 @@ export function screeningAnalysisFields(result: ScreeningResult) {
  * Keep every model's vote of the screening as its own row, apart from the votes of a
  * later full-text analysis, which rewrites the analysis record.
  */
-export async function saveScreeningVotes(analysisId: string, result: ScreeningResult) {
+export async function saveScreeningVotes(
+  analysisId: string,
+  result: ScreeningResult,
+  runId: string | null = null,
+) {
   await persistVotingData(
     analysisId,
     result.inclusion_criteria || [],
     result.exclusion_criteria || [],
     "SCREENING",
+    runId,
   );
 }
 
@@ -76,6 +81,7 @@ export async function saveScreeningVotes(analysisId: string, result: ScreeningRe
 export async function saveScreeningResult(
   source: { id: string; importBatchId: string | null },
   result: ScreeningResult,
+  runId: string | null = null,
 ) {
   const outcome = screeningOutcome(result);
   const analysis = screeningAnalysisFields(result);
@@ -96,7 +102,7 @@ export async function saveScreeningResult(
   });
 
   if (updated.analysis) {
-    await saveScreeningVotes(updated.analysis.id, result);
+    await saveScreeningVotes(updated.analysis.id, result, runId);
   }
 
   if (source.importBatchId && outcome !== "review") {
@@ -106,4 +112,5 @@ export async function saveScreeningResult(
         outcome === "include" ? { relevant: { increment: 1 } } : { irrelevant: { increment: 1 } },
     });
   }
+  return outcome;
 }

@@ -31,6 +31,8 @@ export interface PaperVotes {
       reasoning: string | null;
       error: string | null;
       createdAt: Date;
+      /** The screening run that cast the vote (null for votes from before runs were kept) */
+      runId?: string | null;
     }[];
   } | null;
 }
@@ -61,6 +63,7 @@ export const VOTES_CSV_HEADER = [
   "error",
   "reasoning",
   "voted_at",
+  "run_id",
 ];
 
 /**
@@ -116,6 +119,7 @@ export function votesCsv(papers: PaperVotes[]): string {
         vote.error,
         vote.reasoning,
         vote.createdAt.toISOString(),
+        vote.runId,
       ]);
     }
   }

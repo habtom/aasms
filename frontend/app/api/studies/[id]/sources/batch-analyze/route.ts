@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import {
+  commonImportBatch,
+  countRunOutcome,
+  currentSetup,
+  finishRunRecord,
+  startRunRecord,
+  type RunOutcome,
+} from "@/lib/services/screening/run-record";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";
 import {
   getChosenMetadata,
@@ -30,6 +38,29 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
 
     console.log("[batch-analyze] found sources", { studyId, count: pendingSources.length });
+
+    // The full-text screening is one run: its set-up and criteria are those of the study
+    const firstStudy = pendingSources[0]?.study;
+    const record =
+      pendingSources.length > 0
+        ? await startRunRecord({
+            studyId,
+            stage: "FULL_TEXT",
+            trigger: "full_text",
+            paperCount: pendingSources.length,
+            importBatchId: commonImportBatch(pendingSources),
+            criteria: {
+              researchQuestions: firstStudy?.researchQuestions?.map((rq) => rq.question) || [],
+              inclusionCriteria:
+                firstStudy?.parameters?.inclusionCriteria?.map((c) => c.criterion) || [],
+              exclusionCriteria:
+                firstStudy?.parameters?.exclusionCriteria?.map((c) => c.criterion) || [],
+            },
+            setup: await currentSetup(),
+          })
+        : null;
+    const count = (outcome: RunOutcome) =>
+      record ? countRunOutcome(record.id, outcome).catch(() => {}) : Promise.resolve();
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -70,6 +101,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                   message: "No content available for analysis",
                 });
                 errorCount++;
+                await count("failed");
                 continue;
               }
 
@@ -136,6 +168,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                   analysis.id,
                   normalized.inclusionCriteria,
                   normalized.exclusionCriteria,
+                  "FULL_TEXT",
+                  record?.id ?? null,
                 );
               }
 
@@ -147,8 +181,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
               if (newStatus === "ANALYZING_CLASSIFICATION") {
                 includedCount.value++;
+                await count("include");
               } else {
                 excludedCount.value++;
+                await count("exclude");
               }
 
               successCount++;
@@ -168,6 +204,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               });
             } catch (itemError) {
               errorCount++;
+              await count("failed");
               console.error("[batch-analyze] error processing source", {
                 sourceId: source.id,
                 error: itemError instanceof Error ? itemError.message : String(itemError),
@@ -209,6 +246,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         } catch (error) {
           console.error("[batch-analyze] stream error", error);
           controller.error(error);
+        } finally {
+          if (record) {
+            await finishRunRecord(
+              record.id,
+              successCount + errorCount,
+              pendingSources.length,
+            ).catch((e) => console.error("[batch-analyze] could not close the run record", e));
+          }
         }
       },
     });

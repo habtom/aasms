@@ -7,6 +7,12 @@ import {
   screeningSourceFields,
 } from "@/lib/api-utils/screening-persistence";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
+import {
+  countRunOutcome,
+  currentSetup,
+  finishRunRecord,
+  startRunRecord,
+} from "@/lib/services/screening/run-record";
 
 export async function POST(
   request: NextRequest,
@@ -57,7 +63,8 @@ export async function POST(
         source.study.parameters?.exclusionCriteria.map((ic) => ic.criterion) || [],
     };
 
-    // 3. Call Python analysis
+    // 3. Call Python analysis, noting the set-up it runs with
+    const setup = await currentSetup();
     const response = await fetch(`${PYTHON_SERVICE_URL}/api/import/check-relevance`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -78,6 +85,19 @@ export async function POST(
     }
 
     const result: ScreeningResult = await response.json();
+    const record = await startRunRecord({
+      studyId,
+      stage: "SCREENING",
+      trigger: "single",
+      paperCount: 1,
+      importBatchId: source.importBatchId,
+      criteria: {
+        researchQuestions: payload.research_questions,
+        inclusionCriteria: payload.inclusion_criteria,
+        exclusionCriteria: payload.exclusion_criteria,
+      },
+      setup,
+    });
 
     // 4. Update Source Result
     const outcome = screeningOutcome(result);
@@ -105,8 +125,10 @@ export async function POST(
       select: { analysis: { select: { id: true } } },
     });
     if (updated.analysis) {
-      await saveScreeningVotes(updated.analysis.id, result);
+      await saveScreeningVotes(updated.analysis.id, result, record.id);
     }
+    await countRunOutcome(record.id, outcome);
+    await finishRunRecord(record.id, 1, 1);
 
     // 5. Update Batch Stats. A paper to review counts as neither relevant nor irrelevant.
     if (source.importBatchId && outcome !== "review") {

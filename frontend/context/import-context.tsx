@@ -151,49 +151,52 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Runs the title and abstract screening of the papers and counts the results as they come. */
-  const screenSources = useCallback(async (studyId: string, sourceIds: string[]) => {
-    const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceIds }),
-    });
+  const screenSources = useCallback(
+    async (studyId: string, sourceIds: string[], trigger: "import" | "resume" = "import") => {
+      const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceIds, trigger }),
+      });
 
-    if (!streamRes.ok) {
-      const body = await streamRes.json().catch(() => ({}));
-      throw new Error(body.error || "Streaming analysis failed");
-    }
-    if (!streamRes.body) throw new Error("No response body");
-
-    const reader = streamRes.body.getReader();
-
-    for await (const line of readNdjsonLines(reader)) {
-      let event: { type?: string; result?: ScreeningResult };
-      try {
-        event = JSON.parse(line);
-      } catch (e) {
-        console.error("Error parsing stream event", e);
-        continue;
+      if (!streamRes.ok) {
+        const body = await streamRes.json().catch(() => ({}));
+        throw new Error(body.error || "Streaming analysis failed");
       }
+      if (!streamRes.body) throw new Error("No response body");
 
-      if (event.type === "progress" && event.result) {
-        const outcome = screeningOutcome(event.result);
+      const reader = streamRes.body.getReader();
 
-        setProgress((prev) => ({
-          ...prev,
-          processed: (prev.processed || 0) + 1,
-          included: outcome === "include" ? prev.included + 1 : prev.included,
-          excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
-          needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
-        }));
-      } else if (event.type === "error") {
-        setProgress((prev) => ({
-          ...prev,
-          processed: (prev.processed || 0) + 1,
-          errors: prev.errors + 1,
-        }));
+      for await (const line of readNdjsonLines(reader)) {
+        let event: { type?: string; result?: ScreeningResult };
+        try {
+          event = JSON.parse(line);
+        } catch (e) {
+          console.error("Error parsing stream event", e);
+          continue;
+        }
+
+        if (event.type === "progress" && event.result) {
+          const outcome = screeningOutcome(event.result);
+
+          setProgress((prev) => ({
+            ...prev,
+            processed: (prev.processed || 0) + 1,
+            included: outcome === "include" ? prev.included + 1 : prev.included,
+            excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
+            needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
+          }));
+        } else if (event.type === "error") {
+          setProgress((prev) => ({
+            ...prev,
+            processed: (prev.processed || 0) + 1,
+            errors: prev.errors + 1,
+          }));
+        }
       }
-    }
-  }, []);
+    },
+    [],
+  );
 
   const resumeScreening = useCallback(
     async (studyId: string, sourceIds: string[]) => {
@@ -204,7 +207,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       setProgress({ ...EMPTY_PROGRESS, total: sourceIds.length });
 
       try {
-        await screenSources(studyId, sourceIds);
+        await screenSources(studyId, sourceIds, "resume");
         setStatus("complete");
         toast.success("Screening complete", {
           description: `Screened ${sourceIds.length} papers.`,

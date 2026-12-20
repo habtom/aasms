@@ -25,6 +25,7 @@ model Study {
   parameters              StudyParameters?
   importBatches           ImportBatch[]
   auditDraws              AuditDraw[]
+  screeningRuns           ScreeningRun[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -304,6 +305,34 @@ model PersonDecision {
   @@index([sourceId])
 }
 
+// One screening of a set of papers: which code, models and criteria it ran with, and
+// what came out. Written when the screening starts and completed when it ends.
+model ScreeningRun {
+  id             String        @id @default(uuid())
+  studyId        String
+  importBatchId  String?
+  stage          AnalysisStage
+  trigger        String        // import, resume, single (one paper), full_text
+  status         RunStatus     @default(RUNNING)
+  startedAt      DateTime      @default(now())
+  finishedAt     DateTime?
+  paperCount     Int
+  included       Int           @default(0)
+  excluded       Int           @default(0)
+  needsReview    Int           @default(0)
+  failed         Int           @default(0)
+  frontendCommit String?
+  serviceCommit  String?
+  localChanges   Boolean?      // either service ran code that differs from its commit
+  config         Json?         // the python service's set-up: mode, voting, models, prompt fingerprint
+  criteria       Json          // research questions and criteria as sent to the models
+  study          Study         @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  importBatch    ImportBatch?  @relation(fields: [importBatchId], references: [id])
+  votes          AnalysisVote[]
+
+  @@index([studyId])
+}
+
 model AnalysisVote {
   id              String         @id @default(uuid())
   analysisId      String
@@ -317,10 +346,13 @@ model AnalysisVote {
   reasoning       String?        // Reasoning for the decision
   error           String?        // Error message if the vote failed
   stage           AnalysisStage  @default(FULL_TEXT)
+  runId           String?        // The screening run that cast this vote
   createdAt       DateTime       @default(now())
   analysis        SourceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  run             ScreeningRun?  @relation(fields: [runId], references: [id])
 
   @@index([analysisId])
+  @@index([runId])
   @@index([analysisId, criterionType])
   @@index([analysisId, stage])
   @@index([provider])
@@ -333,6 +365,12 @@ enum CriterionType {
 
 // Which screening produced a vote. The two stages keep their own votes, so a
 // full-text analysis does not erase the votes of the title and abstract screening.
+enum RunStatus {
+  RUNNING
+  FINISHED
+  STOPPED // ended before every paper was screened: an error, or the server stopped
+}
+
 enum AnalysisStage {
   SCREENING // title and abstract screening, run at import
   FULL_TEXT // inclusion analysis of the full text
@@ -435,6 +473,7 @@ model ImportBatch {
   sources               Source[]     @relation("ImportBatchSources")
   searchProtocolEntry   SearchProtocolEntry?
   auditDraws            AuditDraw[]
+  screeningRuns         ScreeningRun[]
 
   @@index([studyId])
   @@index([status])

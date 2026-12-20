@@ -14,6 +14,12 @@ import {
   persistVotingData,
   updateSourceStatusAfterAnalysis,
 } from "@/lib/api-utils/analysis-persistence";
+import {
+  countRunOutcome,
+  currentSetup,
+  finishRunRecord,
+  startRunRecord,
+} from "@/lib/services/screening/run-record";
 
 export async function POST(
   request: NextRequest,
@@ -89,6 +95,7 @@ export async function POST(
     const endpoint = pdfBuffer
       ? "/api/analyze-inclusion/file"
       : "/api/analyze-inclusion/text";
+    const setup = await currentSetup();
     const analyzeRes = await callPythonService(endpoint, analyzePayload, pdfBuffer);
 
     if (!analyzeRes.ok) {
@@ -102,6 +109,19 @@ export async function POST(
     }
 
     const analysisResult = await analyzeRes.json();
+    const record = await startRunRecord({
+      studyId: source.studyId,
+      stage: "FULL_TEXT",
+      trigger: "full_text",
+      paperCount: 1,
+      importBatchId: source.importBatchId,
+      criteria: {
+        researchQuestions,
+        inclusionCriteria: inclusionCriteriaList,
+        exclusionCriteria: exclusionCriteriaList,
+      },
+      setup,
+    });
 
     // Normalize, persist, and update status
     const normalized = normalizeInclusionResult(analysisResult);
@@ -117,10 +137,21 @@ export async function POST(
         analysis.id,
         normalized.inclusionCriteria,
         normalized.exclusionCriteria,
+        "FULL_TEXT",
+        record.id,
       );
     }
 
-    await updateSourceStatusAfterAnalysis(sourceId, analysis, normalized.contextResponseId);
+    const newStatus = await updateSourceStatusAfterAnalysis(
+      sourceId,
+      analysis,
+      normalized.contextResponseId,
+    );
+    await countRunOutcome(
+      record.id,
+      newStatus === "ANALYZING_CLASSIFICATION" ? "include" : "exclude",
+    );
+    await finishRunRecord(record.id, 1, 1);
 
     return NextResponse.json({ data: analysis });
   } catch (error) {

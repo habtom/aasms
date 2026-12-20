@@ -73,6 +73,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
                 reasoning: true,
                 error: true,
                 createdAt: true,
+                runId: true,
               },
             },
           },

@@ -32,9 +32,10 @@ export function startScreeningRun(
   studyId: string,
   sourceIds: string[],
   now = Date.now(),
+  id: string = randomUUID(),
 ): ScreeningRun {
   const run: ScreeningRun = {
-    id: randomUUID(),
+    id,
     studyId,
     sourceIds,
     total: sourceIds.length,

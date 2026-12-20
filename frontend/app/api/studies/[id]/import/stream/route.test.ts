@@ -14,6 +14,20 @@ const mockPersistence = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/api-utils/screening-persistence", () => mockPersistence);
+const mockRunRecord = vi.hoisted(() => ({
+  currentSetup: vi.fn(async () => ({
+    frontend: { commit: "abc1234", committedAt: null, localChanges: false },
+    config: null,
+  })),
+  startRunRecord: vi.fn(async () => ({ id: "run-1" })),
+  countRunOutcome: vi.fn(async () => {}),
+  finishRunRecord: vi.fn(async () => {}),
+}));
+
+vi.mock("@/lib/services/screening/run-record", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/screening/run-record")>()),
+  ...mockRunRecord,
+}));
 
 import { POST } from "./route";
 
@@ -45,11 +59,11 @@ function makeSource(id: string, title: string) {
 const sourceA = makeSource("s1", "Paper A");
 const sourceB = makeSource("s2", "Paper B");
 
-function makeRequest(sourceIds: string[]): NextRequest {
+function makeRequest(sourceIds: string[], trigger?: string): NextRequest {
   return new NextRequest("http://localhost:3000/api/studies/study-1/import/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sourceIds }),
+    body: JSON.stringify({ sourceIds, trigger }),
   });
 }
 
@@ -118,8 +132,18 @@ describe("POST /api/studies/[id]/import/stream", () => {
     const events = await readEvents(response);
 
     expect(mockPersistence.saveScreeningResult).toHaveBeenCalledTimes(2);
-    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(1, sourceA, resultA);
-    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(2, sourceB, resultB);
+    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(
+      1,
+      sourceA,
+      resultA,
+      "run-1",
+    );
+    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(
+      2,
+      sourceB,
+      resultB,
+      "run-1",
+    );
     expect(events.map((event) => [event.type, event.index])).toEqual([
       ["progress", 0],
       ["progress", 1],
@@ -159,7 +183,7 @@ describe("POST /api/studies/[id]/import/stream", () => {
     const response = await POST(makeRequest(["s1"]), routeParams);
     const events = await readEvents(response);
 
-    expect(mockPersistence.saveScreeningResult).toHaveBeenCalledWith(sourceA, result);
+    expect(mockPersistence.saveScreeningResult).toHaveBeenCalledWith(sourceA, result, "run-1");
     expect(events.map((event) => event.type)).toEqual(["progress"]);
   });
 
@@ -203,5 +227,38 @@ describe("POST /api/studies/[id]/import/stream", () => {
     expect((await response.json()).error).toMatch(/1 of these papers are being screened/);
     expect(fetchMock).not.toHaveBeenCalled();
     endScreeningRun(run.id);
+  });
+
+  it("keeps a record of the run: trigger, criteria, outcomes and its end", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB]);
+    mockPersistence.saveScreeningResult.mockResolvedValueOnce("include");
+    const lines = [
+      JSON.stringify({
+        type: "progress",
+        index: 0,
+        total: 2,
+        result: screeningResult(true, "fits"),
+      }),
+      JSON.stringify({ type: "error", index: 1, total: 2, error: "timeout" }),
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(serviceResponse([lines.join("\n") + "\n"])));
+
+    const response = await POST(makeRequest(["s1", "s2"], "resume"), routeParams);
+    await readEvents(response);
+
+    expect(mockRunRecord.startRunRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studyId: "study-1",
+        stage: "SCREENING",
+        trigger: "resume",
+        paperCount: 2,
+        criteria: expect.objectContaining({ researchQuestions: expect.any(Array) }),
+      }),
+    );
+    expect(mockRunRecord.countRunOutcome.mock.calls).toEqual([
+      ["run-1", "include"],
+      ["run-1", "failed"],
+    ]);
+    expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 2, 2);
   });
 });

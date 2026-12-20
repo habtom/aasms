@@ -93,6 +93,7 @@ export async function persistVotingData(
   inclusionCriteria: any[],
   exclusionCriteria: any[],
   stage: AnalysisStage = "FULL_TEXT",
+  runId: string | null = null,
 ) {
   // Delete existing votes of this stage
   await prisma.analysisVote.deleteMany({
@@ -118,6 +119,7 @@ export async function persistVotingData(
             reasoning: vote.reasoning || null,
             error: vote.error || null,
             stage,
+            runId,
           });
         });
       }

@@ -8,6 +8,20 @@ const mockPrisma = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
+const mockRunRecord = vi.hoisted(() => ({
+  currentSetup: vi.fn(async () => ({
+    frontend: { commit: "abc1234", committedAt: null, localChanges: false },
+    config: null,
+  })),
+  startRunRecord: vi.fn(async () => ({ id: "run-1" })),
+  countRunOutcome: vi.fn(async () => {}),
+  finishRunRecord: vi.fn(async () => {}),
+}));
+
+vi.mock("@/lib/services/screening/run-record", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/screening/run-record")>()),
+  ...mockRunRecord,
+}));
 
 import { POST } from "./route";
 
@@ -133,6 +147,18 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
     expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
       where: { analysisId: "analysis-1", stage: "SCREENING" },
     });
-    expect(mockPrisma.analysisVote.createMany.mock.calls[0][0].data).toHaveLength(2);
+    const votes = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
+    expect(votes).toHaveLength(2);
+    // Each vote points to the run record of this check
+    expect(votes.every((v: { runId: string }) => v.runId === "run-1")).toBe(true);
+    expect(mockRunRecord.startRunRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        trigger: "single",
+        paperCount: 1,
+        criteria: { researchQuestions: ["RQ1"], inclusionCriteria: ["IC1"], exclusionCriteria: [] },
+      }),
+    );
+    expect(mockRunRecord.countRunOutcome).toHaveBeenCalledWith("run-1", "include");
+    expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 1, 1);
   });
 });

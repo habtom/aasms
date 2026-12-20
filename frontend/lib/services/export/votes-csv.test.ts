@@ -111,6 +111,16 @@ describe("votesCsv", () => {
     expect(column("person_decided_at")).toBe("2026-12-21T09:30:00.000Z");
   });
 
+  it("names the run that cast each vote", () => {
+    const rows = parse(
+      votesCsv([paper([vote("claude", { runId: "run-7" }), vote("openai", { runId: null })])]),
+    );
+    const runColumn = VOTES_CSV_HEADER.indexOf("run_id");
+    expect(runColumn).toBe(VOTES_CSV_HEADER.length - 1);
+    expect(rows[1][runColumn]).toBe("run-7");
+    expect(rows[2][runColumn]).toBe("");
+  });
+
   it("records the check of the screening's exclusions", () => {
     const checked = {
       ...paper([vote("claude", { decision: false })]),

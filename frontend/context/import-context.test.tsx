@@ -72,7 +72,9 @@ describe("resumeScreening", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/studies/study-1/import/stream",
-      expect.objectContaining({ body: JSON.stringify({ sourceIds: ["a", "b", "c"] }) }),
+      expect.objectContaining({
+        body: JSON.stringify({ sourceIds: ["a", "b", "c"], trigger: "resume" }),
+      }),
     );
     expect(context.mode).toBe("resume");
     expect(context.status).toBe("complete");

@@ -4,6 +4,13 @@ import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { readNdjsonLines } from "@/lib/sse-stream";
 import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
 import {
+  commonImportBatch,
+  countRunOutcome,
+  currentSetup,
+  finishRunRecord,
+  startRunRecord,
+} from "@/lib/services/screening/run-record";
+import {
   endScreeningRun,
   liveScreeningRuns,
   recordScreeningEvent,
@@ -16,7 +23,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
-    const { sourceIds } = await request.json();
+    const { sourceIds, trigger } = await request.json();
 
     if (!sourceIds || !Array.isArray(sourceIds) || sourceIds.length === 0) {
       return NextResponse.json({ error: "No source IDs provided" }, { status: 400 });
@@ -93,6 +100,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       };
     });
 
+    // The set-up the screening runs with, asked for just before it starts
+    const setup = await currentSetup();
+
     // 2. Call Python Streaming Endpoint
     console.log(`[StreamProxy] Calling Python stream for ${sources.length} sources...`);
     const pythonRes = await fetch(`${PYTHON_SERVICE_URL}/api/import/process-batch-stream`, {
@@ -125,10 +135,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const reader = pythonRes.body.getReader();
     const encoder = new TextEncoder();
     let clientConnected = true;
+    const record = await startRunRecord({
+      studyId,
+      stage: "SCREENING",
+      trigger: trigger === "resume" ? "resume" : "import",
+      paperCount: sources.length,
+      importBatchId: commonImportBatch(sources),
+      criteria: {
+        researchQuestions: research_questions,
+        inclusionCriteria: inclusion_criteria,
+        exclusionCriteria: exclusion_criteria,
+      },
+      setup,
+    });
     const run = startScreeningRun(
       studyId,
       sources.map((s) => s.id),
+      Date.now(),
+      record.id,
     );
+    let handled = 0;
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -155,12 +181,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             if (event.type === "progress" && event.result) {
               const source = sourceMap[event.index];
               if (source) {
+                handled++;
                 try {
-                  await saveScreeningResult(source, event.result);
+                  const outcome = await saveScreeningResult(source, event.result, run.id);
+                  await countRunOutcome(run.id, outcome);
                 } catch (e) {
                   // Report it as an error so the browser does not count the paper as
                   // screened; the paper keeps its "analyzing" status.
                   console.error("[StreamProxy] could not save a screening result", e);
+                  await countRunOutcome(run.id, "failed").catch(() => {});
                   forward({
                     type: "error",
                     index: event.index,
@@ -170,6 +199,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                   continue;
                 }
               }
+            } else if (event.type === "error") {
+              handled++;
+              await countRunOutcome(run.id, "failed").catch(() => {});
             }
 
             forward(event);
@@ -181,6 +213,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           if (clientConnected) controller.error(err);
         } finally {
           endScreeningRun(run.id);
+          await finishRunRecord(run.id, handled, sources.length).catch((e) =>
+            console.error("[StreamProxy] could not close the run record", e),
+          );
         }
       },
       cancel() {
