@@ -170,6 +170,19 @@ jobs:
           location=$(curl -sk -o /dev/null -w "%{redirect_url}" https://localhost:8443/studies)
           echo "A page without sign-in sends the browser to $location"
           case "$location" in https://orcid.org/oauth/authorize*) ;; *) exit 1;; esac
+      # An installation from before December 2026 has a database made with `prisma
+      # db push`, without migration history. The start script must say what to do.
+      - name: Check the message for a database without migration history
+        run: |
+          docker compose --profile app --profile server down
+          docker compose up -d --wait postgres
+          docker compose exec -T postgres psql -U sms_user -d sms_db -c 'DROP TABLE "_prisma_migrations"'
+          if ./scripts/up.sh > old.log 2>&1; then
+            cat old.log; echo "The start should have failed"; exit 1
+          fi
+          cat old.log
+          grep -q "Error: P3005" old.log
+          grep -q "installation before December 2026" old.log
       # Job logs are not always at hand, so the end of each log also becomes an
       # annotation on the run, readable through the GitHub API
       - name: Report what failed
@@ -188,4 +201,5 @@ jobs:
           report build build.log
           report start up.log
           report gate gate.log
+          report old-database old.log
           report services services.log

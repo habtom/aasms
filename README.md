@@ -136,7 +136,7 @@ EOF
 
 The first build takes a few minutes. Then open **http://localhost:3000**. Every port is open on your computer only, not to the network.
 
-- `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays.
+- `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays. If that step fails, the script shows its message. Containers of services the new version no longer has, such as MinIO, are removed.
 - `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
 - The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
 - Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
@@ -162,7 +162,7 @@ For a team that works on the same studies from different places. The server runs
 
 4. **Start it:** `./scripts/up.sh server`. Caddy gets the certificate within a minute; then open `https://<your DNS name>` and sign in with ORCID.
 5. **Updates:** `git pull && ./scripts/up.sh server`. The migrations run by themselves.
-6. **Backups:** the database with `docker compose exec postgres pg_dump -U sms_user sms_db > aasms-$(date +%F).sql`, and the files in the volume `files_data`.
+6. **Backups:** the database with `docker compose exec -T postgres pg_dump -U sms_user sms_db > aasms-$(date +%F).sql`, and the files in the volume `files_data`.
 
 To let someone in or out, edit `deploy/allowed-orcids.txt` and run `docker compose restart oauth2-proxy`.
 
@@ -242,6 +242,16 @@ Python service runs on **http://localhost:8000**
 ### Updating an Existing Installation
 
 With containers: `git pull`, then `./scripts/up.sh`.
+
+**An installation from before December 2026** has a database made with `prisma db push`, without migration history, which the migrations cannot update. The start stops at the database step with Prisma's error P3005 ("The database schema is not empty"), and the script shows the way out: start with a new database. That deletes everything in the old one, so keep a copy first if anything in it matters:
+
+```bash
+docker compose exec -T postgres pg_dump -U sms_user sms_db > ~/aasms-old-database.sql   # the copy
+docker compose --profile app down --volumes --remove-orphans   # deletes the old database
+./scripts/up.sh
+```
+
+Without containers, `cd frontend && npx prisma migrate reset` does the same. Files the old installation kept in MinIO are not carried over; they stay in the Docker volume `<folder>_minio_data` (for example `aasms_minio_data`) until you remove it with `docker volume rm`.
 
 Without containers, bring the database and both services up to date after pulling:
 
@@ -559,7 +569,7 @@ cd frontend && npm run db:migrate -- --name what_changed
 
 Installations apply new migrations with `npm run db:deploy`, or by themselves when they run in containers. The CI checks that the migrations apply to an empty database and that they match the schema, so a schema change without its migration fails the build.
 
-A database created before December 2026 with `db push` holds no migration history. It has no screening data yet, so reset it: `cd frontend && npx prisma migrate reset`.
+A database created before December 2026 with `db push` holds no migration history and cannot be updated: see [Updating an Existing Installation](#updating-an-existing-installation).
 
 ### Resetting the Database
 
