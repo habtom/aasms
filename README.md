@@ -36,6 +36,9 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Tool and people kept apart**: The screening's own verdict is stored apart from the decisions people make, and every status a person sets is logged with its time
 - **Check of the exclusions**: The "Exclusion check" tab draws a random 10% of the exclusions the models agreed on, per import, for a person to read, and all the others of that import if one of them should have been kept. Each draw is logged with its seed
 - **Resume**: Papers that a stopped screening left behind (the computer slept, a service was restarted) are shown on the Sources page and can be screened with one click
+- **Record of every run**: The Screening page lists each screening with the code version of both services, the models and their settings, a fingerprint of the prompt wording, and the criteria as sent, and downloads the list as JSON. Every vote points to its run
+- **Measured against people**: Upload a person's own decisions (CSV) and the Screening page shows recall, precision, Cohen's kappa with 95% intervals, and every paper the person kept that the tool excluded
+- **Version in the app**: The sidebar shows the commit the installation runs, and warns when the two services run different versions or the code has uncommitted changes
 - **Classification**: Automatic categorization according to your facet schema
 - **Open Coding**: LLM suggests categories from free-text responses.
 - **Coding Wizard**: Interactive interface to refine and organize open codes into a structured schema.
@@ -219,6 +222,7 @@ Then restart `npm run dev` and the python service. If `npm run db:push` asks whe
 | `MINIO_SECRET_KEY` | MinIO secret key | `minioadmin` |
 | `MINIO_USE_SSL` | Enable SSL for MinIO | `false` |
 | `PYTHON_SERVICE_URL` | Python AI service URL | `http://localhost:8000` |
+| `APP_COMMIT`, `APP_COMMIT_DATE` | Only where the code runs without its git folder, as in an image: the commit and its date, shown in the app and stored with every screening run. Otherwise git supplies them | - |
 
 ### Python Service `.env`
 
@@ -246,6 +250,7 @@ Then restart `npm run dev` and the python service. If `npm run db:push` asks whe
 | `IEEE_API_KEY` | IEEE Xplore developer key; the free tier allows 200 calls a day | - |
 | `ACM_DL_COOKIE` | `Cookie` header of a signed-in dl.acm.org session; capture steps below | - |
 | `ACM_DL_USER_AGENT` | `User-Agent` header from the same request as the cookie | - |
+| `APP_COMMIT`, `APP_COMMIT_DATE` | As for the frontend: only where the code runs without its git folder | - |
 | `E2E_TEST_MODE` | Only for the Playwright tests, which set it themselves. Replaces every model with a fake one that always answers "yes", so screening results become meaningless. Never set it in `.env` | `false` |
 
 Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. `gemini-3-flash-preview` is a preview name that Google can change or retire, so pick a stable Gemini model for long studies and set it in `.env`.
@@ -379,6 +384,8 @@ chrome-extension/
 - **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision, confidence, reasoning, error, and stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending")
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
 - **PersonDecision**: A status a person set on a paper, with the status before and the time
+- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models, prompt fingerprint), the criteria as sent, the counts of each outcome, start, end and status
+- **ReferenceDecision**: A person's own decision on a paper (kept or excluded), uploaded to measure the screening against
 - **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time and a note
 - **SearchProtocolEntry**: One documented database search, linked to its import
 
@@ -420,6 +427,10 @@ chrome-extension/
 | `ANALYZING_INCLUSION` | Not screened yet. If a stopped screening left it behind, the Sources page offers to screen it again |
 
 **The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`).
+
+**Record of each run.** Every screening, from an import, a resumed screening, a single paper or "Screen All Pending", is recorded when it starts: the commit of both services and whether either had uncommitted changes, the python service's set-up (one call per criterion or all criteria in one call, voting or one model, each model with its temperature and reasoning effort), a fingerprint of the screening prompts (a hash of the prompts rendered for a fixed made-up paper, which changes only when their wording does), and the research questions and criteria exactly as sent to the models. It counts the outcomes as they come and is marked finished, or stopped when fewer papers came back than were sent. The Screening page lists the runs and downloads them as JSON; the votes CSV names each vote's run (`run_id`). The python service reports the same set-up at `GET /api/screening-config`.
+
+**Measuring the screening.** Under the runs, the Screening page takes a CSV of one person's own decisions on the study's papers (a DOI or Title column and a Decision column: include or exclude), made without the tool. Against it the page shows recall (the share of the person's kept papers the tool passed on), the share of the person's exclusions the tool passed on anyway, precision, agreement and Cohen's kappa, each with a 95% interval (Wilson for shares, large-sample standard error for kappa), the full table, and every paper the person kept and the tool excluded, with the criteria that excluded it. A paper sent to review counts as passed on, because a person reads it. "Per paper (CSV)" downloads the comparison.
 
 **Checking the exclusions.** The "Exclusion check" tab on the Sources page lists every import. Once its screening has finished, "Draw 10%" picks a random 10% (rounded up) of the exclusions the models agreed on; exclusions with split votes are never drawn, because those are read in full ("Split votes only" on the Excluded tab). On the page of each drawn paper, a person reads title and abstract and clicks "Exclusion is right" or "Should have been kept", with an optional note; keeping a paper moves it back to Pending, for the full-text step. If a drawn paper should have been kept, the tab offers to add all the other agreed exclusions of that import to the check (the batch rule). Each draw is stored with its seed, fraction, population, sample size and date. The draw is reproducible: the papers are sorted by id and a Fisher-Yates shuffle with the seeded mulberry32 generator picks them. The votes CSV has the columns `audit_draw` (`SAMPLE` or `FULL`), `audit_decision` (`EXCLUDE`: the exclusion was right, `INCLUDE`: it should have been kept), `audit_decided_at` and `audit_note`.
 
