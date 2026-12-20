@@ -88,8 +88,10 @@ aasms/
 │   ├── extractors/        # Site-specific metadata extractors
 │   ├── popup/             # Extension UI
 │   └── background/        # Service worker
+├── deploy/                # Team server: Caddyfile, list of ORCID iDs that may sign in
 ├── scripts/up.sh          # Builds and starts the whole app in containers
-└── docker-compose.yml     # The database, and with profile "app" the whole app
+├── .env.example           # Settings for docker-compose.yml (passwords, team server)
+└── docker-compose.yml     # The database; profile "app" the whole app; "server" the gate
 ```
 
 ### Technology Stack
@@ -102,6 +104,7 @@ aasms/
 | Database | PostgreSQL 16 (Prisma ORM) |
 | File Storage | A folder on disk, or any S3-compatible store (`FILE_STORE`) |
 | Visualization | Apache ECharts |
+| Deployment | Docker Compose; on a team server Caddy (HTTPS) and oauth2-proxy (ORCID sign-in) |
 | Tests | Vitest, Playwright, pytest; GitHub Actions on every push |
 
 ---
@@ -269,6 +272,21 @@ Then restart `npm run dev` and the python service.
 | `PYTHON_SERVICE_URL` | Python AI service URL | `http://localhost:8000` |
 | `APP_COMMIT`, `APP_COMMIT_DATE` | Only where the code runs without its git folder, as in an image: the commit and its date, shown in the app and stored with every screening run. Otherwise git supplies them | - |
 
+### Docker Compose `.env`
+
+Next to `docker-compose.yml`; `.env.example` lists them.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `POSTGRES_PASSWORD` | The database password. Set it before the first start: the database keeps it | `sms_password` |
+| `AASMS_HOSTNAME` | Team server only: its public DNS name, for the HTTPS certificate | - |
+| `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET` | Team server only: the ORCID public API client, registered with the redirect URI `https://<AASMS_HOSTNAME>/oauth2/callback` | - |
+| `GATE_COOKIE_SECRET` | Team server only: 32 random bytes, base64, that encrypt the sign-in cookie | - |
+| `TEAM_MEMBERS` | Team server only: names for ORCID iDs, `0000-0002-1825-0097=Name,...`, shown in the app | - |
+| `AASMS_HTTP_PORT`, `AASMS_HTTPS_PORT` | Team server only: the ports Caddy uses. Keep 80 and 443, which the certificate needs | `80`, `443` |
+
+On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for the frontend, which lets it take who is signed in from the gate. Without the gate it stays off, and decisions carry no name.
+
 ### Python Service `.env`
 
 | Variable | Description | Default |
@@ -336,7 +354,8 @@ frontend/
 │   │   ├── [id]/           # Study detail pages
 │   │   │   ├── analysis/   # Analysis & visualization
 │   │   │   ├── parameters/ # Study configuration
-│   │   │   └── sources/    # Source management
+│   │   │   ├── screening/  # Screening runs, and the screening measured against a person
+│   │   │   └── sources/    # Source management, exclusion check
 │   │   └── new/            # Create new study
 │   └── page.tsx            # Home page
 ├── components/
@@ -344,6 +363,7 @@ frontend/
 │   ├── facets/             # Facet configuration, coding wizard
 │   ├── layout/             # Header, sidebar, study layout
 │   ├── parameters/         # Criteria, search protocol & schema editors
+│   ├── screening/          # Run records and the comparison with a person
 │   ├── shared/             # Components used on several pages
 │   ├── source/             # Source cards, forms, tables
 │   ├── study/              # Study-level components
@@ -353,7 +373,8 @@ frontend/
 ├── hooks/                  # Custom React hooks
 ├── lib/                    # API clients, utilities
 ├── types/                  # Shared TypeScript types
-└── prisma/schema.prisma    # Database schema
+├── prisma/                 # Database schema and its migrations
+└── Dockerfile              # The frontend's image, and the migrate step
 ```
 
 ### Python Service (`/python-service`)
@@ -368,13 +389,14 @@ python-service/src/
 │   ├── parsing.py          # PDF parsing endpoints
 │   ├── pdf_retrieval.py    # Open-access PDF lookup
 │   ├── scraping.py         # Web scraping endpoints (not implemented yet)
-│   └── system.py           # LLM configuration check
+│   └── system.py           # LLM check, version, screening set-up
 ├── core/
 │   ├── config.py           # Settings, read from .env
 │   ├── llm_provider.py     # LLM abstraction layer, provider and model choice
 │   ├── fake_provider.py    # Fake model for tests (E2E_TEST_MODE)
 │   ├── prompts.py          # Prompt templates
 │   ├── rate_limiter.py     # Rate limits per provider
+│   ├── version.py          # Commit, models and prompt fingerprint for run records
 │   └── schemas/            # Request and response models
 └── services/
     ├── classification_service.py      # Facet classification
@@ -390,6 +412,8 @@ python-service/src/
         ├── acm_importer.py
         ├── ieee_importer.py
         ├── scopus_importer.py
+        ├── csv_importer.py            # Any CSV with a title column (e.g. Semantic Scholar)
+        ├── fields.py                  # Cleans DOIs, years and empty cells
         ├── duplicate_detector.py
         └── import_orchestrator.py     # Screening during the import
 ```
@@ -428,10 +452,10 @@ chrome-extension/
 - **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning and the vote summary
 - **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision, confidence, reasoning, error, and stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending")
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
-- **PersonDecision**: A status a person set on a paper, with the status before and the time
-- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models, prompt fingerprint), the criteria as sent, the counts of each outcome, start, end and status
+- **PersonDecision**: A status a person set on a paper, with the status before, the time and, on a team server, the person's ORCID iD
+- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models, prompt fingerprint), the criteria as sent, the counts of each outcome, start, end and status, and on a team server who started it
 - **ReferenceDecision**: A person's own decision on a paper (kept or excluded), uploaded to measure the screening against
-- **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time and a note
+- **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time, a note and, on a team server, who gave it
 - **SearchProtocolEntry**: One documented database search, linked to its import
 
 ### Classification Facet Types
@@ -471,13 +495,13 @@ chrome-extension/
 | `NEEDS_REVIEW` | No decision: a vote failed or the votes tied |
 | `ANALYZING_INCLUSION` | Not screened yet. If a stopped screening left it behind, the Sources page offers to screen it again |
 
-**The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`).
+**The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`, and on a team server `person_decided_by`, the person's ORCID iD).
 
 **Record of each run.** Every screening, from an import, a resumed screening, a single paper or "Screen All Pending", is recorded when it starts: the commit of both services and whether either had uncommitted changes, the python service's set-up (one call per criterion or all criteria in one call, voting or one model, each model with its temperature and reasoning effort), a fingerprint of the screening prompts (a hash of the prompts rendered for a fixed made-up paper, which changes only when their wording does), and the research questions and criteria exactly as sent to the models. It counts the outcomes as they come and is marked finished, or stopped when fewer papers came back than were sent. The Screening page lists the runs and downloads them as JSON; the votes CSV names each vote's run (`run_id`). The python service reports the same set-up at `GET /api/screening-config`.
 
 **Measuring the screening.** Under the runs, the Screening page takes a CSV of one person's own decisions on the study's papers (a DOI or Title column and a Decision column: include or exclude), made without the tool. Against it the page shows recall (the share of the person's kept papers the tool passed on), the share of the person's exclusions the tool passed on anyway, precision, agreement and Cohen's kappa, each with a 95% interval (Wilson for shares, large-sample standard error for kappa), the full table, and every paper the person kept and the tool excluded, with the criteria that excluded it. A paper sent to review counts as passed on, because a person reads it. "Per paper (CSV)" downloads the comparison.
 
-**Checking the exclusions.** The "Exclusion check" tab on the Sources page lists every import. Once its screening has finished, "Draw 10%" picks a random 10% (rounded up) of the exclusions the models agreed on; exclusions with split votes are never drawn, because those are read in full ("Split votes only" on the Excluded tab). On the page of each drawn paper, a person reads title and abstract and clicks "Exclusion is right" or "Should have been kept", with an optional note; keeping a paper moves it back to Pending, for the full-text step. If a drawn paper should have been kept, the tab offers to add all the other agreed exclusions of that import to the check (the batch rule). Each draw is stored with its seed, fraction, population, sample size and date. The draw is reproducible: the papers are sorted by id and a Fisher-Yates shuffle with the seeded mulberry32 generator picks them. The votes CSV has the columns `audit_draw` (`SAMPLE` or `FULL`), `audit_decision` (`EXCLUDE`: the exclusion was right, `INCLUDE`: it should have been kept), `audit_decided_at` and `audit_note`.
+**Checking the exclusions.** The "Exclusion check" tab on the Sources page lists every import. Once its screening has finished, "Draw 10%" picks a random 10% (rounded up) of the exclusions the models agreed on; exclusions with split votes are never drawn, because those are read in full ("Split votes only" on the Excluded tab). On the page of each drawn paper, a person reads title and abstract and clicks "Exclusion is right" or "Should have been kept", with an optional note; keeping a paper moves it back to Pending, for the full-text step. If a drawn paper should have been kept, the tab offers to add all the other agreed exclusions of that import to the check (the batch rule). Each draw is stored with its seed, fraction, population, sample size and date. The draw is reproducible: the papers are sorted by id and a Fisher-Yates shuffle with the seeded mulberry32 generator picks them. The votes CSV has the columns `audit_draw` (`SAMPLE` or `FULL`), `audit_decision` (`EXCLUDE`: the exclusion was right, `INCLUDE`: it should have been kept), `audit_decided_at`, `audit_decided_by` (team server) and `audit_note`.
 
 **What is kept.** Each paper's analysis holds the verdict, the reasoning per criterion and a vote summary. Every single vote is stored as an `AnalysisVote` with its stage, so a full-text screening does not erase the votes of the import screening. The paper page shows each vote with its model, "Split votes only" on the Sources page lists the papers where the valid votes disagreed, and Export > Export Votes (CSV) downloads every vote, one row per vote.
 
@@ -492,8 +516,8 @@ chrome-extension/
 
 - [ ] Web scraping endpoint (stub exists, not implemented)
 - [ ] Grey literature quality assessment
-- [ ] Inter-rater reliability (Cohen's kappa) statistics
-- [ ] Multi-user collaboration
+- [ ] Agreement between two people (Cohen's kappa); the Screening page compares the tool with a person
+- [ ] Accounts and roles inside the app, and blinded double screening. A team server lets in the ORCID iDs on its list, and each of them can do everything
 - [ ] Full-text search across sources
 - [ ] Firefox extension support
 
@@ -523,7 +547,7 @@ cd python-service && uv run pytest
 cd frontend && npx playwright install chromium && npm run test:e2e
 ```
 
-GitHub Actions runs the Python tests, the type check and the frontend unit tests on every push and pull request (`.github/workflows/tests.yml`).
+GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema; and the whole app built and started in its containers, checked end to end, with the sign-in gate in front turning away anyone not signed in.
 
 ### Changing the Database Schema
 
