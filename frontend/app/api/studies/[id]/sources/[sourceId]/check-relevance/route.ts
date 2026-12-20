@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import {
+  saveScreeningVotes,
   screeningAnalysisFields,
   screeningSourceFields,
 } from "@/lib/api-utils/screening-persistence";
@@ -89,7 +90,7 @@ export async function POST(
 
     const analysis = screeningAnalysisFields(result);
 
-    await prisma.source.update({
+    const updated = await prisma.source.update({
       where: { id: sourceId },
       data: {
         ...screeningSourceFields(result),
@@ -101,7 +102,11 @@ export async function POST(
           },
         },
       },
+      select: { analysis: { select: { id: true } } },
     });
+    if (updated.analysis) {
+      await saveScreeningVotes(updated.analysis.id, result);
+    }
 
     // 5. Update Batch Stats. A paper to review counts as neither relevant nor irrelevant.
     if (source.importBatchId && outcome !== "review") {

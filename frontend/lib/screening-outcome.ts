@@ -13,6 +13,9 @@ export interface ScreeningResult {
   reasoning: string;
   inclusion_criteria?: Prisma.InputJsonValue[];
   exclusion_criteria?: Prisma.InputJsonValue[];
+  /** Whether several models voted, and the summary of their votes. */
+  voting_enabled?: boolean;
+  voting_summary?: Prisma.InputJsonObject | null;
 }
 
 export type ScreeningOutcome = "include" | "exclude" | "review";

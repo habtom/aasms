@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { persistVotingData } from "@/lib/api-utils/analysis-persistence";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 
 export type { ScreeningResult };
@@ -45,7 +47,22 @@ export function screeningAnalysisFields(result: ScreeningResult) {
     confidenceScore: result.confidence,
     inclusionCriteria: result.inclusion_criteria || [],
     exclusionCriteria: result.exclusion_criteria || [],
+    votingEnabled: result.voting_enabled ?? false,
+    votingSummary: result.voting_summary ?? Prisma.DbNull,
   };
+}
+
+/**
+ * Keep every model's vote of the screening as its own row, apart from the votes of a
+ * later full-text analysis, which rewrites the analysis record.
+ */
+export async function saveScreeningVotes(analysisId: string, result: ScreeningResult) {
+  await persistVotingData(
+    analysisId,
+    result.inclusion_criteria || [],
+    result.exclusion_criteria || [],
+    "SCREENING",
+  );
 }
 
 /**
@@ -59,7 +76,7 @@ export async function saveScreeningResult(
   const outcome = screeningOutcome(result);
   const analysis = screeningAnalysisFields(result);
 
-  await prisma.source.update({
+  const updated = await prisma.source.update({
     where: { id: source.id },
     data: {
       ...screeningSourceFields(result),
@@ -71,7 +88,12 @@ export async function saveScreeningResult(
         },
       },
     },
+    select: { analysis: { select: { id: true } } },
   });
+
+  if (updated.analysis) {
+    await saveScreeningVotes(updated.analysis.id, result);
+  }
 
   if (source.importBatchId && outcome !== "review") {
     await prisma.importBatch.update({

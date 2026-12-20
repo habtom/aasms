@@ -61,6 +61,9 @@ def screening_result(evaluation: dict[str, Any]) -> dict[str, Any]:
         ).strip(),
         "inclusion_criteria": evaluation["inclusion_criteria"],
         "exclusion_criteria": evaluation["exclusion_criteria"],
+        # Kept with the paper, so that split votes and failed votes stay visible
+        "voting_enabled": evaluation.get("voting_enabled", False),
+        "voting_summary": evaluation.get("voting_summary"),
     }
 
 

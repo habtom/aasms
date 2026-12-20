@@ -273,17 +273,26 @@ model AnalysisVote {
   confidence      Float          // Confidence score (0-1)
   reasoning       String?        // Reasoning for the decision
   error           String?        // Error message if the vote failed
+  stage           AnalysisStage  @default(FULL_TEXT)
   createdAt       DateTime       @default(now())
   analysis        SourceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
 
   @@index([analysisId])
   @@index([analysisId, criterionType])
+  @@index([analysisId, stage])
   @@index([provider])
 }
 
 enum CriterionType {
   INCLUSION
   EXCLUSION
+}
+
+// Which screening produced a vote. The two stages keep their own votes, so a
+// full-text analysis does not erase the votes of the title and abstract screening.
+enum AnalysisStage {
+  SCREENING // title and abstract screening, run at import
+  FULL_TEXT // inclusion analysis of the full text
 }
 
 model Classification {

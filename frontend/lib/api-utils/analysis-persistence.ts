@@ -1,3 +1,4 @@
+import type { AnalysisStage } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 /**
@@ -82,15 +83,20 @@ export async function persistInclusionAnalysis(
 
 /**
  * Extract and persist individual voting data from inclusion/exclusion criteria.
+ *
+ * Votes are kept per stage: storing the full-text votes replaces earlier full-text
+ * votes but leaves the votes of the title and abstract screening alone, and the
+ * other way round.
  */
 export async function persistVotingData(
   analysisId: string,
   inclusionCriteria: any[],
   exclusionCriteria: any[],
+  stage: AnalysisStage = "FULL_TEXT",
 ) {
-  // Delete existing votes
+  // Delete existing votes of this stage
   await prisma.analysisVote.deleteMany({
-    where: { analysisId },
+    where: { analysisId, stage },
   });
 
   const votesToCreate: any[] = [];
@@ -110,6 +116,7 @@ export async function persistVotingData(
             confidence: vote.confidence,
             reasoning: vote.reasoning || null,
             error: vote.error || null,
+            stage,
           });
         });
       }
@@ -123,6 +130,7 @@ export async function persistVotingData(
     await prisma.analysisVote.createMany({ data: votesToCreate });
     console.log("[voting] data persisted", {
       analysisId,
+      stage,
       votesCount: votesToCreate.length,
       providers: [...new Set(votesToCreate.map((v) => v.provider))],
     });

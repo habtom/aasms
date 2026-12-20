@@ -57,6 +57,8 @@ class RelevanceCheckResult(BaseModel):
     reasoning: str
     inclusion_criteria: list[dict[str, Any]] = []
     exclusion_criteria: list[dict[str, Any]] = []
+    voting_enabled: bool = False
+    voting_summary: dict[str, Any] | None = None
 
 
 class ProcessBatchStreamRequest(BaseModel):

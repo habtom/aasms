@@ -74,7 +74,6 @@ describe("getSourceConfidence", () => {
     const info = getSourceConfidence(makeSource({ confidenceScore: null, votingEnabled: true }));
     expect(info.confidence).toBeNull();
   });
-
 });
 
 const voted = (agreement: number, splits: number, confidence = 0.96) =>
@@ -132,9 +131,7 @@ describe("compareVotingRank", () => {
 
 describe("formatConfidenceTooltip", () => {
   it("describes an unanalyzed source", () => {
-    expect(formatConfidenceTooltip(getSourceConfidence(makeSource(null)))).toBe(
-      "Not analyzed yet",
-    );
+    expect(formatConfidenceTooltip(getSourceConfidence(makeSource(null)))).toBe("Not analyzed yet");
   });
 
   it("includes voters and agreement when voting ran", () => {
@@ -156,6 +153,41 @@ describe("formatConfidenceTooltip", () => {
     expect(tooltip).toContain("Voters: claude, openai");
     expect(tooltip).toContain("Agreement: 100%");
     expect(tooltip).toContain("5 unanimous · 0 split");
+  });
+
+  it("reports failed votes and undecided criteria", () => {
+    const tooltip = formatConfidenceTooltip(
+      getSourceConfidence(
+        makeSource({
+          confidenceScore: 0.5,
+          votingEnabled: true,
+          votingSummary: {
+            providers_used: ["claude", "openai", "gemini"],
+            overall_agreement_ratio: 1,
+            unanimous_decisions: 3,
+            split_decisions: 0,
+            undecided_criteria: 1,
+            failed_votes: 2,
+          },
+        }),
+      ),
+    );
+    expect(tooltip).toContain("1 undecided (votes failed or tied)");
+    expect(tooltip).toContain("2 failed votes");
+  });
+
+  it("leaves failures out of the tooltip when there are none", () => {
+    const tooltip = formatConfidenceTooltip(
+      getSourceConfidence(
+        makeSource({
+          confidenceScore: 0.9,
+          votingEnabled: true,
+          votingSummary: { unanimous_decisions: 2, split_decisions: 0, failed_votes: 0 },
+        }),
+      ),
+    );
+    expect(tooltip).not.toContain("failed");
+    expect(tooltip).not.toContain("undecided");
   });
 
   it("marks single-LLM analyses", () => {

@@ -438,4 +438,24 @@ def test_screening_result_carries_the_review_flag():
         "reasoning": "In. Ex.",
         "inclusion_criteria": [_criterion(False, undecided=True)],
         "exclusion_criteria": [],
+        "voting_enabled": False,
+        "voting_summary": None,
     }
+
+
+def test_screening_result_keeps_the_voting_summary():
+    summary = {"split_decisions": 1, "unanimous_decisions": 2}
+    evaluation = {
+        "recommendation": True,
+        "needs_review": False,
+        "overall_confidence": 0.8,
+        "inclusion_criteria": [],
+        "exclusion_criteria": [],
+        "voting_enabled": True,
+        "voting_summary": summary,
+    }
+
+    result = screening_result(evaluation)
+
+    assert result["voting_enabled"] is True
+    assert result["voting_summary"] == summary

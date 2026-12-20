@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 const mockPrisma = vi.hoisted(() => ({
   source: { findUnique: vi.fn(), update: vi.fn() },
   importBatch: { update: vi.fn() },
+  analysisVote: { deleteMany: vi.fn(), createMany: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -48,6 +49,7 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPrisma.source.findUnique.mockResolvedValue(source);
+    mockPrisma.source.update.mockResolvedValue({ analysis: { id: "analysis-1" } });
   });
 
   afterEach(() => {
@@ -92,5 +94,41 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
       irrelevant: { increment: 1 },
       needsPdf: undefined,
     });
+  });
+
+  it("keeps the screening votes as rows of the screening stage", async () => {
+    serviceReply({
+      is_relevant: true,
+      needs_review: false,
+      confidence: 0.9,
+      reasoning: "Fits",
+      inclusion_criteria: [
+        {
+          criterion: "IC1",
+          decision: true,
+          voting_details: {
+            votes: [
+              { provider: "claude", decision: true, confidence: 0.9, reasoning: "a" },
+              { provider: "openai", decision: true, confidence: 0.9, reasoning: "b" },
+            ],
+          },
+        },
+      ],
+      exclusion_criteria: [],
+      voting_enabled: true,
+      voting_summary: { split_decisions: 0 },
+    });
+
+    await POST(makeRequest(), routeParams);
+
+    const { data } = mockPrisma.source.update.mock.calls[0][0];
+    expect(data.analysis.upsert.update).toMatchObject({
+      votingEnabled: true,
+      votingSummary: { split_decisions: 0 },
+    });
+    expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-1", stage: "SCREENING" },
+    });
+    expect(mockPrisma.analysisVote.createMany.mock.calls[0][0].data).toHaveLength(2);
   });
 });

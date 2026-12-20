@@ -14,6 +14,10 @@ export interface SourceConfidence {
   providersUsed: string[];
   unanimousDecisions: number | null;
   splitDecisions: number | null;
+  /** Criteria the votes did not settle (too few valid votes, or a tie). */
+  undecidedCriteria: number | null;
+  /** Single votes that failed (an error or an unusable reply). */
+  failedVotes: number | null;
 }
 
 const EMPTY: SourceConfidence = {
@@ -23,6 +27,8 @@ const EMPTY: SourceConfidence = {
   providersUsed: [],
   unanimousDecisions: null,
   splitDecisions: null,
+  undecidedCriteria: null,
+  failedVotes: null,
 };
 
 function pickNumber(summary: Record<string, unknown>, ...keys: string[]): number | null {
@@ -64,6 +70,10 @@ export function getSourceConfidence(
       ? pickNumber(summary, "unanimousDecisions", "unanimous_decisions")
       : null,
     splitDecisions: summary ? pickNumber(summary, "splitDecisions", "split_decisions") : null,
+    undecidedCriteria: summary
+      ? pickNumber(summary, "undecidedCriteria", "undecided_criteria")
+      : null,
+    failedVotes: summary ? pickNumber(summary, "failedVotes", "failed_votes") : null,
   };
 }
 
@@ -105,6 +115,12 @@ export function formatConfidenceTooltip(info: SourceConfidence): string {
     }
     if (info.unanimousDecisions !== null && info.splitDecisions !== null) {
       parts.push(`${info.unanimousDecisions} unanimous · ${info.splitDecisions} split`);
+    }
+    if (info.undecidedCriteria) {
+      parts.push(`${info.undecidedCriteria} undecided (votes failed or tied)`);
+    }
+    if (info.failedVotes) {
+      parts.push(`${info.failedVotes} failed ${info.failedVotes === 1 ? "vote" : "votes"}`);
     }
     if (info.providersUsed.length > 0) {
       parts.push(`Voters: ${info.providersUsed.join(", ")}`);

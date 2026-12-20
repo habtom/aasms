@@ -85,3 +85,35 @@ async def test_stream_reports_papers_that_need_review(reply, is_relevant, needs_
     result = next(e for e in events if e["type"] == "progress")["result"]
     assert result["is_relevant"] is is_relevant
     assert result["needs_review"] is needs_review
+
+
+@pytest.mark.asyncio
+async def test_stream_sends_the_voting_summary_with_each_result(fake_provider_factory):
+    """With several providers the votes and their summary reach the caller, split votes included."""
+    providers = [
+        fake_provider_factory(decision=True),
+        fake_provider_factory(decision=True),
+        fake_provider_factory(decision=False),
+    ]
+
+    with (
+        patch("src.services.inclusion_evaluation_service.voting_available", return_value=True),
+        patch(
+            "src.services.inclusion_evaluation_service.get_voting_providers",
+            return_value=providers,
+        ),
+        patch("src.core.llm_provider.get_llm_provider", return_value=providers[0]),
+    ):
+        orchestrator = ImportOrchestrator()
+        events = [
+            json.loads(item)
+            async for item in orchestrator.stream_relevance_checks(
+                [{"title": "A paper", "abstract": "Text"}], ["RQ1"], ["IC1"]
+            )
+        ]
+
+    result = next(e for e in events if e["type"] == "progress")["result"]
+    assert result["voting_enabled"] is True
+    assert result["voting_summary"]["split_decisions"] == 1
+    votes = result["inclusion_criteria"][0]["voting_details"]["votes"]
+    assert [v["decision"] for v in votes] == [True, True, False]
