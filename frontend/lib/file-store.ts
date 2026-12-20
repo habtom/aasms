@@ -22,7 +22,7 @@ export interface StoredFileInfo {
   metaData: Record<string, string>;
 }
 
-const useS3 = () => process.env.FILE_STORE === "s3";
+const s3Selected = () => process.env.FILE_STORE === "s3";
 
 function folder(): string {
   return path.resolve(process.env.FILE_STORE_DIR || "./data/files");
@@ -53,7 +53,7 @@ function s3(): Minio.Client {
 
 /** Makes sure the store exists: the folder, or the bucket. */
 export async function initializeBucket(): Promise<void> {
-  if (!useS3()) {
+  if (!s3Selected()) {
     await fs.mkdir(folder(), { recursive: true });
     return;
   }
@@ -66,7 +66,7 @@ export async function uploadFile(
   buffer: Buffer,
   metadata: Record<string, string> = {},
 ): Promise<void> {
-  if (useS3()) {
+  if (s3Selected()) {
     await s3().putObject(BUCKET_NAME, objectPath, buffer, buffer.length, metadata);
     return;
   }
@@ -80,7 +80,7 @@ export async function uploadFile(
 }
 
 export async function downloadFile(objectPath: string): Promise<Buffer> {
-  if (!useS3()) return fs.readFile(folderPath(objectPath));
+  if (!s3Selected()) return fs.readFile(folderPath(objectPath));
   const stream = await s3().getObject(BUCKET_NAME, objectPath);
   const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {
@@ -91,7 +91,7 @@ export async function downloadFile(objectPath: string): Promise<Buffer> {
 }
 
 export async function deleteFile(objectPath: string): Promise<void> {
-  if (useS3()) {
+  if (s3Selected()) {
     await s3().removeObject(BUCKET_NAME, objectPath);
     return;
   }
@@ -101,7 +101,7 @@ export async function deleteFile(objectPath: string): Promise<void> {
 }
 
 export async function getFileMetadata(objectPath: string): Promise<StoredFileInfo> {
-  if (useS3()) {
+  if (s3Selected()) {
     const stat = await s3().statObject(BUCKET_NAME, objectPath);
     return { size: stat.size, lastModified: stat.lastModified, metaData: stat.metaData };
   }
