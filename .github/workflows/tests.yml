@@ -107,13 +107,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build and start the app
+      - name: Build the images
         run: |
-          echo "APP_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          set -o pipefail
+          {
+            echo "APP_COMMIT=$(git rev-parse --short=7 HEAD)"
+            echo "APP_COMMIT_DATE=$(git log -1 --format=%cI)"
+            echo "APP_LOCAL_CHANGES=false"
+          } >> "$GITHUB_ENV"
           export APP_COMMIT="$(git rev-parse --short=7 HEAD)"
           export APP_COMMIT_DATE="$(git log -1 --format=%cI)"
           export APP_LOCAL_CHANGES=false
-          docker compose --profile app up -d --build
+          docker compose --profile app build --progress plain 2>&1 | tee build.log
+      - name: Start the app
+        run: |
+          set -o pipefail
+          docker compose --profile app up -d 2>&1 | tee up.log
       - name: Wait until the frontend answers
         run: |
           for i in $(seq 1 60); do
@@ -139,6 +148,21 @@ jobs:
             -H "Content-Type: application/json" -d '{"title": "Container check"}'
           curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
           curl -fsS http://localhost:3000/ -o /dev/null
-      - name: Show the logs
+      # Job logs are not always at hand, so the end of each log also becomes an
+      # annotation on the run, readable through the GitHub API
+      - name: Report what failed
         if: failure()
-        run: docker compose --profile app logs --no-color | tail -200
+        run: |
+          docker compose --profile app logs --no-color > services.log 2>&1 || true
+          report() {
+            [ -s "$2" ] || return 0
+            tail -n 60 "$2" | sed 's/%/%25/g; s/\r/%0D/g' > /tmp/tail.txt
+            split -l 20 /tmp/tail.txt /tmp/part.
+            for part in /tmp/part.*; do
+              echo "::error title=$1::$(awk '{printf "%s%%0A", $0}' "$part")"
+            done
+            rm -f /tmp/part.*
+          }
+          report build build.log
+          report start up.log
+          report services services.log
