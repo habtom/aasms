@@ -9,6 +9,9 @@ export interface PaperVotes {
   publicationDate: Date | null;
   status: string;
   finalDecision: string | null;
+  screeningVerdict: string | null;
+  /** The latest status a person set, if any. */
+  personDecisions: { toStatus: string; createdAt: Date }[];
   importBatch: { fileName: string } | null;
   analysis: {
     votes: {
@@ -35,6 +38,9 @@ export const VOTES_CSV_HEADER = [
   "import_file",
   "status",
   "final_decision",
+  "screening_verdict",
+  "person_decision",
+  "person_decided_at",
   "stage",
   "criterion_type",
   "criterion_number",
@@ -51,6 +57,8 @@ export const VOTES_CSV_HEADER = [
 /**
  * One row per vote, so that agreement between models and with human screeners can
  * be computed from the file. vote is "yes" (criterion met), "no", or "failed".
+ * screening_verdict is what the title and abstract screening decided; person_decision
+ * is the latest status a person set on the paper.
  * A paper without any vote still gets one row with the vote columns empty, so the
  * file lists every paper of the study, including those the screening never reached.
  */
@@ -58,6 +66,7 @@ export function votesCsv(papers: PaperVotes[]): string {
   const rows: CsvCell[][] = [];
 
   for (const paper of papers) {
+    const lastPersonDecision = paper.personDecisions[0];
     const paperCells: CsvCell[] = [
       paper.id,
       paper.title,
@@ -66,6 +75,9 @@ export function votesCsv(papers: PaperVotes[]): string {
       paper.importBatch?.fileName,
       paper.status,
       paper.finalDecision,
+      paper.screeningVerdict,
+      lastPersonDecision?.toStatus,
+      lastPersonDecision?.createdAt.toISOString(),
     ];
     const votes = paper.analysis?.votes ?? [];
 

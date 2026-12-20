@@ -37,6 +37,7 @@ describe("saveScreeningResult", () => {
     const { data } = mockPrisma.source.update.mock.calls[0][0];
     expect(data).toMatchObject({
       status: "PENDING",
+      screeningVerdict: "INCLUDE",
       finalDecision: null,
       needsPdf: true,
       decisionRationale: "Because.",
@@ -52,11 +53,17 @@ describe("saveScreeningResult", () => {
     });
   });
 
-  it("excludes a paper the screening ruled out", async () => {
+  it("excludes a paper the screening ruled out, without taking the final decision", async () => {
     await saveScreeningResult(source, result(false));
 
     const { data } = mockPrisma.source.update.mock.calls[0][0];
-    expect(data).toMatchObject({ status: "EXCLUDED", finalDecision: "EXCLUDE", needsPdf: false });
+    // The verdict is kept apart; finalDecision is left to a person or the full-text steps
+    expect(data).toMatchObject({
+      status: "EXCLUDED",
+      screeningVerdict: "EXCLUDE",
+      finalDecision: null,
+      needsPdf: false,
+    });
     expect(data.analysis.upsert.update.exclusionReasoning).toBe("Because.");
     expect(mockPrisma.importBatch.update).toHaveBeenCalledWith({
       where: { id: "batch-1" },
@@ -68,7 +75,12 @@ describe("saveScreeningResult", () => {
     await saveScreeningResult(source, result(false, true));
 
     const { data } = mockPrisma.source.update.mock.calls[0][0];
-    expect(data).toMatchObject({ status: "NEEDS_REVIEW", finalDecision: null, needsPdf: false });
+    expect(data).toMatchObject({
+      status: "NEEDS_REVIEW",
+      screeningVerdict: "REVIEW",
+      finalDecision: null,
+      needsPdf: false,
+    });
     expect(data.decisionRationale).toMatch(/^Needs review: .*Because\.$/);
     expect(data.analysis.upsert.update).toMatchObject({
       inclusionRecommendation: false,

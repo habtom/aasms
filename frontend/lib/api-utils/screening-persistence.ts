@@ -10,27 +10,31 @@ const REVIEW_NOTE =
   "(a vote failed or the votes were tied).";
 
 /**
- * The source fields a screening outcome sets. An excluded paper gets the tool's
- * EXCLUDE decision; a paper to review gets no decision, so it is never counted
- * as excluded.
+ * The source fields a screening outcome sets. The screening's verdict goes into
+ * `screeningVerdict` and the status, never into `finalDecision`: that field is settled
+ * later, by a person or by the full-text steps, so a person can overturn the
+ * screening by changing the status. A paper to review is never counted as excluded.
  */
 export function screeningSourceFields(result: ScreeningResult) {
   switch (screeningOutcome(result)) {
     case "include":
       return {
         status: "PENDING",
+        screeningVerdict: "INCLUDE",
         finalDecision: null,
         decisionRationale: result.reasoning,
       } as const;
     case "exclude":
       return {
         status: "EXCLUDED",
-        finalDecision: "EXCLUDE",
+        screeningVerdict: "EXCLUDE",
+        finalDecision: null,
         decisionRationale: result.reasoning,
       } as const;
     case "review":
       return {
         status: "NEEDS_REVIEW",
+        screeningVerdict: "REVIEW",
         finalDecision: null,
         decisionRationale: `${REVIEW_NOTE} ${result.reasoning}`.trim(),
       } as const;

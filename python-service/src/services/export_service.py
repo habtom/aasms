@@ -195,7 +195,7 @@ class ExportService:
             FROM "Source" s
             LEFT JOIN "SourceAnalysis" sa ON s.id = sa."sourceId"
             WHERE s."studyId" = :study_id
-            AND s."finalDecision" = 'EXCLUDE'
+            AND (s."finalDecision" = 'EXCLUDE' OR s.status = 'EXCLUDED')
             ORDER BY s.title
         """)
         results = self.db.execute(query, {"study_id": study_id}).fetchall()

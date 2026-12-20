@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { personStatusChange } from "@/lib/api-utils/person-decisions";
 import { z } from "zod";
 
 const updateSourceSchema = z.object({
@@ -61,6 +62,7 @@ export async function GET(
             classifications: true,
           },
         },
+        personDecisions: { orderBy: { createdAt: "desc" }, take: 10 },
       },
     });
 
@@ -143,6 +145,12 @@ export async function PATCH(
     // When metadataChosen is provided and status not explicitly set, move to READY_FOR_ANALYSIS
     if (validation.data.metadataChosen !== undefined && validation.data.status === undefined) {
       dataToUpdate.status = "READY_FOR_ANALYSIS";
+    }
+
+    // A status set here is a person's decision: log it and settle the final decision
+    if (validation.data.status !== undefined) {
+      const change = personStatusChange(existingSource, validation.data.status);
+      if (change) Object.assign(dataToUpdate, change);
     }
 
     const updatedSource = await prisma.source.update({

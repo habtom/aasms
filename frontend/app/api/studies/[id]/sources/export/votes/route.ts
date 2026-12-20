@@ -40,6 +40,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         publicationDate: true,
         status: true,
         finalDecision: true,
+        screeningVerdict: true,
+        personDecisions: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { toStatus: true, createdAt: true },
+        },
         importBatch: { select: { fileName: true } },
         analysis: {
           select: {

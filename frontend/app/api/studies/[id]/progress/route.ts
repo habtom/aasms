@@ -19,8 +19,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       prisma.source.count({
         where: { studyId, finalDecision: "INCLUDE" },
       }),
+      // An exclusion is marked by either field (see summary-service)
       prisma.source.count({
-        where: { studyId, finalDecision: "EXCLUDE" },
+        where: { studyId, OR: [{ finalDecision: "EXCLUDE" }, { status: "EXCLUDED" }] },
       }),
       prisma.source.count({
         where: { studyId, status: "CLASSIFIED" },

@@ -22,7 +22,9 @@ const paper = {
   doi: null,
   publicationDate: null,
   status: "EXCLUDED",
-  finalDecision: "EXCLUDE",
+  finalDecision: null,
+  screeningVerdict: "EXCLUDE",
+  personDecisions: [],
   importBatch: null,
   analysis: {
     votes: [

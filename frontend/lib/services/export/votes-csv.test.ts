@@ -30,6 +30,8 @@ function paper(votes: Vote[] | null, id = "s1"): PaperVotes {
     publicationDate: new Date("2024-03-01T00:00:00Z"),
     status: "PENDING",
     finalDecision: null,
+    screeningVerdict: "INCLUDE",
+    personDecisions: [],
     importBatch: { fileName: "calibration_main.csv" },
     analysis: votes === null ? null : { votes },
   };
@@ -85,7 +87,23 @@ describe("votesCsv", () => {
     expect(rows).toHaveLength(3);
     expect(rows[1][0]).toBe("s1");
     expect(rows[1]).toHaveLength(VOTES_CSV_HEADER.length);
-    expect(rows[1].slice(7).every((cell) => cell === "")).toBe(true);
+    const firstVoteColumn = VOTES_CSV_HEADER.indexOf("stage");
+    expect(rows[1].slice(firstVoteColumn).every((cell) => cell === "")).toBe(true);
     expect(rows[2][0]).toBe("s2");
+  });
+
+  it("keeps the screening verdict apart from what a person decided", () => {
+    const decided = {
+      ...paper([vote("claude", { decision: false })]),
+      status: "PENDING",
+      screeningVerdict: "EXCLUDE",
+      personDecisions: [{ toStatus: "PENDING", createdAt: new Date("2026-12-21T09:30:00Z") }],
+    };
+    const rows = parse(votesCsv([decided]));
+    const column = (name: string) => rows[1][VOTES_CSV_HEADER.indexOf(name)];
+
+    expect(column("screening_verdict")).toBe("EXCLUDE");
+    expect(column("person_decision")).toBe("PENDING");
+    expect(column("person_decided_at")).toBe("2026-12-21T09:30:00.000Z");
   });
 });

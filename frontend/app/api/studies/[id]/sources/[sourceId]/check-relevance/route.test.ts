@@ -88,7 +88,11 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
 
     expect(await response.json()).toEqual({ success: true, isRelevant: false, needsReview: false });
     const { data } = mockPrisma.source.update.mock.calls[0][0];
-    expect(data).toMatchObject({ status: "EXCLUDED", finalDecision: "EXCLUDE" });
+    expect(data).toMatchObject({
+      status: "EXCLUDED",
+      screeningVerdict: "EXCLUDE",
+      finalDecision: null,
+    });
     expect(mockPrisma.importBatch.update.mock.calls[0][0].data).toEqual({
       relevant: undefined,
       irrelevant: { increment: 1 },

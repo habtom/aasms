@@ -89,6 +89,10 @@ export interface Source {
   sourceOrigin?: string | null;
   sourceOrigins?: string[];
   finalDecision?: string | null;
+  /** What the title and abstract screening decided: INCLUDE, EXCLUDE or REVIEW. */
+  screeningVerdict?: string | null;
+  /** Status changes made by people, latest first. */
+  personDecisions?: { toStatus: string; fromStatus: string | null; createdAt: string }[];
   decisionRationale?: string | null;
   importBatchId?: string | null;
   allowMetadataOnlyClassification?: boolean;

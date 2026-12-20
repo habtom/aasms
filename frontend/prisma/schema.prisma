@@ -206,6 +206,9 @@ model Source {
   study                  Study               @relation(fields: [studyId], references: [id], onDelete: Cascade)
   importBatch            ImportBatch?        @relation("ImportBatchSources", fields: [importBatchId], references: [id])
   analysis               SourceAnalysis?
+  // The title and abstract screening's own verdict, never changed by people
+  screeningVerdict       ScreeningVerdict?
+  personDecisions        PersonDecision[]
 
   @@index([studyId])
   @@index([status])
@@ -261,6 +264,18 @@ model SourceAnalysis {
 }
 
 // ============ MULTI-LLM VOTING ============
+
+// A decision a person made on a paper: each time they change its status.
+model PersonDecision {
+  id         String        @id @default(uuid())
+  sourceId   String
+  fromStatus SourceStatus?
+  toStatus   SourceStatus
+  createdAt  DateTime      @default(now())
+  source     Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId])
+}
 
 model AnalysisVote {
   id              String         @id @default(uuid())
@@ -479,6 +494,14 @@ enum SourceStatus {
 enum Decision {
   INCLUDE
   EXCLUDE
+}
+
+// What the title and abstract screening decided for a paper. Kept as it was, whatever
+// people decide later, so that the tool can be compared with them.
+enum ScreeningVerdict {
+  INCLUDE
+  EXCLUDE
+  REVIEW // no decision: a vote failed or the votes were tied
 }
 
 enum ClassificationBasis {

@@ -49,4 +49,35 @@ describe("PATCH /api/studies/[id]/sources/[sourceId]", () => {
     expect(data).not.toHaveProperty("year");
     expect(data.title).toBe("Paper");
   });
+
+  it("logs a status that a person sets and lets it overturn an exclusion", async () => {
+    mockPrisma.source.findFirst.mockResolvedValue({
+      id: "source-1",
+      studyId: "study-1",
+      status: "EXCLUDED",
+      finalDecision: "EXCLUDE",
+    });
+
+    const response = await PATCH(makeRequest({ status: "PENDING" }), routeParams);
+
+    expect(response.status).toBe(200);
+    expect(updatedData()).toMatchObject({
+      status: "PENDING",
+      finalDecision: null,
+      personDecisions: { create: { fromStatus: "EXCLUDED", toStatus: "PENDING" } },
+    });
+  });
+
+  it("logs nothing when a metadata save sends the unchanged status", async () => {
+    mockPrisma.source.findFirst.mockResolvedValue({
+      id: "source-1",
+      studyId: "study-1",
+      status: "PENDING",
+      finalDecision: null,
+    });
+
+    await PATCH(makeRequest({ title: "Paper", status: "PENDING" }), routeParams);
+
+    expect(updatedData()).not.toHaveProperty("personDecisions");
+  });
 });
