@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-
+import {
+  screeningAnalysisFields,
+  screeningSourceFields,
+} from "@/lib/api-utils/screening-persistence";
+import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 
 export async function POST(
   request: NextRequest,
@@ -72,64 +76,46 @@ export async function POST(
       throw new Error(`Python analysis failed: ${txt}`);
     }
 
-    const result = await response.json();
+    const result: ScreeningResult = await response.json();
 
     // 4. Update Source Result
-    const isRelevant = result.is_relevant;
+    const outcome = screeningOutcome(result);
+    const isRelevant = outcome === "include";
 
     // Needs PDF?
-    const needsPdf = isRelevant && !source.originalUrl && !source.hasPdf;
     const metaExt = (source.metadataExtension as any) || {};
     const hasPdfLink = !!metaExt.pdf_link;
     const finalNeedsPdf = isRelevant && !hasPdfLink && !source.hasPdf;
 
-    const inclusionCriteria = result.inclusion_criteria || [];
-    const exclusionCriteria = result.exclusion_criteria || [];
+    const analysis = screeningAnalysisFields(result);
 
     await prisma.source.update({
       where: { id: sourceId },
       data: {
-        status: isRelevant ? "PENDING" : "EXCLUDED",
-        finalDecision: isRelevant ? null : "EXCLUDE",
-        decisionRationale: result.reasoning,
+        ...screeningSourceFields(result),
         needsPdf: finalNeedsPdf,
         analysis: {
           upsert: {
-            create: {
-              extractedText: "",
-              inclusionRecommendation: isRelevant,
-              inclusionReasoning: result.reasoning,
-              exclusionReasoning: isRelevant ? "" : result.reasoning,
-              confidenceScore: result.confidence,
-              inclusionCriteria: inclusionCriteria,
-              exclusionCriteria: exclusionCriteria,
-            },
-            update: {
-              inclusionRecommendation: isRelevant,
-              inclusionReasoning: result.reasoning,
-              exclusionReasoning: isRelevant ? "" : result.reasoning,
-              confidenceScore: result.confidence,
-              inclusionCriteria: inclusionCriteria,
-              exclusionCriteria: exclusionCriteria,
-            },
+            create: { extractedText: "", ...analysis },
+            update: analysis,
           },
         },
       },
     });
 
-    // 5. Update Batch Stats
-    if (source.importBatchId) {
+    // 5. Update Batch Stats. A paper to review counts as neither relevant nor irrelevant.
+    if (source.importBatchId && outcome !== "review") {
       await prisma.importBatch.update({
         where: { id: source.importBatchId },
         data: {
           relevant: isRelevant ? { increment: 1 } : undefined,
-          irrelevant: !isRelevant ? { increment: 1 } : undefined,
+          irrelevant: outcome === "exclude" ? { increment: 1 } : undefined,
           needsPdf: finalNeedsPdf ? { increment: 1 } : undefined,
         },
       });
     }
 
-    return NextResponse.json({ success: true, isRelevant });
+    return NextResponse.json({ success: true, isRelevant, needsReview: outcome === "review" });
   } catch (error) {
     console.error("Check Relevance Error:", error);
     return NextResponse.json(

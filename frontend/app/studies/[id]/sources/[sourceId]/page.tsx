@@ -191,7 +191,8 @@ export default function SourceDetailPage() {
         <div className="max-w-6xl mx-auto space-y-6">
           {source.status === "NEEDS_REVIEW" && (
             <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              Analysis failed. Please review metadata or try again.
+              The tool reached no decision on this paper: an analysis or a vote failed, or the votes
+              were tied. Please decide yourself, or check the metadata and try again.
             </div>
           )}
 

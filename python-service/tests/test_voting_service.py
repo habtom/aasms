@@ -101,11 +101,11 @@ async def test_majority_one_to_two(fake_provider_factory):
 
 
 @pytest.mark.asyncio
-async def test_tie_goes_negative_with_two_providers(fake_provider_factory):
-    """With 2 providers and a 1-1 tie, positive_votes == majority_threshold (not >), so False."""
+async def test_tie_is_undecided_not_a_negative_vote(fake_provider_factory):
+    """A 1:1 tie has no majority. Reading it as "not met" would exclude papers on half the votes."""
     providers = [
-        fake_provider_factory(decision=True),
-        fake_provider_factory(decision=False),
+        fake_provider_factory(decision=True, reasoning="fits"),
+        fake_provider_factory(decision=False, reasoning="does not fit"),
     ]
     service = MultiLLMVotingService(providers)
 
@@ -113,8 +113,48 @@ async def test_tie_goes_negative_with_two_providers(fake_provider_factory):
         prompt="test", criterion="C1", response_schema={"decision": "boolean"}
     )
 
-    # 1 positive out of 2 -> 1 > 1.0 is False -> decision is False
-    assert result.final_decision is False
+    assert result.undecided is True
+    assert result.final_decision is False  # placeholder only
+    assert result.aggregated_confidence == 0.0
+    assert "tied" in result.aggregated_reasoning
+    assert "fits" in result.aggregated_reasoning and "does not fit" in result.aggregated_reasoning
+
+
+@pytest.mark.asyncio
+async def test_failed_vote_next_to_a_split_is_undecided(fake_provider_factory):
+    """With three providers a tie only happens when a vote failed: 1:1 plus one error."""
+    failing = fake_provider_factory()
+    failing.set_error(RuntimeError("API timeout"))
+    providers = [
+        fake_provider_factory(decision=True),
+        fake_provider_factory(decision=False),
+        failing,
+    ]
+    service = MultiLLMVotingService(providers)
+
+    result = await service.vote_on_criterion(
+        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
+    )
+
+    assert result.undecided is True
+    assert result.failed_votes == 1
+
+
+@pytest.mark.asyncio
+async def test_majority_is_decided(fake_provider_factory):
+    providers = [
+        fake_provider_factory(decision=False),
+        fake_provider_factory(decision=False),
+        fake_provider_factory(decision=True),
+    ]
+    service = MultiLLMVotingService(providers)
+
+    result = await service.vote_on_criterion(
+        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
+    )
+
+    assert result.undecided is False
+    assert result.failed_votes == 0
 
 
 # --- Confidence Aggregation ---
@@ -182,6 +222,8 @@ async def test_one_provider_fails_still_votes(fake_provider_factory):
     assert result.final_decision is True
     assert result.vote_count == 2
     assert result.total_voters == 3
+    assert result.undecided is False
+    assert result.failed_votes == 1
 
 
 @pytest.mark.asyncio
@@ -271,6 +313,9 @@ async def test_insufficient_valid_votes(fake_provider_factory):
     assert result.vote_count == 0
     assert result.agreement_ratio == 0.0
     assert "Insufficient" in result.aggregated_reasoning
+    # No decision was made, so the paper must not be excluded on this criterion
+    assert result.undecided is True
+    assert result.failed_votes == 2
 
 
 @pytest.mark.asyncio
@@ -288,6 +333,7 @@ async def test_all_providers_fail(fake_provider_factory):
 
     assert result.final_decision is False
     assert result.agreement_ratio == 0.0
+    assert result.undecided is True
 
 
 # --- Batched Voting on All Criteria ---
@@ -529,6 +575,56 @@ def test_compute_summary_unanimous_and_split(fake_provider_factory):
     assert summary.overall_agreement_ratio == pytest.approx((1.0 + 2 / 3) / 2)
 
 
+def _votes(*decisions):
+    """Votes for an AggregatedVote: True/False are valid votes, None is a failed vote."""
+    return [
+        VoteResult(provider=f"p{i}", decision=bool(d), confidence=0.9, reasoning="r")
+        if d is not None
+        else VoteResult(provider=f"p{i}", decision=False, confidence=0.0, reasoning="", error="x")
+        for i, d in enumerate(decisions)
+    ]
+
+
+def test_compute_summary_keeps_failed_votes_apart_from_unanimous_and_split(
+    fake_provider_factory,
+):
+    service = MultiLLMVotingService([fake_provider_factory(), fake_provider_factory()])
+    votes = [
+        # Every provider voted and all agree: unanimous
+        AggregatedVote("C1", True, 3, 3, 1.0, individual_votes=_votes(True, True, True)),
+        # Two agree, one failed: neither unanimous nor split
+        AggregatedVote("C2", True, 2, 3, 1.0, individual_votes=_votes(True, True, None)),
+        # Valid votes disagree 2:1: split
+        AggregatedVote("C3", False, 2, 3, 2 / 3, individual_votes=_votes(False, False, True)),
+        # One valid vote left: undecided, and its 0.0 agreement measures nothing
+        AggregatedVote(
+            "C4", False, 0, 3, 0.0, individual_votes=_votes(True, None, None), undecided=True
+        ),
+    ]
+
+    summary = service.compute_voting_summary(votes)
+
+    assert summary.unanimous_decisions == 1
+    assert summary.split_decisions == 1
+    assert summary.undecided_criteria == 1
+    assert summary.failed_votes == 3
+    assert summary.overall_agreement_ratio == pytest.approx((1.0 + 1.0 + 2 / 3) / 3)
+
+
+def test_compute_summary_a_tie_is_undecided_not_split(fake_provider_factory):
+    service = MultiLLMVotingService([fake_provider_factory(), fake_provider_factory()])
+    tie = AggregatedVote(
+        "C1", False, 1, 2, 0.5, individual_votes=_votes(True, False), undecided=True
+    )
+
+    summary = service.compute_voting_summary([tie])
+
+    assert summary.split_decisions == 0
+    assert summary.undecided_criteria == 1
+    # The two valid votes really disagree, so the tie counts toward the agreement
+    assert summary.overall_agreement_ratio == pytest.approx(0.5)
+
+
 # --- Serialization ---
 
 
@@ -554,6 +650,8 @@ def test_aggregated_vote_to_dict():
     d = vote.to_dict()
     assert len(d["individual_votes"]) == 1
     assert d["criterion"] == "C1"
+    assert d["undecided"] is False
+    assert d["failed_votes"] == 0
 
 
 def test_voting_summary_to_dict():
@@ -568,3 +666,5 @@ def test_voting_summary_to_dict():
     d = summary.to_dict()
     assert d["total_providers"] == 3
     assert d["providers_used"] == ["claude", "openai", "gemini"]
+    assert d["undecided_criteria"] == 0
+    assert d["failed_votes"] == 0

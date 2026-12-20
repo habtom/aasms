@@ -22,6 +22,54 @@ from src.services.multi_llm_voting_service import (
 logger = logging.getLogger(__name__)
 
 
+def decide_recommendation(
+    inclusion_results: list[dict[str, Any]], exclusion_results: list[dict[str, Any]]
+) -> tuple[bool, bool]:
+    """Turn per-criterion results into (recommendation, needs_review).
+
+    A paper is included when every inclusion criterion is met and no exclusion criterion
+    is. A criterion marked "undecided" (its votes failed or were tied) settles nothing:
+    - if a decided criterion already rules the paper out (an inclusion criterion not met,
+      or an exclusion criterion met), the paper is excluded as before;
+    - otherwise the outcome hangs on the undecided criteria, so the paper goes to human
+      review: (False, True). It must never be excluded on a vote that did not happen.
+    """
+    decided_inclusion = [r for r in inclusion_results if not r.get("undecided")]
+    decided_exclusion = [r for r in exclusion_results if not r.get("undecided")]
+
+    ruled_out = any(not r["decision"] for r in decided_inclusion) or any(
+        r["decision"] for r in decided_exclusion
+    )
+    if ruled_out:
+        return False, False
+
+    if any(r.get("undecided") for r in inclusion_results + exclusion_results):
+        return False, True
+    return True, False
+
+
+def screening_result(evaluation: dict[str, Any]) -> dict[str, Any]:
+    """The title and abstract screening result that the import endpoints send back."""
+    return {
+        "is_relevant": evaluation["recommendation"],
+        "needs_review": evaluation.get("needs_review", False),
+        "confidence": evaluation["overall_confidence"],
+        "reasoning": (
+            evaluation.get("inclusion_reasoning", "")
+            + " "
+            + evaluation.get("exclusion_reasoning", "")
+        ).strip(),
+        "inclusion_criteria": evaluation["inclusion_criteria"],
+        "exclusion_criteria": evaluation["exclusion_criteria"],
+    }
+
+
+def _outcome_label(recommendation: bool, needs_review: bool) -> str:
+    if needs_review:
+        return "review"
+    return "include" if recommendation else "exclude"
+
+
 class InclusionEvaluationService:
     """Service for evaluating sources against inclusion/exclusion criteria.
 
@@ -237,11 +285,13 @@ class InclusionEvaluationService:
                     "decision": vote.final_decision,
                     "confidence": vote.aggregated_confidence,
                     "reasoning": vote.aggregated_reasoning,
+                    "undecided": vote.undecided,
                     "voting_details": {
                         "votes": [v.to_dict() for v in vote.individual_votes],
                         "agreement_ratio": vote.agreement_ratio,
                         "vote_count": vote.vote_count,
                         "total_voters": vote.total_voters,
+                        "failed_votes": vote.failed_votes,
                     },
                 }
             )
@@ -254,11 +304,13 @@ class InclusionEvaluationService:
                     "decision": vote.final_decision,
                     "confidence": vote.aggregated_confidence,
                     "reasoning": vote.aggregated_reasoning,
+                    "undecided": vote.undecided,
                     "voting_details": {
                         "votes": [v.to_dict() for v in vote.individual_votes],
                         "agreement_ratio": vote.agreement_ratio,
                         "vote_count": vote.vote_count,
                         "total_voters": vote.total_voters,
+                        "failed_votes": vote.failed_votes,
                     },
                 }
             )
@@ -269,7 +321,7 @@ class InclusionEvaluationService:
 
         all_inclusion_met = all(inclusion_decisions) if inclusion_decisions else True
         no_exclusion_met = not any(exclusion_decisions) if exclusion_decisions else True
-        recommendation = all_inclusion_met and no_exclusion_met
+        recommendation, needs_review = decide_recommendation(inclusion_results, exclusion_results)
 
         # Calculate overall confidence
         confidence_samples = [
@@ -302,17 +354,20 @@ class InclusionEvaluationService:
                 "exclusion_results_count": len(exclusion_results),
                 "all_inclusion_met": all_inclusion_met,
                 "no_exclusion_met": no_exclusion_met,
-                "final_recommendation": "include" if recommendation else "exclude",
+                "final_recommendation": _outcome_label(recommendation, needs_review),
                 "overall_confidence": round(overall_confidence, 3),
                 "overall_agreement": round(voting_summary.overall_agreement_ratio, 3),
                 "unanimous_decisions": voting_summary.unanimous_decisions,
                 "split_decisions": voting_summary.split_decisions,
+                "undecided_criteria": voting_summary.undecided_criteria,
+                "failed_votes": voting_summary.failed_votes,
                 "duration_seconds": round(duration, 2),
             },
         )
 
         return {
             "recommendation": recommendation,
+            "needs_review": needs_review,
             "inclusion_reasoning": inclusion_reasoning
             or "Per-criterion inclusion analysis completed.",
             "exclusion_reasoning": exclusion_reasoning
@@ -450,7 +505,7 @@ class InclusionEvaluationService:
 
         all_inclusion_met = all(inclusion_votes) if inclusion_votes else True
         no_exclusion_met = not any(exclusion_votes) if exclusion_votes else True
-        recommendation = all_inclusion_met and no_exclusion_met
+        recommendation, needs_review = decide_recommendation(inclusion_results, exclusion_results)
 
         # Calculate overall confidence
         confidence_samples = [
@@ -480,7 +535,7 @@ class InclusionEvaluationService:
                 "exclusion_votes_false": exclusion_votes.count(False) if exclusion_votes else 0,
                 "all_inclusion_met": all_inclusion_met,
                 "no_exclusion_met": no_exclusion_met,
-                "final_recommendation": "include" if recommendation else "exclude",
+                "final_recommendation": _outcome_label(recommendation, needs_review),
                 "overall_confidence": round(overall_confidence, 3),
                 "duration_seconds": round(time.perf_counter() - start_time, 2),
             },
@@ -488,6 +543,7 @@ class InclusionEvaluationService:
 
         return {
             "recommendation": recommendation,
+            "needs_review": needs_review,
             "inclusion_reasoning": inclusion_reasoning
             or "Per-criterion inclusion analysis completed.",
             "exclusion_reasoning": exclusion_reasoning
@@ -519,11 +575,18 @@ class InclusionEvaluationService:
                 },
                 previous_response_id=context_id,
             )
+            # An empty or malformed reply arrives as {} (llm_client does not raise), and
+            # bool(None) would turn it into a silent "not met". Treat it as a failure.
+            if not isinstance(result, dict) or not isinstance(result.get("decision"), bool):
+                raise ValueError(
+                    f"malformed structured output, no boolean 'decision' field: {str(result)[:200]}"
+                )
             return {
                 "criterion": criterion,
-                "decision": bool(result.get("decision")),
+                "decision": result["decision"],
                 "confidence": float(result.get("confidence", 0.5)),
                 "reasoning": result.get("reasoning", ""),
+                "undecided": False,
             }
         except Exception as e:
             logger.exception(f"inclusion_evaluation: criterion failed: {criterion[:50]}...")
@@ -532,4 +595,5 @@ class InclusionEvaluationService:
                 "decision": False,
                 "confidence": 0.0,
                 "reasoning": f"LLM error: {str(e)}",
+                "undecided": True,
             }

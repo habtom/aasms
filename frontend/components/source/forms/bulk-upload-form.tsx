@@ -28,6 +28,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useImport } from "@/context/import-context";
+import { screeningIssuesNote } from "@/lib/import-progress";
 
 interface BulkUploadFormProps {
   studyId: string;
@@ -141,6 +142,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
         ? (progress.processed / progress.total) * 100
         : 0;
   const remaining = progress.total - progress.processed;
+  const issuesNote = screeningIssuesNote(progress);
 
   return (
     <Card className="w-full">
@@ -317,6 +319,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
               <p className="text-xs text-muted-foreground pt-2">
                 Total: {progress.processed} / {progress.total}
               </p>
+              {issuesNote && <p className="text-xs text-orange-700">{issuesNote}</p>}
             </div>
           </div>
         )}
@@ -343,6 +346,8 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                   <span className="text-xs">Excluded</span>
                 </div>
               </div>
+
+              {issuesNote && <p className="text-sm text-orange-700">{issuesNote}</p>}
 
               {progress.pdfsTotal > 0 && (
                 <p className="text-sm text-muted-foreground">

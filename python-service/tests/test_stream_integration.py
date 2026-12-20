@@ -53,3 +53,35 @@ async def test_stream_integration_real_service():
     assert len(results) == 10
     completed_events = [r for r in results if r["type"] == "progress"]
     assert len(completed_events) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply, is_relevant, needs_review",
+    [
+        ({"decision": True, "confidence": 0.9, "reasoning": "fits"}, True, False),
+        ({"decision": False, "confidence": 0.9, "reasoning": "off topic"}, False, False),
+        # An unusable reply decides nothing: the paper goes to review, not out
+        ({}, False, True),
+    ],
+)
+async def test_stream_reports_papers_that_need_review(reply, is_relevant, needs_review):
+    mock_provider = MagicMock()
+    mock_provider.model = "gpt-mock"
+    mock_provider.generate_structured_output = AsyncMock(return_value=reply)
+
+    with (
+        patch("src.core.llm_provider.get_llm_provider", return_value=mock_provider),
+        patch("src.core.llm_provider.voting_available", return_value=False),
+    ):
+        orchestrator = ImportOrchestrator()
+        events = [
+            json.loads(item)
+            async for item in orchestrator.stream_relevance_checks(
+                [{"title": "A paper", "abstract": "Text"}], ["RQ1"], ["IC1"]
+            )
+        ]
+
+    result = next(e for e in events if e["type"] == "progress")["result"]
+    assert result["is_relevant"] is is_relevant
+    assert result["needs_review"] is needs_review

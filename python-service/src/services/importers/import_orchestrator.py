@@ -192,7 +192,10 @@ class ImportOrchestrator:
         and 'progress' events (when finished).
         """
         from src.core.llm_provider import get_llm_provider
-        from src.services.inclusion_evaluation_service import InclusionEvaluationService
+        from src.services.inclusion_evaluation_service import (
+            InclusionEvaluationService,
+            screening_result,
+        )
 
         provider = get_llm_provider(prefer_small_model=True)
         checker = InclusionEvaluationService(provider)
@@ -231,17 +234,6 @@ class ImportOrchestrator:
                         research_questions=research_questions,
                     )
 
-                    # Convert result
-                    is_relevant = res["recommendation"]
-                    confidence = res["overall_confidence"]
-                    reasoning = (
-                        res.get("inclusion_reasoning", "")
-                        + " "
-                        + res.get("exclusion_reasoning", "")
-                    ).strip()
-                    incl = res["inclusion_criteria"]
-                    excl = res["exclusion_criteria"]
-
                     # 2. Emit PROGRESS (Completed) event
                     completed_payload = {
                         "type": "progress",
@@ -253,13 +245,7 @@ class ImportOrchestrator:
                         # We will include a placeholder or let consumer handle consistent counting if needed.
                         # For simplicity, we just send the result.
                         "source_title": source_content["title"],
-                        "result": {
-                            "is_relevant": is_relevant,
-                            "confidence": confidence,
-                            "reasoning": reasoning,
-                            "inclusion_criteria": incl,
-                            "exclusion_criteria": excl,
-                        },
+                        "result": screening_result(res),
                     }
                     await queue.put(completed_payload)
 

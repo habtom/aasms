@@ -50,6 +50,9 @@ class RelevanceCheckResult(BaseModel):
     """Relevance check result."""
 
     is_relevant: bool
+    # True when a vote failed or the votes tied on a criterion that decides the outcome:
+    # the paper goes to human review instead of being excluded. is_relevant is False then.
+    needs_review: bool = False
     confidence: float
     reasoning: str
     inclusion_criteria: list[dict[str, Any]] = []
@@ -122,7 +125,10 @@ async def check_single_relevance(request: CheckRelevanceRequest):
     """
     try:
         from src.core.llm_provider import get_llm_provider
-        from src.services.inclusion_evaluation_service import InclusionEvaluationService
+        from src.services.inclusion_evaluation_service import (
+            InclusionEvaluationService,
+            screening_result,
+        )
 
         provider = get_llm_provider(prefer_small_model=True)
         checker = InclusionEvaluationService(provider)
@@ -148,15 +154,7 @@ async def check_single_relevance(request: CheckRelevanceRequest):
             research_questions=request.research_questions,
         )
 
-        return RelevanceCheckResult(
-            is_relevant=res["recommendation"],
-            confidence=res["overall_confidence"],
-            reasoning=(
-                res.get("inclusion_reasoning", "") + " " + res.get("exclusion_reasoning", "")
-            ).strip(),
-            inclusion_criteria=res["inclusion_criteria"],
-            exclusion_criteria=res["exclusion_criteria"],
-        )
+        return RelevanceCheckResult(**screening_result(res))
     except Exception as e:
         logger.exception("check-relevance: failed")
         raise HTTPException(status_code=500, detail=f"Relevance check failed: {str(e)}") from e

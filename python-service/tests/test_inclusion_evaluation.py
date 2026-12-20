@@ -2,7 +2,11 @@
 
 import pytest
 
-from src.services.inclusion_evaluation_service import InclusionEvaluationService
+from src.services.inclusion_evaluation_service import (
+    InclusionEvaluationService,
+    decide_recommendation,
+    screening_result,
+)
 from src.services.multi_llm_voting_service import MultiLLMVotingService
 
 # --- Criteria Validation ---
@@ -172,9 +176,28 @@ async def test_single_llm_provider_error_returns_failed_criterion(fake_provider_
         exclusion_criteria=[],
     )
 
-    # Error on criterion -> decision=False -> recommendation=False
+    # The only criterion failed: no verdict, so the paper goes to review, not out
     assert result["recommendation"] is False
+    assert result["needs_review"] is True
+    assert result["inclusion_criteria"][0]["undecided"] is True
     assert "LLM error" in result["inclusion_criteria"][0]["reasoning"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [{}, {"decision": "false"}, {"decision": None}])
+async def test_single_llm_malformed_reply_is_undecided_not_a_negative(fake_provider, reply):
+    """llm_client returns {} for an unusable reply; bool() of it must not mean "not met"."""
+    fake_provider.set_responses([reply])
+    service = InclusionEvaluationService(llm_provider=fake_provider, use_voting=False)
+
+    result = await service.evaluate_inclusion(
+        source_content={"title": "Test", "abstract": "Something"},
+        inclusion_criteria=["C1"],
+        exclusion_criteria=[],
+    )
+
+    assert result["inclusion_criteria"][0]["undecided"] is True
+    assert result["needs_review"] is True
 
 
 # --- Voting-Mode Evaluation ---
@@ -197,9 +220,64 @@ async def test_voting_mode_unanimous_include(fake_provider_factory):
     )
 
     assert result["recommendation"] is True
+    assert result["needs_review"] is False
     assert result["voting_enabled"] is True
     assert result["voting_summary"] is not None
     assert result["voting_summary"]["unanimous_decisions"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch_criteria", [False, True])
+async def test_voting_mode_failed_votes_send_the_paper_to_review(
+    fake_provider_factory, batch_criteria
+):
+    """Two of three providers fail: the criterion has no verdict, so no exclusion."""
+    failing1 = fake_provider_factory()
+    failing1.set_error(RuntimeError("rate limited"))
+    failing2 = fake_provider_factory()
+    failing2.set_error(RuntimeError("rate limited"))
+    voting = MultiLLMVotingService([fake_provider_factory(decision=True), failing1, failing2])
+    service = InclusionEvaluationService(
+        voting_service=voting, use_voting=True, batch_criteria=batch_criteria
+    )
+
+    result = await service.evaluate_inclusion(
+        source_content={"title": "Test", "abstract": "Relevant"},
+        inclusion_criteria=["C1"],
+        exclusion_criteria=[],
+    )
+
+    assert result["recommendation"] is False
+    assert result["needs_review"] is True
+    criterion = result["inclusion_criteria"][0]
+    assert criterion["undecided"] is True
+    assert criterion["voting_details"]["failed_votes"] == 2
+    assert result["voting_summary"]["undecided_criteria"] == 1
+    assert result["voting_summary"]["failed_votes"] == 2
+
+
+@pytest.mark.asyncio
+async def test_voting_mode_one_failed_vote_still_decides(fake_provider_factory):
+    """Two valid votes that agree are enough: one failed vote alone changes nothing."""
+    failing = fake_provider_factory()
+    failing.set_error(RuntimeError("timeout"))
+    voting = MultiLLMVotingService(
+        [fake_provider_factory(decision=True), fake_provider_factory(decision=True), failing]
+    )
+    service = InclusionEvaluationService(voting_service=voting, use_voting=True)
+
+    result = await service.evaluate_inclusion(
+        source_content={"title": "Test", "abstract": "Relevant"},
+        inclusion_criteria=["C1"],
+        exclusion_criteria=[],
+    )
+
+    assert result["recommendation"] is True
+    assert result["needs_review"] is False
+    # Two agreeing votes next to a failed one are not unanimous
+    assert result["voting_summary"]["unanimous_decisions"] == 0
+    assert result["voting_summary"]["split_decisions"] == 0
+    assert result["voting_summary"]["failed_votes"] == 1
 
 
 @pytest.mark.asyncio
@@ -308,5 +386,56 @@ async def test_result_contains_expected_keys(fake_provider):
         "context_response_id",
         "voting_enabled",
         "voting_summary",
+        "needs_review",
     }
     assert set(result.keys()) == expected_keys
+
+
+# --- Recommendation with undecided criteria ---
+
+
+def _criterion(decision: bool, undecided: bool = False) -> dict:
+    return {"criterion": "C", "decision": decision, "undecided": undecided}
+
+
+@pytest.mark.parametrize(
+    "inclusion, exclusion, expected",
+    [
+        # Every criterion decided: the usual rule
+        ([_criterion(True)], [_criterion(False)], (True, False)),
+        ([_criterion(False)], [], (False, False)),
+        ([_criterion(True)], [_criterion(True)], (False, False)),
+        ([], [], (True, False)),
+        # A decided criterion already rules the paper out: excluded, whatever else failed
+        ([_criterion(False), _criterion(False, undecided=True)], [], (False, False)),
+        ([_criterion(False, undecided=True)], [_criterion(True)], (False, False)),
+        # Otherwise the outcome hangs on the undecided criterion: human review
+        ([_criterion(False, undecided=True)], [], (False, True)),
+        ([_criterion(True)], [_criterion(False, undecided=True)], (False, True)),
+        # Results from before this field existed count as decided
+        ([{"criterion": "C", "decision": True}], [], (True, False)),
+    ],
+)
+def test_decide_recommendation(inclusion, exclusion, expected):
+    assert decide_recommendation(inclusion, exclusion) == expected
+
+
+def test_screening_result_carries_the_review_flag():
+    evaluation = {
+        "recommendation": False,
+        "needs_review": True,
+        "overall_confidence": 0.4,
+        "inclusion_reasoning": "In.",
+        "exclusion_reasoning": "Ex.",
+        "inclusion_criteria": [_criterion(False, undecided=True)],
+        "exclusion_criteria": [],
+    }
+
+    assert screening_result(evaluation) == {
+        "is_relevant": False,
+        "needs_review": True,
+        "confidence": 0.4,
+        "reasoning": "In. Ex.",
+        "inclusion_criteria": [_criterion(False, undecided=True)],
+        "exclusion_criteria": [],
+    }

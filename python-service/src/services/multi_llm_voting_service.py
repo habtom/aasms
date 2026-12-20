@@ -51,6 +51,15 @@ class AggregatedVote:
     individual_votes: list[VoteResult] = field(default_factory=list)
     aggregated_confidence: float = 0.5
     aggregated_reasoning: str = ""
+    # True when the votes settle nothing: fewer than two valid votes, or the valid
+    # votes are tied. final_decision is then False only as a placeholder; the paper
+    # must go to human review rather than count this criterion as not met.
+    undecided: bool = False
+
+    @property
+    def failed_votes(self) -> int:
+        """Number of providers whose vote failed (an error or an unusable reply)."""
+        return sum(1 for v in self.individual_votes if v.error is not None)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -63,6 +72,8 @@ class AggregatedVote:
             "individual_votes": [v.to_dict() for v in self.individual_votes],
             "aggregated_confidence": self.aggregated_confidence,
             "aggregated_reasoning": self.aggregated_reasoning,
+            "undecided": self.undecided,
+            "failed_votes": self.failed_votes,
         }
 
 
@@ -74,8 +85,10 @@ class VotingSummary:
     providers_used: list[str]
     overall_agreement_ratio: float
     total_criteria_evaluated: int
-    unanimous_decisions: int
-    split_decisions: int
+    unanimous_decisions: int  # every provider voted and all agree
+    split_decisions: int  # the valid votes disagree, but a majority decides
+    undecided_criteria: int = 0  # no majority: too few valid votes, or a tie
+    failed_votes: int = 0  # single votes that failed, summed over all criteria
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -86,6 +99,8 @@ class VotingSummary:
             "total_criteria_evaluated": self.total_criteria_evaluated,
             "unanimous_decisions": self.unanimous_decisions,
             "split_decisions": self.split_decisions,
+            "undecided_criteria": self.undecided_criteria,
+            "failed_votes": self.failed_votes,
         }
 
 
@@ -321,6 +336,7 @@ class MultiLLMVotingService:
                 individual_votes=votes,
                 aggregated_confidence=0.0,
                 aggregated_reasoning="Insufficient valid votes from LLM providers",
+                undecided=True,
             )
 
         # Pure majority voting (each LLM gets 1 vote regardless of confidence)
@@ -330,6 +346,9 @@ class MultiLLMVotingService:
 
         final_decision = positive_votes > majority_threshold
         vote_count = positive_votes if final_decision else negative_votes
+        # A tie (1:1 after a failed vote, or with two providers) has no majority.
+        # Reading it as "not met" would exclude the paper on half the votes.
+        tied = positive_votes == negative_votes
 
         # Calculate agreement ratio
         agreement_ratio = vote_count / len(valid_votes)
@@ -339,13 +358,17 @@ class MultiLLMVotingService:
         aggregated_confidence = (
             mean([v.confidence for v in agreeing_votes]) if agreeing_votes else 0.5
         )
+        if tied:
+            aggregated_confidence = 0.0
 
-        # Combine reasoning from agreeing voters
+        # Combine reasoning from agreeing voters (from both sides of a tie)
         reasoning_parts = []
-        for v in agreeing_votes:
+        for v in valid_votes if tied else agreeing_votes:
             if v.reasoning:
                 reasoning_parts.append(f"[{v.provider}] {v.reasoning}")
         aggregated_reasoning = " | ".join(reasoning_parts) if reasoning_parts else ""
+        if tied:
+            aggregated_reasoning = "The valid votes are tied. " + aggregated_reasoning
 
         logger.info(
             f"Voting complete for criterion '{criterion[:50]}...': "
@@ -362,6 +385,7 @@ class MultiLLMVotingService:
             individual_votes=votes,
             aggregated_confidence=aggregated_confidence,
             aggregated_reasoning=aggregated_reasoning,
+            undecided=tied,
         )
 
     async def _get_single_vote(
@@ -436,12 +460,16 @@ class MultiLLMVotingService:
                 split_decisions=0,
             )
 
-        # Count unanimous vs split decisions
-        unanimous = sum(1 for v in aggregated_votes if v.agreement_ratio == 1.0)
-        split = len(aggregated_votes) - unanimous
+        # Unanimous means every provider voted and all agree. Two agreeing votes next
+        # to a failed one are not unanimous, but not split either: nobody disagreed.
+        decided = [v for v in aggregated_votes if not v.undecided]
+        unanimous = sum(1 for v in decided if v.agreement_ratio == 1.0 and v.failed_votes == 0)
+        split = sum(1 for v in decided if v.agreement_ratio < 1.0)
 
-        # Average agreement ratio
-        avg_agreement = mean([v.agreement_ratio for v in aggregated_votes])
+        # Average agreement over the criteria with at least two valid votes. A criterion
+        # whose votes failed has an agreement of 0.0 that measures nothing.
+        compared = [v for v in aggregated_votes if v.total_voters - v.failed_votes >= 2]
+        avg_agreement = mean([v.agreement_ratio for v in compared]) if compared else 0.0
 
         return VotingSummary(
             total_providers=len(self.providers),
@@ -450,4 +478,6 @@ class MultiLLMVotingService:
             total_criteria_evaluated=len(aggregated_votes),
             unanimous_decisions=unanimous,
             split_decisions=split,
+            undecided_criteria=len(aggregated_votes) - len(decided),
+            failed_votes=sum(v.failed_votes for v in aggregated_votes),
         )

@@ -3,12 +3,15 @@
 import React, { createContext, useContext, useState, ReactNode, useCallback } from "react";
 import { toast } from "sonner"; // Using sonner as seen in providers.tsx (layout uses Toaster from sonner)
 import { readNdjsonLines, readSseEvents } from "@/lib/sse-stream";
+import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 
 interface ImportProgress {
   total: number;
   processed: number;
   included: number;
   excluded: number;
+  /** Screened, but a vote failed or tied: left to a person to decide. */
+  needsReview: number;
   errors: number;
   // Open-access PDF retrieval, run after screening when enabled
   pdfsTotal: number;
@@ -58,6 +61,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     processed: 0,
     included: 0,
     excluded: 0,
+    needsReview: 0,
     errors: 0,
     pdfsTotal: 0,
     pdfsProcessed: 0,
@@ -73,6 +77,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       processed: 0,
       included: 0,
       excluded: 0,
+      needsReview: 0,
       errors: 0,
       pdfsTotal: 0,
       pdfsProcessed: 0,
@@ -135,6 +140,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         processed: 0,
         included: 0,
         excluded: 0,
+        needsReview: 0,
         errors: 0,
         pdfsTotal: 0,
         pdfsProcessed: 0,
@@ -186,7 +192,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         console.log("ImportContext: Stream started");
 
         for await (const line of readNdjsonLines(reader)) {
-          let event: { type?: string; result?: { is_relevant?: boolean } };
+          let event: { type?: string; result?: ScreeningResult };
           try {
             event = JSON.parse(line);
           } catch (e) {
@@ -194,19 +200,16 @@ export function ImportProvider({ children }: { children: ReactNode }) {
             continue;
           }
 
-          if (event.type === "progress") {
-            // event.result contains { is_relevant: boolean, ... }
-            const isRelevant = event.result?.is_relevant;
+          if (event.type === "progress" && event.result) {
+            const outcome = screeningOutcome(event.result);
 
-            setProgress((prev) => {
-              const newProcessed = (prev.processed || 0) + 1;
-              return {
-                ...prev,
-                processed: newProcessed,
-                included: isRelevant ? prev.included + 1 : prev.included,
-                excluded: !isRelevant ? prev.excluded + 1 : prev.excluded,
-              };
-            });
+            setProgress((prev) => ({
+              ...prev,
+              processed: (prev.processed || 0) + 1,
+              included: outcome === "include" ? prev.included + 1 : prev.included,
+              excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
+              needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
+            }));
           } else if (event.type === "error") {
             setProgress((prev) => ({
               ...prev,

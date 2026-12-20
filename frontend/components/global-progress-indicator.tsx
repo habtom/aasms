@@ -1,6 +1,7 @@
 "use client";
 
 import { useImport } from "@/context/import-context";
+import { screeningIssuesNote } from "@/lib/import-progress";
 import { Progress } from "@/components/ui/progress";
 import { Card } from "@/components/ui/card";
 import { Loader2, CheckCircle2, XCircle, Minimize2, ExternalLink } from "lucide-react";
@@ -46,6 +47,7 @@ export function GlobalProgressIndicator() {
   const remaining = isFetchingPdfs
     ? progress.pdfsTotal - progress.pdfsProcessed
     : progress.total - progress.processed;
+  const issuesNote = screeningIssuesNote(progress);
 
   return (
     <div
@@ -138,6 +140,8 @@ export function GlobalProgressIndicator() {
                 <span className="font-bold text-blue-500">{remaining}</span>
               </div>
             </div>
+
+            {issuesNote && <p className="text-xs text-orange-700 pb-2">{issuesNote}</p>}
 
             <div className="flex gap-2 justify-end">
               {status === "complete" && (
