@@ -154,18 +154,20 @@ jobs:
           echo "0000-0002-1825-0097" > deploy/allowed-orcids.txt
           export AASMS_HOSTNAME=localhost ORCID_CLIENT_ID=APP-CI ORCID_CLIENT_SECRET=ci
           export TRUST_GATE_USER=true
+          # The runner already uses port 443
+          export AASMS_HTTP_PORT=8080 AASMS_HTTPS_PORT=8443
           export GATE_COOKIE_SECRET="$(python3 -c 'import os,base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
           docker compose --profile app --profile server up -d 2>&1 | tee gate.log
       - name: Check that the gate lets nobody in without signing in
         run: |
           for i in $(seq 1 40); do
-            code=$(curl -sk -o /dev/null -w "%{http_code}" https://localhost/api/version || true)
+            code=$(curl -sk -o /dev/null -w "%{http_code}" https://localhost:8443/api/version || true)
             case "$code" in 401|403|302) break;; esac
             sleep 3
           done
           echo "The API without sign-in answers $code"
           test "$code" = "401"
-          location=$(curl -sk -o /dev/null -w "%{redirect_url}" https://localhost/studies)
+          location=$(curl -sk -o /dev/null -w "%{redirect_url}" https://localhost:8443/studies)
           echo "A page without sign-in sends the browser to $location"
           case "$location" in https://orcid.org/oauth/authorize*) ;; *) exit 1;; esac
       # Job logs are not always at hand, so the end of each log also becomes an

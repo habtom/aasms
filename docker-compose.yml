@@ -126,9 +126,10 @@ services:
     image: caddy:2
     environment:
       AASMS_HOSTNAME: ${AASMS_HOSTNAME:-localhost}
+    # 80 and 443 for the certificate; other ports only for tests (CI)
     ports:
-      - "80:80"
-      - "443:443"
+      - "${AASMS_HTTP_PORT:-80}:80"
+      - "${AASMS_HTTPS_PORT:-443}:443"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
