@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { downloadFile } from "@/lib/minio";
+import { downloadFile } from "@/lib/file-store";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { uploadFile, generateStoragePath, initializeBucket } from "@/lib/minio";
+import { uploadFile, generateStoragePath, initializeBucket } from "@/lib/file-store";
 import { SourceStatus } from "@prisma/client";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";

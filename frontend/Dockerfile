@@ -42,6 +42,8 @@ ENV APP_COMMIT=$APP_COMMIT \
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+# The file store's folder; a volume mounted here keeps this owner
+RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

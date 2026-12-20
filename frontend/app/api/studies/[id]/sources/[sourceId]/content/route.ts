@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { downloadFile, getFileMetadata } from "@/lib/minio";
+import { downloadFile, getFileMetadata } from "@/lib/file-store";
 
 export async function GET(
   request: NextRequest,

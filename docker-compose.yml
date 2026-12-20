@@ -1,5 +1,5 @@
-# Without a profile, `docker compose up -d` starts only the database and the file
-# store, for development with `npm run dev` and the python service on your computer.
+# Without a profile, `docker compose up -d` starts only the database, for development
+# with `npm run dev` and the python service on your computer.
 #
 # The whole app in containers: ./scripts/up.sh (or `docker compose --profile app up -d
 # --build`). Then open http://localhost:3000. Every port is published on this computer
@@ -19,24 +19,6 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sms_user -d sms_db"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  minio:
-    image: minio/minio:latest
-    container_name: sms-minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -87,11 +69,10 @@ services:
     environment:
       DATABASE_URL: postgresql://sms_user:${POSTGRES_PASSWORD:-sms_password}@postgres:5432/sms_db
       PYTHON_SERVICE_URL: http://python:8000
-      MINIO_ENDPOINT: minio
-      MINIO_PORT: "9000"
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      MINIO_USE_SSL: "false"
+      # Uploaded and fetched PDFs, in the volume below
+      FILE_STORE_DIR: /data/files
+    volumes:
+      - files_data:/data/files
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
@@ -99,12 +80,10 @@ services:
         condition: service_completed_successfully
       python:
         condition: service_started
-      minio:
-        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   postgres_data:
     driver: local
-  minio_data:
+  files_data:
     driver: local

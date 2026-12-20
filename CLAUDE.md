@@ -10,7 +10,7 @@ SMS Assistant (Systematic Mapping Study Assistant) — an AI-powered tool for co
 
 ### Infrastructure
 ```bash
-docker compose up -d                # Start PostgreSQL 16 + MinIO (required first)
+docker compose up -d                # Start PostgreSQL 16 (required first)
 ./scripts/up.sh                     # Or: the whole app in containers on localhost:3000
 ```
 
@@ -43,7 +43,7 @@ No build step. Load unpacked from `chrome-extension/` via `chrome://extensions`.
 ## Architecture
 
 ### Three-Service Architecture
-- **Frontend** (`frontend/`): Next.js App Router. Serves UI and API routes. Connects to PostgreSQL via Prisma and MinIO for file storage.
+- **Frontend** (`frontend/`): Next.js App Router. Serves UI and API routes. Connects to PostgreSQL via Prisma; keeps files in a folder (or an S3 store, `FILE_STORE=s3`).
 - **Python Service** (`python-service/`): FastAPI. Handles all AI/LLM operations — inclusion analysis, classification, open coding, PDF parsing, web scraping, bulk imports. Frontend calls it at `PYTHON_SERVICE_URL`.
 - **Chrome Extension** (`chrome-extension/`): Manifest v3. Extracts metadata from academic publisher sites (ACM, IEEE, arXiv, Springer, Scopus, ScienceDirect) and sends to the frontend API.
 
@@ -68,7 +68,7 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Classifi
 - **Hooks**: Custom hooks in `hooks/` encapsulate page-level data fetching and mutations
 - **UI**: shadcn/ui (Radix primitives) + Tailwind CSS 4 + Lucide icons + ECharts
 - **Validation**: Zod schemas in `lib/validations.ts`
-- **DB client**: Singleton in `lib/db.ts`; MinIO client in `lib/minio.ts`
+- **DB client**: Singleton in `lib/db.ts`; file store in `lib/file-store.ts`
 - **File naming**: kebab-case for files, PascalCase for components
 
 ### Python Service Conventions

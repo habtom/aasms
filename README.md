@@ -77,7 +77,7 @@ aasms/
 │   ├── hooks/             # Custom React hooks
 │   ├── lib/               # Utilities & API clients
 │   ├── types/             # Shared TypeScript types
-│   └── prisma/            # Database schema
+│   └── prisma/            # Database schema and migrations
 ├── python-service/        # FastAPI AI/ML service
 │   └── src/
 │       ├── api/routers/   # REST API endpoints
@@ -87,7 +87,8 @@ aasms/
 │   ├── extractors/        # Site-specific metadata extractors
 │   ├── popup/             # Extension UI
 │   └── background/        # Service worker
-└── docker-compose.yml     # Database & storage services
+├── scripts/up.sh          # Builds and starts the whole app in containers
+└── docker-compose.yml     # The database, and with profile "app" the whole app
 ```
 
 ### Technology Stack
@@ -98,7 +99,7 @@ aasms/
 | Backend API | Next.js API Routes (source management, study CRUD) |
 | AI Service | Python FastAPI, Claude/OpenAI/Gemini APIs, asyncio |
 | Database | PostgreSQL 16 (Prisma ORM) |
-| File Storage | MinIO (S3-compatible) |
+| File Storage | A folder on disk, or any S3-compatible store (`FILE_STORE`) |
 | Visualization | Apache ECharts |
 | Tests | Vitest, Playwright, pytest; GitHub Actions on every push |
 
@@ -134,13 +135,14 @@ The first build takes a few minutes. Then open **http://localhost:3000**. Every 
 - `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays.
 - `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
 - The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
-- Optional settings for the containers go in a file `.env` next to `docker-compose.yml`: `POSTGRES_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`. Set them before the first start; the database keeps the password it was created with.
+- Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
+- PDFs and other files are kept in the Docker volume `files_data`, the database in `postgres_data`.
 
 ---
 
 ## Getting Started (development without containers)
 
-### 1. Start Database & Storage Services
+### 1. Start the Database
 
 ```bash
 docker compose up -d
@@ -148,7 +150,6 @@ docker compose up -d
 
 This starts:
 - **PostgreSQL** on `localhost:5432` (user: `sms_user`, password: `sms_password`, db: `sms_db`)
-- **MinIO** on `localhost:9000` (API) and `localhost:9001` (Console, user: `minioadmin`)
 
 ### 2. Setup Frontend
 
@@ -159,11 +160,6 @@ npm install
 # Create .env file with the following content:
 cat > .env << 'EOF'
 DATABASE_URL="postgresql://sms_user:sms_password@localhost:5432/sms_db"
-MINIO_ENDPOINT="localhost"
-MINIO_PORT="9000"
-MINIO_ACCESS_KEY="minioadmin"
-MINIO_SECRET_KEY="minioadmin"
-MINIO_USE_SSL="false"
 PYTHON_SERVICE_URL="http://localhost:8000"
 EOF
 
@@ -242,11 +238,9 @@ Then restart `npm run dev` and the python service.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://sms_user:sms_password@localhost:5432/sms_db` |
-| `MINIO_ENDPOINT` | MinIO server hostname | `localhost` |
-| `MINIO_PORT` | MinIO API port | `9000` |
-| `MINIO_ACCESS_KEY` | MinIO access key | `minioadmin` |
-| `MINIO_SECRET_KEY` | MinIO secret key | `minioadmin` |
-| `MINIO_USE_SSL` | Enable SSL for MinIO | `false` |
+| `FILE_STORE` | Where uploaded and fetched files go: `folder`, or `s3` for an S3-compatible store such as MinIO | `folder` |
+| `FILE_STORE_DIR` | The folder, with `FILE_STORE=folder` | `./data/files` |
+| `MINIO_ENDPOINT`, `MINIO_PORT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_USE_SSL` | The store, with `FILE_STORE=s3` (bucket `sms-documents`) | `localhost`, `9000`, `minioadmin`, `minioadmin`, `false` |
 | `PYTHON_SERVICE_URL` | Python AI service URL | `http://localhost:8000` |
 | `APP_COMMIT`, `APP_COMMIT_DATE` | Only where the code runs without its git folder, as in an image: the commit and its date, shown in the app and stored with every screening run. Otherwise git supplies them | - |
 

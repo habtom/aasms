@@ -79,3 +79,6 @@ report/*.nav
 report/*.snm
 report/*.vrb
 report/*.pdf
+
+# The file store of a development installation (FILE_STORE_DIR)
+frontend/data/

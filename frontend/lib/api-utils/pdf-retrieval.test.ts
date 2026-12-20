@@ -16,7 +16,7 @@ const mockMinio = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/minio", () => mockMinio);
+vi.mock("@/lib/file-store", () => mockMinio);
 
 import { fetchAndStoreOpenAccessPdf, type PdfRetrievalSource, providerLabel } from "./pdf-retrieval";
 
