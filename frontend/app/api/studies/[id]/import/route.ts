@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-
+import { DuplicateIndex } from "@/lib/import-duplicates";
 
 /**
  * Parse publication date from various formats.
@@ -38,6 +38,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             id: true,
             doi: true,
             title: true,
+            publicationDate: true,
             sourceOrigins: true,
           },
         },
@@ -89,25 +90,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
 
     // 4. Deduplicate & Create Sources
-    // We do this in a loop to get IDs.
+    // We do this in a loop to get IDs. A record is checked against the study's sources
+    // and against the records created earlier in this file (see lib/import-duplicates).
     const createdSourceIds: string[] = [];
     const duplicates: any[] = [];
     let newCount = 0;
     let duplicateCount = 0;
+    const index = new DuplicateIndex<{ id: string; sourceOrigins: string[] }>(
+      study.sources.map((s) => ({
+        record: { doi: s.doi, title: s.title, year: s.publicationDate?.getFullYear() ?? null },
+        item: s,
+      })),
+    );
 
     for (const source of parsedSources) {
-      // Basic duplicate check (DOI or Title)
-      // Note: Python used to do this more robustly with fuzzy matching?
-      // For now, let's look for exact DOI match for simplicity in this refactor,
-      // or title match.
-      // Ideally we should reuse Python's duplicate detector but that requires sending all sources back and forth.
-      // Let's implement a decent check here.
-
-      const existingByDoi = source.doi ? study.sources.find((s) => s.doi === source.doi) : null;
-      const existingByTitle = !existingByDoi
-        ? study.sources.find((s) => s.title.toLowerCase() === source.title.toLowerCase())
-        : null;
-      const existing = existingByDoi || existingByTitle;
+      const publicationDate = parsePublicationDate(source.publication_date, source.year);
+      const record = {
+        doi: source.doi,
+        title: source.title,
+        year: publicationDate?.getFullYear() ?? null,
+      };
+      const existing = index.find(record);
 
       if (existing) {
         duplicates.push({
@@ -122,6 +125,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             where: { id: existing.id },
             data: { sourceOrigins: { push: databaseSource } },
           });
+          existing.sourceOrigins.push(databaseSource);
         }
       } else {
         // Create new source
@@ -133,9 +137,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             sourceCategory: "FORMAL",
             title: source.title,
             authors: source.authors,
-            publicationDate: parsePublicationDate(source.publication_date, source.year),
+            publicationDate,
             venue: source.venue,
-            doi: source.doi,
+            doi: source.doi || null,
             abstract: source.abstract,
             sourceOrigins: [databaseSource],
             bibtex: source.bibtex,
@@ -152,6 +156,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           },
         });
         createdSourceIds.push(newSource.id);
+        index.add(record, { id: newSource.id, sourceOrigins: [databaseSource] });
         newCount++;
       }
     }

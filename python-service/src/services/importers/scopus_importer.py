@@ -5,6 +5,7 @@ import io
 import pandas as pd
 
 from .base_importer import BaseImporter, ParsedSource
+from .fields import clean_text, clean_year, normalize_doi
 
 
 class ScopusImporter(BaseImporter):
@@ -31,21 +32,21 @@ class ScopusImporter(BaseImporter):
         sources = []
 
         for _, row in df.iterrows():
+            # Empty cells arrive as NaN: clean every field (see fields.py)
+            doi = normalize_doi(row.get("DOI"))
             # SCOPUS provides both DOI and Link
-            url = row.get("Link", "")
-            if not pd.notna(url) or not url:
-                url = f"https://doi.org/{row['DOI']}" if pd.notna(row.get("DOI")) else ""
+            url = clean_text(row.get("Link")) or (f"https://doi.org/{doi}" if doi else "")
 
             # Map SCOPUS columns to normalized format
             sources.append(
                 ParsedSource(
-                    title=str(row.get("Title", "")),
+                    title=clean_text(row.get("Title")),
                     authors=self._parse_authors(row.get("Authors", "")),
-                    abstract=str(row.get("Abstract", "")),
-                    doi=str(row.get("DOI", "")),
+                    abstract=clean_text(row.get("Abstract")),
+                    doi=doi,
                     url=url,
-                    venue=str(row.get("Source title", "")),  # Journal/conference name
-                    publication_date=str(row.get("Year", "")),
+                    venue=clean_text(row.get("Source title")),  # Journal/conference name
+                    publication_date=clean_year(row.get("Year")),
                     keywords=self._parse_keywords(row.get("Author Keywords", "")),
                     database_specific={
                         "scopus_eid": row.get("EID"),

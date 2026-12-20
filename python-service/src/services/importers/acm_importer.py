@@ -4,6 +4,7 @@ import bibtexparser
 from bibtexparser.bparser import BibTexParser
 
 from .base_importer import BaseImporter, ParsedSource
+from .fields import normalize_doi
 
 # Month name to number mapping
 MONTH_MAP = {
@@ -61,16 +62,15 @@ class ACMImporter(BaseImporter):
             single_bib = bibtexparser.bibdatabase.BibDatabase()
             single_bib.entries = [entry]
             entry_bibtex = bibtexparser.dumps(single_bib)
+            doi = normalize_doi(entry.get("doi"))
 
             sources.append(
                 ParsedSource(
                     title=entry.get("title", ""),
                     authors=self._parse_bibtex_authors(entry.get("author", "")),
                     abstract=entry.get("abstract", ""),
-                    doi=entry.get("doi", ""),
-                    url=entry.get(
-                        "url", f"https://doi.org/{entry['doi']}" if "doi" in entry else ""
-                    ),
+                    doi=doi,
+                    url=entry.get("url", f"https://doi.org/{doi}" if doi else ""),
                     venue=entry.get("booktitle", entry.get("journal", "")),
                     publication_date=self._parse_publication_date(
                         entry.get("year", ""), entry.get("month", "")

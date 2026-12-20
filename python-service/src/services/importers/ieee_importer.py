@@ -5,6 +5,7 @@ import io
 import pandas as pd
 
 from .base_importer import BaseImporter, ParsedSource
+from .fields import clean_text, clean_year, normalize_doi
 
 
 class IEEEImporter(BaseImporter):
@@ -31,28 +32,25 @@ class IEEEImporter(BaseImporter):
         sources = []
 
         for _, row in df.iterrows():
-            # Parse PDF link if available
-            pdf_link = row.get("PDF Link", "")
-            url = (
-                pdf_link
-                if pd.notna(pdf_link) and pdf_link
-                else (f"https://doi.org/{row['DOI']}" if pd.notna(row.get("DOI")) else "")
-            )
+            # Empty cells arrive as NaN: clean every field (see fields.py)
+            doi = normalize_doi(row.get("DOI"))
+            pdf_link = clean_text(row.get("PDF Link"))
+            url = pdf_link or (f"https://doi.org/{doi}" if doi else "")
 
             # Map IEEE columns to normalized format
             sources.append(
                 ParsedSource(
-                    title=str(row.get("Document Title", "")),
+                    title=clean_text(row.get("Document Title")),
                     authors=self._parse_authors(row.get("Authors", "")),
-                    abstract=str(row.get("Abstract", "")),
-                    doi=str(row.get("DOI", "")),
+                    abstract=clean_text(row.get("Abstract")),
+                    doi=doi,
                     url=url,
-                    venue=str(row.get("Publication Title", "")),
-                    publication_date=str(row.get("Publication Year", "")),
+                    venue=clean_text(row.get("Publication Title")),
+                    publication_date=clean_year(row.get("Publication Year")),
                     keywords=self._parse_keywords(row.get("Author Keywords", "")),
                     database_specific={
                         "ieee_id": row.get("Document Identifier"),
-                        "pdf_link": pdf_link if pd.notna(pdf_link) else None,
+                        "pdf_link": pdf_link or None,
                         "citation_count": row.get("Article Citation Count"),
                         "ieee_terms": row.get("IEEE Terms"),
                     },
