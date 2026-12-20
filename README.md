@@ -19,32 +19,38 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Create and manage multiple studies with research questions
 - Define inclusion/exclusion criteria for systematic screening
 - Configure classification schemas with facets and categories
+- **Search Protocol**: record each database search (query string, date, publication date range, number of hits, notes) and link it to its import
 - Track study progress and status
 
 ### 📥 Source Management
-- **Bulk Import**: Import CSV/BibTeX exports from IEEE, ACM, and Scopus with automatic duplicate detection
+- **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX) and Scopus (CSV) with automatic duplicate detection; every new record is screened during the import
 - **Chrome Extension**: Add individual papers directly from academic databases with metadata extraction
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
-- **Web Sources**: Add web pages and grey literature (blogs, technical reports)
+- **Web Sources**: Add web pages and grey literature (blogs, technical reports) by URL with the metadata entered by hand, or with the Chrome extension, which extracts it
+- **Open-Access PDFs**: Look up freely available PDFs (Unpaywall, OpenAlex, Semantic Scholar, arXiv, and publisher APIs if you have keys) after an import or with "Fetch PDFs"
 
 ### 🤖 AI-Powered Analysis
-- **Inclusion Evaluation**: LLM evaluates each source against your inclusion/exclusion criteria
+- **Inclusion Evaluation**: LLMs judge each source against your inclusion/exclusion criteria, on title and abstract during the import and again on the full text later (see [How Screening Works](#how-screening-works))
+- **Multi-LLM Voting**: With two or more API keys, Claude, OpenAI and Gemini models vote on every criterion and the majority decides. A paper whose votes fail or tie goes to **Needs review** instead of being excluded
+- **Vote Audit Trail**: Every vote is stored with its provider and exact model. "Split votes only" on the Sources page lists the papers where the models disagreed, and Export > Export Votes (CSV) downloads all votes
 - **Classification**: Automatic categorization according to your facet schema
 - **Open Coding**: LLM suggests categories from free-text responses.
 - **Coding Wizard**: Interactive interface to refine and organize open codes into a structured schema.
-- **Multi-LLM Voting**: Majority-vote consensus mechanism using multiple LLMs (Claude, OpenAI, Gemini) for robust inclusion/exclusion decisions.
+- **RQ Answers**: LLM summaries per research question, written from the classified sources (summary, key findings, evidence quality, gaps)
 - Supports **Claude** (Anthropic), **OpenAI GPT**, and **Google Gemini** models.
 
 ### 📊 Analysis & Visualization
-- **Overview Dashboard**: Summary statistics and progress indicators
+- **Overview Dashboard**: Summary statistics, progress indicators and a PRISMA flow diagram
 - **Distribution Charts**: Bar charts, pie charts for facet frequencies
 - **Trend Analysis**: Publication trends over time
 - **Bubble Matrices**: Multi-dimensional facet analysis
 - **Data Tables**: Exportable source-by-facet matrices
+- **Research Gaps**: Facet combinations with few or no sources
 - **Drill-down**: Click any chart element to see underlying sources
+- **Exports**: BibTeX and RIS (Sources page), the full dataset as Excel (Analysis page), charts as CSV or PNG, and every vote as CSV
 
 ### 🔌 Chrome Extension
-- Works with ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus
+- Works with ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus, and other web pages (grey literature)
 - Automatic metadata extraction (title, authors, abstract, DOI, venue)
 - PDF download and upload when available
 - Quick study selection for one-click source addition
@@ -55,11 +61,16 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 
 ```
 aasms/
-├── frontend/              # Next.js 14+ web application
+├── .github/workflows/     # Tests on every push (GitHub Actions)
+├── docs/                  # Methodology and workflow notes
+├── frontend/              # Next.js 16 web application
 │   ├── app/               # App Router pages & API routes
 │   ├── components/        # React components
+│   ├── context/           # Import progress, kept across pages
+│   ├── e2e/               # Playwright browser tests
 │   ├── hooks/             # Custom React hooks
 │   ├── lib/               # Utilities & API clients
+│   ├── types/             # Shared TypeScript types
 │   └── prisma/            # Database schema
 ├── python-service/        # FastAPI AI/ML service
 │   └── src/
@@ -83,16 +94,17 @@ aasms/
 | Database | PostgreSQL 16 (Prisma ORM) |
 | File Storage | MinIO (S3-compatible) |
 | Visualization | Apache ECharts |
+| Tests | Vitest, Playwright, pytest; GitHub Actions on every push |
 
 ---
 
 ## Prerequisites
 
-- **Node.js** 18+ and npm
+- **Node.js** 20.9 or later (Next.js 16 needs it) and npm
 - **Python** 3.11+
 - **Docker** and Docker Compose
 - **uv** (Python package manager) - [Install uv](https://github.com/astral-sh/uv)
-- **API Keys**: Anthropic Claude, OpenAI, and/or Google Gemini API keys
+- **API Keys**: Anthropic Claude, OpenAI, and/or Google Gemini API keys. With two or more, screening uses multi-LLM voting
 
 ---
 
@@ -147,6 +159,8 @@ DATABASE_URL="postgresql://sms_user:sms_password@localhost:5432/sms_db"
 ANTHROPIC_API_KEY="your-anthropic-key-here"
 OPENAI_API_KEY="your-openai-key-here"
 GOOGLE_API_KEY="your-google-key-here"
+# Model for one-model tasks such as classification. With two or more keys,
+# screening always votes with all configured providers.
 LLM_PROVIDER="claude"
 # Required for Unpaywall lookups when fetching open-access PDFs
 OA_CONTACT_EMAIL="you@example.org"
@@ -170,6 +184,22 @@ Python service runs on **http://localhost:8000**
 2. Enable **Developer mode** (toggle in top-right corner)
 3. Click **Load unpacked**
 4. Select the `chrome-extension` directory
+
+### Updating an Existing Installation
+
+After pulling new code, bring the database and both services up to date:
+
+```bash
+git pull
+docker compose up -d
+cd frontend
+npm install
+npm run db:push        # applies schema changes; warns before anything that would delete data
+cd ../python-service
+uv sync
+```
+
+Then restart `npm run dev` and the python service. If `npm run db:push` asks whether to accept data loss, stop and check what it wants to drop.
 
 ---
 
@@ -195,7 +225,7 @@ Python service runs on **http://localhost:8000**
 | `ANTHROPIC_API_KEY` | Anthropic API key for Claude | - |
 | `OPENAI_API_KEY` | OpenAI API key for GPT models | - |
 | `GOOGLE_API_KEY` | Google API key for Gemini models | - |
-| `LLM_PROVIDER` | LLM to use: `claude`, `openai`, `gemini`, or `auto` | `auto` |
+| `LLM_PROVIDER` | Provider for one-model tasks (classification, coding, RQ answers, and screening when only one key is set): `claude`, `openai`, `gemini`, or `auto` (the first with a key, in the order Claude, OpenAI, Gemini). With two or more keys, screening always votes with all configured providers | `auto` |
 | `CLAUDE_MODEL` | Claude model for classification, coding and single-model full-text analysis | `claude-sonnet-4-5-20250929` |
 | `CLAUDE_SMALL_MODEL` | Claude model for screening at import and for every inclusion vote | `claude-haiku-4-5-20251001` |
 | `OPENAI_MODEL` | OpenAI model for classification, coding and single-model full-text analysis | `gpt-5.2-2025-12-11` |
@@ -213,6 +243,7 @@ Python service runs on **http://localhost:8000**
 | `IEEE_API_KEY` | IEEE Xplore developer key; the free tier allows 200 calls a day | - |
 | `ACM_DL_COOKIE` | `Cookie` header of a signed-in dl.acm.org session; capture steps below | - |
 | `ACM_DL_USER_AGENT` | `User-Agent` header from the same request as the cookie | - |
+| `E2E_TEST_MODE` | Only for the Playwright tests, which set it themselves. Replaces every model with a fake one that always answers "yes", so screening results become meaningless. Never set it in `.env` | `false` |
 
 Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. `gemini-3-flash-preview` is a preview name that Google can change or retire, so pick a stable Gemini model for long studies and set it in `.env`.
 
@@ -247,7 +278,7 @@ The cookie is a live login: treat it like a password and never commit it. When A
 ```
 frontend/
 ├── app/
-│   ├── api/studies/        # REST API routes for study CRUD
+│   ├── api/studies/        # REST API routes (studies, sources, import, export)
 │   ├── studies/            # Study pages
 │   │   ├── [id]/           # Study detail pages
 │   │   │   ├── analysis/   # Analysis & visualization
@@ -258,12 +289,17 @@ frontend/
 ├── components/
 │   ├── analysis/           # Charts, tables, drilldowns
 │   ├── facets/             # Facet configuration, coding wizard
-│   ├── parameters/         # Criteria & schema editors
+│   ├── layout/             # Header, sidebar, study layout
+│   ├── parameters/         # Criteria, search protocol & schema editors
+│   ├── shared/             # Components used on several pages
 │   ├── source/             # Source cards, forms, tables
 │   ├── study/              # Study-level components
 │   └── ui/                 # shadcn/ui base components
+├── context/                # Import progress, kept across pages
+├── e2e/                    # Playwright browser tests
 ├── hooks/                  # Custom React hooks
 ├── lib/                    # API clients, utilities
+├── types/                  # Shared TypeScript types
 └── prisma/schema.prisma    # Database schema
 ```
 
@@ -272,26 +308,37 @@ frontend/
 ```
 python-service/src/
 ├── api/routers/
-│   ├── analysis.py         # Source analysis endpoints
+│   ├── analysis.py         # Inclusion analysis and classification endpoints
 │   ├── coding.py           # Open coding endpoints
-│   ├── imports.py          # Bulk import endpoints
+│   ├── export.py           # Full dataset export (Excel)
+│   ├── imports.py          # Import parsing and screening (streamed)
 │   ├── parsing.py          # PDF parsing endpoints
-│   └── scraping.py         # Web scraping endpoints
+│   ├── pdf_retrieval.py    # Open-access PDF lookup
+│   ├── scraping.py         # Web scraping endpoints (not implemented yet)
+│   └── system.py           # LLM configuration check
 ├── core/
-│   ├── llm_provider.py     # LLM abstraction layer
+│   ├── config.py           # Settings, read from .env
+│   ├── llm_provider.py     # LLM abstraction layer, provider and model choice
+│   ├── fake_provider.py    # Fake model for tests (E2E_TEST_MODE)
 │   ├── prompts.py          # Prompt templates
-│   └── schemas/            # JSON schemas for responses
+│   ├── rate_limiter.py     # Rate limits per provider
+│   └── schemas/            # Request and response models
 └── services/
     ├── classification_service.py      # Facet classification
     ├── coding_service.py              # Open coding categories
     ├── document_parser.py             # PDF text extraction
-    ├── inclusion_evaluation_service.py # Inclusion/exclusion
+    ├── export_service.py              # Excel export
+    ├── inclusion_evaluation_service.py # Inclusion/exclusion decision per paper
+    ├── multi_llm_voting_service.py    # Votes per criterion, majority, vote summary
     ├── llm_client.py                  # LLM API client
+    ├── pdf_retrieval_service.py       # Open-access PDF sources
+    ├── rq_summary_service.py          # RQ answers
     └── importers/                     # Database-specific importers
         ├── acm_importer.py
         ├── ieee_importer.py
         ├── scopus_importer.py
-        └── duplicate_detector.py
+        ├── duplicate_detector.py
+        └── import_orchestrator.py     # Screening during the import
 ```
 
 ### Chrome Extension (`/chrome-extension`)
@@ -305,10 +352,12 @@ chrome-extension/
 │   ├── springer-extractor.js
 │   ├── sciencedirect-extractor.js
 │   ├── scopus-extractor.js
+│   ├── website-extractor.js # Any other web page (grey literature)
 │   └── generic-extractor.js
 ├── popup/                  # Extension popup UI
 ├── background/             # Service worker for API calls
 ├── content/                # Content scripts
+├── utils/                  # API client, PDF handling, storage
 └── manifest.json           # Extension configuration
 ```
 
@@ -323,7 +372,10 @@ chrome-extension/
 - **Facet**: A classification dimension (CLOSED, OPEN, or OPEN_CODED type)
 - **FacetCategory**: Predefined or emergent categories for classification
 - **Classification**: A source's assignment to a facet category
-- **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning
+- **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning and the vote summary
+- **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision, confidence, reasoning, error, and stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending")
+- **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
+- **SearchProtocolEntry**: One documented database search, linked to its import
 
 ### Classification Facet Types
 
@@ -339,28 +391,54 @@ chrome-extension/
 
 1. **Create Study**: Define research questions, title, and motivation
 2. **Configure Parameters**: Set inclusion/exclusion criteria and classification schema
-3. **Import Sources**: Bulk import from databases or add via Chrome extension
-4. **AI Screening**: LLM evaluates each source against your criteria (can use multi-LLM voting)
-5. **AI Classification**: LLM categorizes sources according to your facets
-6. **Code Open Facets** (optional): use the **Coding Wizard** to refine and cluster open responses
-7. **Analyze Results**: Explore visualizations, export data
+3. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run
+4. **Review**: Decide the papers in Needs review yourself: on the paper page, set the status to Pending to keep it or to Excluded to drop it
+5. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
+6. **Full-Text Screening**: "Screen All Pending" screens the papers that passed again, on the full text where a PDF is stored
+7. **AI Classification**: LLM categorizes sources according to your facets
+8. **Code Open Facets** (optional): use the **Coding Wizard** to refine and cluster open responses
+9. **Analyze Results**: Explore visualizations, export data
+
+## How Screening Works
+
+**Two passes.** Bulk Upload screens every new record on title and abstract right away ("Checking relevance...", five records at a time). Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
+
+**Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and the majority decides. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion with fewer than two valid votes, or with tied votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; a failed call leaves that criterion undecided, with the same consequence.
+
+**Status after the import screening:**
+
+| Status | Meaning |
+|--------|---------|
+| `PENDING` | Passed: goes on to the full-text screening |
+| `EXCLUDED` | Excluded by the screening (stored as the decision `EXCLUDE`) |
+| `NEEDS_REVIEW` | No decision: a vote failed or the votes tied |
+| `ANALYZING_INCLUSION` | Not screened yet, or the screening was interrupted |
+
+**What is kept.** Each paper's analysis holds the verdict, the reasoning per criterion and a vote summary. Every single vote is stored as an `AnalysisVote` with its stage, so a full-text screening does not erase the votes of the import screening. The paper page shows each vote with its model, "Split votes only" on the Sources page lists the papers where the valid votes disagreed, and Export > Export Votes (CSV) downloads every vote, one row per vote.
 
 ---
 
 ## Documentation
 
-- [Methodology Reference](docs/methodology.md) — SMS/MLR process summary (Petersen et al. 2015, Garousi et al. 2019)
-- [Platform Workflows & Gap Analysis](docs/workflows.md) — maps methodology phases to platform features
+- [Methodology Reference](docs/methodology.md): SMS/MLR process summary (Petersen et al. 2015, Garousi et al. 2019)
+- [Platform Workflows & Gap Analysis](docs/workflows.md): maps methodology phases to platform features
 
 ## Current Limitations / Work in Progress
 
 - [ ] Web scraping endpoint (stub exists, not implemented)
 - [ ] Grey literature quality assessment
 - [ ] Inter-rater reliability (Cohen's kappa) statistics
-- [ ] PRISMA flow diagram visualization
 - [ ] Multi-user collaboration
 - [ ] Full-text search across sources
 - [ ] Firefox extension support
+
+Known issues:
+
+- [ ] IEEE and Scopus records without a DOI are stored with the DOI "nan", so a second import into the same study drops them as duplicates of each other
+- [ ] An interrupted import screening cannot be resumed; its papers stay in `ANALYZING_INCLUSION`
+- [ ] The screening's exclusions are stored in `finalDecision`, the same field as a person's decision
+- [ ] "Screen All Pending" still counts an undecided criterion as not met; only the import screening sends such papers to Needs review
+- [ ] The code is not lint-clean yet, so linting is not part of the automatic tests
 
 ---
 
@@ -369,19 +447,29 @@ chrome-extension/
 ### Running Tests
 
 ```bash
-# Frontend
-cd frontend && npm test
+# Frontend: unit tests (Vitest) and type check
+cd frontend && npm test && npx tsc --noEmit
 
-# Python service
+# Python service. Needs DATABASE_URL (from .env) but does not connect to it; three
+# export tests run only when TEST_DATABASE_URL points to a test database.
 cd python-service && uv run pytest
+
+# Browser tests (Playwright). Needs `docker compose up -d`. Resets and uses its own
+# database sms_db_test, builds the app and starts both services with fake models.
+cd frontend && npx playwright install chromium && npm run test:e2e
 ```
 
-### Database Migrations
+GitHub Actions runs the Python tests, the type check and the frontend unit tests on every push and pull request (`.github/workflows/tests.yml`).
+
+### Changing the Database Schema
+
+Edit `frontend/prisma/schema.prisma`, then apply it to your database:
 
 ```bash
-cd frontend
-npx prisma migrate dev --name <migration-name>
+cd frontend && npm run db:push
 ```
+
+The `prisma/migrations` folder is not kept up to date: its last migration is from January 2026, and later tables and columns were added with `db push`. Do not run `npx prisma migrate dev` on an existing database. It sees the difference and offers to reset the database, which deletes all studies.
 
 ### Resetting the Database
 
