@@ -7,6 +7,7 @@ from typing import Any
 
 from .acm_importer import ACMImporter
 from .base_importer import BaseImporter
+from .csv_importer import CsvImporter
 from .duplicate_detector import DuplicateDetector
 from .ieee_importer import IEEEImporter
 from .scopus_importer import ScopusImporter
@@ -22,6 +23,7 @@ class ImportOrchestrator:
             "IEEE": IEEEImporter(),
             "ACM": ACMImporter(),
             "SCOPUS": ScopusImporter(),
+            "CSV": CsvImporter(),
         }
 
     def get_importer(self, database_source: str) -> BaseImporter:
@@ -29,7 +31,8 @@ class ImportOrchestrator:
         importer = self.importers.get(database_source)
         if not importer:
             raise ValueError(
-                f"Unsupported database source: {database_source}. Supported: IEEE, ACM, SCOPUS"
+                f"Unsupported database source: {database_source}. "
+                "Supported: IEEE, ACM, SCOPUS, CSV"
             )
         return importer
 

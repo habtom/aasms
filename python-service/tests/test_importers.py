@@ -3,6 +3,7 @@
 import pytest
 
 from src.services.importers.acm_importer import ACMImporter
+from src.services.importers.csv_importer import CsvImporter
 from src.services.importers.fields import clean_text, clean_year, normalize_doi
 from src.services.importers.ieee_importer import IEEEImporter
 from src.services.importers.scopus_importer import ScopusImporter
@@ -126,3 +127,59 @@ async def test_acm_doi_is_bare_and_missing_doi_stays_empty():
     assert first.doi == "10.1145/3611643.3616257"
     assert second.doi == ""
     assert second.url == ""
+
+
+# --- Plain CSV ---
+
+
+@pytest.mark.asyncio
+async def test_csv_recognises_common_column_names():
+    content = (
+        b"paperId,Title,Abstract,Authors,Year,Venue,DOI,URL\n"
+        b"s2-1,A study,Text,Ann One; Bob Two,2024.0,ICSE,https://doi.org/10.1145/111.1,\n"
+        b",,,,,,,\n"
+        b's2-2,Another study,,"Cid Three, Dee Four",,,,https://doi.org/10.1145/222.2\n'
+    )
+
+    importer = CsvImporter()
+    assert importer.can_handle(content, "semantic-scholar.csv")
+    first, second = await importer.parse(content, "semantic-scholar.csv")
+
+    assert first.title == "A study"
+    assert first.authors == ["Ann One", "Bob Two"]
+    assert first.publication_date == "2024"
+    assert first.venue == "ICSE"
+    assert first.doi == "10.1145/111.1"
+    assert first.url == "https://doi.org/10.1145/111.1"
+    assert first.database_specific["csv_columns"]["paperId"] == "s2-1"
+    # No DOI column value: the doi.org link in the URL column counts
+    assert second.doi == "10.1145/222.2"
+    assert second.authors == ["Cid Three", "Dee Four"]
+    assert second.abstract == ""
+    assert second.publication_date == ""
+
+
+@pytest.mark.asyncio
+async def test_csv_reads_semicolons_and_excel_encoding():
+    content = "Document Title;Publication Year;Source\nÜber Planung;2023;KI\n".encode("cp1252")
+
+    (source,) = await CsvImporter().parse(content, "export.csv")
+
+    assert source.title == "Über Planung"
+    assert source.publication_date == "2023"
+    assert source.venue == "KI"
+
+
+@pytest.mark.asyncio
+async def test_csv_without_title_column_is_refused():
+    content = b"Name,Year\nX,2020\n"
+
+    assert not CsvImporter().can_handle(content, "list.csv")
+    with pytest.raises(ValueError, match="Title"):
+        await CsvImporter().parse(content, "list.csv")
+
+
+def test_csv_is_offered_as_a_database_source():
+    from src.services.importers.import_orchestrator import ImportOrchestrator
+
+    assert isinstance(ImportOrchestrator().get_importer("CSV"), CsvImporter)

@@ -122,6 +122,8 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
         return "Expected: .bib or .bibtex file from ACM Digital Library";
       case "SCOPUS":
         return "Expected: .csv file from SCOPUS";
+      case "CSV":
+        return "Expected: .csv file with a Title column; Abstract, Authors, Year, DOI, Venue and URL are read when present (separators , ; or tab)";
       default:
         return "Select a database source first";
     }
@@ -175,6 +177,9 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                   <SelectItem value="IEEE">IEEE Xplore (CSV)</SelectItem>
                   <SelectItem value="ACM">ACM Digital Library (BibTeX)</SelectItem>
                   <SelectItem value="SCOPUS">SCOPUS (CSV)</SelectItem>
+                  <SelectItem value="CSV">
+                    Other source, e.g. Semantic Scholar (plain CSV)
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -184,7 +189,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
               <Input
                 id="file-upload"
                 type="file"
-                accept=".csv,.bib,.bibtex"
+                accept=".csv,.tsv,.txt,.bib,.bibtex"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
                 disabled={!databaseSource}
               />
