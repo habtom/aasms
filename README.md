@@ -23,7 +23,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Track study progress and status
 
 ### 📥 Source Management
-- **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX) and Scopus (CSV) with automatic duplicate detection; every new record is screened during the import
+- **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX), Scopus (CSV), and any other CSV with a title column, such as a Semantic Scholar export ("Other source (plain CSV)"). Duplicates are detected by DOI, or by title and year for records without a DOI, also within the same file. Every new record is screened during the import
 - **Chrome Extension**: Add individual papers directly from academic databases with metadata extraction
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
 - **Web Sources**: Add web pages and grey literature (blogs, technical reports) by URL with the metadata entered by hand, or with the Chrome extension, which extracts it
@@ -33,6 +33,9 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Inclusion Evaluation**: LLMs judge each source against your inclusion/exclusion criteria, on title and abstract during the import and again on the full text later (see [How Screening Works](#how-screening-works))
 - **Multi-LLM Voting**: With two or more API keys, Claude, OpenAI and Gemini models vote on every criterion and the majority decides. A paper whose votes fail or tie goes to **Needs review** instead of being excluded
 - **Vote Audit Trail**: Every vote is stored with its provider and exact model. "Split votes only" on the Sources page lists the papers where the models disagreed, and Export > Export Votes (CSV) downloads all votes
+- **Tool and people kept apart**: The screening's own verdict is stored apart from the decisions people make, and every status a person sets is logged with its time
+- **Check of the exclusions**: The "Exclusion check" tab draws a random 10% of the exclusions the models agreed on, per import, for a person to read, and all the others of that import if one of them should have been kept. Each draw is logged with its seed
+- **Resume**: Papers that a stopped screening left behind (the computer slept, a service was restarted) are shown on the Sources page and can be screened with one click
 - **Classification**: Automatic categorization according to your facet schema
 - **Open Coding**: LLM suggests categories from free-text responses.
 - **Coding Wizard**: Interactive interface to refine and organize open codes into a structured schema.
@@ -375,6 +378,8 @@ chrome-extension/
 - **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning and the vote summary
 - **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision, confidence, reasoning, error, and stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending")
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
+- **PersonDecision**: A status a person set on a paper, with the status before and the time
+- **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time and a note
 - **SearchProtocolEntry**: One documented database search, linked to its import
 
 ### Classification Facet Types
@@ -401,7 +406,7 @@ chrome-extension/
 
 ## How Screening Works
 
-**Two passes.** Bulk Upload screens every new record on title and abstract right away ("Checking relevance...", five records at a time). Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
+**Two passes.** Bulk Upload screens every new record on title and abstract right away ("Checking relevance...", five records at a time). Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished (the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
 
 **Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and the majority decides. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion with fewer than two valid votes, or with tied votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; a failed call leaves that criterion undecided, with the same consequence.
 
@@ -410,9 +415,13 @@ chrome-extension/
 | Status | Meaning |
 |--------|---------|
 | `PENDING` | Passed: goes on to the full-text screening |
-| `EXCLUDED` | Excluded by the screening (stored as the decision `EXCLUDE`) |
+| `EXCLUDED` | Excluded by the screening |
 | `NEEDS_REVIEW` | No decision: a vote failed or the votes tied |
-| `ANALYZING_INCLUSION` | Not screened yet, or the screening was interrupted |
+| `ANALYZING_INCLUSION` | Not screened yet. If a stopped screening left it behind, the Sources page offers to screen it again |
+
+**The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`).
+
+**Checking the exclusions.** The "Exclusion check" tab on the Sources page lists every import. Once its screening has finished, "Draw 10%" picks a random 10% (rounded up) of the exclusions the models agreed on; exclusions with split votes are never drawn, because those are read in full ("Split votes only" on the Excluded tab). On the page of each drawn paper, a person reads title and abstract and clicks "Exclusion is right" or "Should have been kept", with an optional note; keeping a paper moves it back to Pending, for the full-text step. If a drawn paper should have been kept, the tab offers to add all the other agreed exclusions of that import to the check (the batch rule). Each draw is stored with its seed, fraction, population, sample size and date. The draw is reproducible: the papers are sorted by id and a Fisher-Yates shuffle with the seeded mulberry32 generator picks them. The votes CSV has the columns `audit_draw` (`SAMPLE` or `FULL`), `audit_decision` (`EXCLUDE`: the exclusion was right, `INCLUDE`: it should have been kept), `audit_decided_at` and `audit_note`.
 
 **What is kept.** Each paper's analysis holds the verdict, the reasoning per criterion and a vote summary. Every single vote is stored as an `AnalysisVote` with its stage, so a full-text screening does not erase the votes of the import screening. The paper page shows each vote with its model, "Split votes only" on the Sources page lists the papers where the valid votes disagreed, and Export > Export Votes (CSV) downloads every vote, one row per vote.
 
@@ -434,9 +443,7 @@ chrome-extension/
 
 Known issues:
 
-- [ ] IEEE and Scopus records without a DOI are stored with the DOI "nan", so a second import into the same study drops them as duplicates of each other
-- [ ] An interrupted import screening cannot be resumed; its papers stay in `ANALYZING_INCLUSION`
-- [ ] The screening's exclusions are stored in `finalDecision`, the same field as a person's decision
+- [ ] Papers screened before the screening verdict was stored (December 2026) have none, so the exclusion check does not draw them
 - [ ] "Screen All Pending" still counts an undecided criterion as not met; only the import screening sends such papers to Needs review
 - [ ] The code is not lint-clean yet, so linting is not part of the automatic tests
 
