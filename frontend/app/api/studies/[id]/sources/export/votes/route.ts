@@ -46,6 +46,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           take: 1,
           select: { toStatus: true, createdAt: true },
         },
+        auditDraw: { select: { kind: true } },
+        auditDecision: true,
+        auditDecidedAt: true,
+        auditNote: true,
         importBatch: { select: { fileName: true } },
         analysis: {
           select: {

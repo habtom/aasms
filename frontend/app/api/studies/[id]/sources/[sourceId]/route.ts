@@ -63,6 +63,7 @@ export async function GET(
           },
         },
         personDecisions: { orderBy: { createdAt: "desc" }, take: 10 },
+        auditDraw: { select: { kind: true, createdAt: true } },
       },
     });
 

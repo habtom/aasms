@@ -32,6 +32,10 @@ function paper(votes: Vote[] | null, id = "s1"): PaperVotes {
     finalDecision: null,
     screeningVerdict: "INCLUDE",
     personDecisions: [],
+    auditDraw: null,
+    auditDecision: null,
+    auditDecidedAt: null,
+    auditNote: null,
     importBatch: { fileName: "calibration_main.csv" },
     analysis: votes === null ? null : { votes },
   };
@@ -105,5 +109,28 @@ describe("votesCsv", () => {
     expect(column("screening_verdict")).toBe("EXCLUDE");
     expect(column("person_decision")).toBe("PENDING");
     expect(column("person_decided_at")).toBe("2026-12-21T09:30:00.000Z");
+  });
+
+  it("records the check of the screening's exclusions", () => {
+    const checked = {
+      ...paper([vote("claude", { decision: false })]),
+      status: "PENDING",
+      screeningVerdict: "EXCLUDE",
+      auditDraw: { kind: "SAMPLE" },
+      auditDecision: "INCLUDE",
+      auditDecidedAt: new Date("2026-12-22T10:00:00Z"),
+      auditNote: "Meets IC2",
+    };
+    const unchecked = paper([vote("claude")], "s2");
+    const rows = parse(votesCsv([checked, unchecked]));
+    const column = (row: number, name: string) => rows[row][VOTES_CSV_HEADER.indexOf(name)];
+
+    expect(column(1, "audit_draw")).toBe("SAMPLE");
+    expect(column(1, "audit_decision")).toBe("INCLUDE");
+    expect(column(1, "audit_decided_at")).toBe("2026-12-22T10:00:00.000Z");
+    expect(column(1, "audit_note")).toBe("Meets IC2");
+    expect(column(2, "audit_draw")).toBe("");
+    // The vote columns still line up behind the new ones
+    expect(column(1, "provider")).toBe("claude");
   });
 });

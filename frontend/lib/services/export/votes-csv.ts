@@ -12,6 +12,11 @@ export interface PaperVotes {
   screeningVerdict: string | null;
   /** The latest status a person set, if any. */
   personDecisions: { toStatus: string; createdAt: Date }[];
+  /** The check of the screening's exclusions, if the paper was drawn for it. */
+  auditDraw: { kind: string } | null;
+  auditDecision: string | null;
+  auditDecidedAt: Date | null;
+  auditNote: string | null;
   importBatch: { fileName: string } | null;
   analysis: {
     votes: {
@@ -41,6 +46,10 @@ export const VOTES_CSV_HEADER = [
   "screening_verdict",
   "person_decision",
   "person_decided_at",
+  "audit_draw",
+  "audit_decision",
+  "audit_decided_at",
+  "audit_note",
   "stage",
   "criterion_type",
   "criterion_number",
@@ -58,7 +67,10 @@ export const VOTES_CSV_HEADER = [
  * One row per vote, so that agreement between models and with human screeners can
  * be computed from the file. vote is "yes" (criterion met), "no", or "failed".
  * screening_verdict is what the title and abstract screening decided; person_decision
- * is the latest status a person set on the paper.
+ * is the latest status a person set on the paper. The audit columns record the check
+ * of the screening's exclusions: audit_draw is SAMPLE (the random share) or FULL (all
+ * of an import, after a hit), audit_decision is EXCLUDE (the exclusion was right) or
+ * INCLUDE (the paper should have been kept).
  * A paper without any vote still gets one row with the vote columns empty, so the
  * file lists every paper of the study, including those the screening never reached.
  */
@@ -78,6 +90,10 @@ export function votesCsv(papers: PaperVotes[]): string {
       paper.screeningVerdict,
       lastPersonDecision?.toStatus,
       lastPersonDecision?.createdAt.toISOString(),
+      paper.auditDraw?.kind,
+      paper.auditDecision,
+      paper.auditDecidedAt?.toISOString(),
+      paper.auditNote,
     ];
     const votes = paper.analysis?.votes ?? [];
 

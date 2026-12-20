@@ -30,6 +30,7 @@ import { SourceHeader } from "@/components/source/detail/source-header";
 import { SourceMetadataReviewSection } from "@/components/source/detail/source-metadata-review-section";
 import { useMetadataReview } from "@/hooks/use-metadata-review";
 import { screeningProvenance } from "@/lib/screening-provenance";
+import { AuditDecisionCard } from "@/components/source/audit/audit-decision-card";
 
 export default function SourceDetailPage() {
   const params = useParams();
@@ -193,6 +194,10 @@ export default function SourceDetailPage() {
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-6xl mx-auto space-y-6">
           {provenance && <p className="text-sm text-muted-foreground">{provenance}</p>}
+
+          {source.auditDrawId && (
+            <AuditDecisionCard key={source.id} studyId={studyId} source={source} />
+          )}
 
           {source.status === "NEEDS_REVIEW" && (
             <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">

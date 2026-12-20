@@ -126,6 +126,11 @@ export function useSourcesPage() {
         );
       case "excluded":
         return sources.filter((s) => s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED");
+      case "audit":
+        // Papers drawn for the check of the screening's exclusions, those still to read first
+        return sources
+          .filter((s) => s.auditDrawId)
+          .sort((a, b) => Number(!!a.auditDecision) - Number(!!b.auditDecision));
       default:
         return sources;
     }
@@ -368,6 +373,8 @@ export function useSourcesPage() {
           excluded: study.sources.filter(
             (s) => s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED",
           ).length,
+          audit: study.sources.filter((s) => s.auditDrawId).length,
+          auditOpen: study.sources.filter((s) => s.auditDrawId && !s.auditDecision).length,
         }
       : {
           all: 0,
@@ -378,6 +385,8 @@ export function useSourcesPage() {
           analyzing: 0,
           included: 0,
           excluded: 0,
+          audit: 0,
+          auditOpen: 0,
         },
     batchIdParam,
     isEditMode,

@@ -24,6 +24,7 @@ model Study {
   sources                 Source[]
   parameters              StudyParameters?
   importBatches           ImportBatch[]
+  auditDraws              AuditDraw[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -209,10 +210,17 @@ model Source {
   // The title and abstract screening's own verdict, never changed by people
   screeningVerdict       ScreeningVerdict?
   personDecisions        PersonDecision[]
+  // The check of the screening's exclusions: the draw that picked this paper and a person's verdict
+  auditDrawId            String?
+  auditDecision          Decision?           // EXCLUDE: the exclusion was right; INCLUDE: the paper should have been kept
+  auditDecidedAt         DateTime?
+  auditNote              String?
+  auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
 
   @@index([studyId])
   @@index([status])
   @@index([importBatchId])
+  @@index([auditDrawId])
 }
 
 enum GreyLiteratureTier {
@@ -266,6 +274,25 @@ model SourceAnalysis {
 // ============ MULTI-LLM VOTING ============
 
 // A decision a person made on a paper: each time they change its status.
+// A draw of the screening's exclusions for a person to check: a random share of the
+// exclusions the models agreed on, or all of them once the sample found a wrong one.
+model AuditDraw {
+  id             String       @id @default(uuid())
+  studyId        String
+  importBatchId  String?      // the import the exclusions came from; null for papers not from an import
+  kind           AuditKind
+  fraction       Float        // share of the eligible exclusions drawn; 1 for a full check
+  seed           Int?         // seed of the random draw; null for a full check
+  populationSize Int          // eligible exclusions when the draw was made
+  sampleSize     Int
+  createdAt      DateTime     @default(now())
+  study          Study        @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  importBatch    ImportBatch? @relation(fields: [importBatchId], references: [id])
+  sources        Source[]
+
+  @@index([studyId])
+}
+
 model PersonDecision {
   id         String        @id @default(uuid())
   sourceId   String
@@ -407,6 +434,7 @@ model ImportBatch {
   study                 Study        @relation(fields: [studyId], references: [id], onDelete: Cascade)
   sources               Source[]     @relation("ImportBatchSources")
   searchProtocolEntry   SearchProtocolEntry?
+  auditDraws            AuditDraw[]
 
   @@index([studyId])
   @@index([status])
@@ -498,6 +526,11 @@ enum Decision {
 
 // What the title and abstract screening decided for a paper. Kept as it was, whatever
 // people decide later, so that the tool can be compared with them.
+enum AuditKind {
+  SAMPLE // a random share of the exclusions the models agreed on
+  FULL // all the remaining ones, after the sample found a wrong exclusion
+}
+
 enum ScreeningVerdict {
   INCLUDE
   EXCLUDE

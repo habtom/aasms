@@ -45,6 +45,7 @@ import {
   BulkDeleteSourceDialog,
 } from "@/components/source/delete-source-dialogs";
 import { BatchProgressModal } from "@/components/source/batch-progress-modal";
+import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
@@ -383,6 +384,16 @@ export default function SourcesPage() {
                   >
                     Excluded <span className="ml-1 font-semibold">({counts.excluded})</span>
                   </TabsTrigger>
+                  <TabsTrigger
+                    value="audit"
+                    title="Check a random share of the screening's exclusions by hand"
+                    className={`data-[state=active]:bg-blue-50 data-[state=active]:text-blue-700 dark:data-[state=active]:bg-blue-950 dark:data-[state=active]:text-blue-300 ${counts.auditOpen > 0 ? "text-blue-600 dark:text-blue-400" : ""}`}
+                  >
+                    Exclusion check{" "}
+                    <span className="ml-1 font-semibold">
+                      ({counts.audit - counts.auditOpen}/{counts.audit})
+                    </span>
+                  </TabsTrigger>
                 </TabsList>
 
                 {isEditMode && filteredSources.length > 0 && (
@@ -494,6 +505,8 @@ export default function SourcesPage() {
                 </div>
               )}
 
+              {tab === "audit" && <AuditPanel studyId={studyId} />}
+
               {[
                 `all`,
                 `new_import`,
@@ -502,6 +515,7 @@ export default function SourcesPage() {
                 `analyzing`,
                 `included`,
                 `excluded`,
+                `audit`,
               ].map((tabValue) => (
                 <TabsContent key={tabValue} value={tabValue}>
                   <SourceTable

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { auditDecisionLabel } from "@/lib/audit";
 import Link from "next/link";
 import {
   useReactTable,
@@ -300,12 +301,17 @@ export function SourceTable({
         cell: ({ row }) => {
           const status = getDisplayStatus(row.original);
           return (
-            <Badge
-              className={STATUS_COLORS[status] || "bg-gray-100 text-gray-700"}
-              variant="secondary"
-            >
-              {status}
-            </Badge>
+            <div className="flex flex-wrap gap-1">
+              <Badge
+                className={STATUS_COLORS[status] || "bg-gray-100 text-gray-700"}
+                variant="secondary"
+              >
+                {status}
+              </Badge>
+              {tab === "audit" && (
+                <Badge variant="outline">{auditDecisionLabel(row.original.auditDecision)}</Badge>
+              )}
+            </div>
           );
         },
       },
