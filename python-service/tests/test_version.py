@@ -5,8 +5,8 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from src.core import llm_provider
 from src.core import version as version_module
-from src.core.config import settings
 from src.main import app
 
 client = TestClient(app)
@@ -72,47 +72,58 @@ def test_prompt_fingerprint_follows_the_wording(monkeypatch):
     assert version_module.prompt_fingerprint() != first
 
 
+# Other tests reload the config module, so patch the settings object each module holds
+def _set(monkeypatch, **values):
+    targets = {id(t): t for t in (version_module.settings, llm_provider.settings)}
+    for target in targets.values():
+        for name, value in values.items():
+            monkeypatch.setattr(target, name, value)
+
+
 def _keys(monkeypatch, openai="", anthropic="", google=""):
-    monkeypatch.setattr(settings, "e2e_test_mode", False)
-    monkeypatch.setattr(settings, "openai_api_key", openai)
-    monkeypatch.setattr(settings, "anthropic_api_key", anthropic)
-    monkeypatch.setattr(settings, "google_api_key", google)
+    _set(
+        monkeypatch,
+        e2e_test_mode=False,
+        openai_api_key=openai,
+        anthropic_api_key=anthropic,
+        google_api_key=google,
+        openai_small_model="gpt-5-mini-test",
+        claude_small_model="claude-haiku-test",
+        gemini_small_model="gemini-flash-test",
+    )
 
 
 def test_screening_config_lists_the_voting_models(monkeypatch):
     _keys(monkeypatch, openai="k", anthropic="k", google="k")
-    monkeypatch.setattr(settings, "screening_batch_criteria", False)
-    monkeypatch.setattr(settings, "openai_reasoning_effort", "")
+    _set(monkeypatch, screening_batch_criteria=False, openai_reasoning_effort="")
 
     config = version_module.screening_config()
 
     assert config["mode"] == "per_criterion"
     assert config["voting"] is True
     assert config["models"] == [
-        {"provider": "openai", "model": settings.openai_small_model, "temperature": None},
-        {"provider": "claude", "model": settings.claude_small_model, "temperature": 0.1},
-        {"provider": "gemini", "model": settings.gemini_small_model, "temperature": 0.1},
+        {"provider": "openai", "model": "gpt-5-mini-test", "temperature": None},
+        {"provider": "claude", "model": "claude-haiku-test", "temperature": 0.1},
+        {"provider": "gemini", "model": "gemini-flash-test", "temperature": 0.1},
     ]
 
 
 def test_screening_config_with_one_key_and_batch_mode(monkeypatch):
     _keys(monkeypatch, anthropic="k")
-    monkeypatch.setattr(settings, "llm_provider", "auto")
-    monkeypatch.setattr(settings, "screening_batch_criteria", True)
+    _set(monkeypatch, llm_provider="auto", screening_batch_criteria=True)
 
     config = version_module.screening_config()
 
     assert config["mode"] == "all_criteria"
     assert config["voting"] is False
     assert config["models"] == [
-        {"provider": "claude", "model": settings.claude_small_model, "temperature": 0.1}
+        {"provider": "claude", "model": "claude-haiku-test", "temperature": 0.1}
     ]
 
 
 def test_screening_config_records_the_reasoning_effort(monkeypatch):
     _keys(monkeypatch, openai="k", anthropic="k")
-    monkeypatch.setattr(settings, "openai_reasoning_effort", "low")
-    monkeypatch.setattr(settings, "openai_small_model", "gpt-5-mini-2025-08-07")
+    _set(monkeypatch, openai_reasoning_effort="low")
 
     models = version_module.screening_config()["models"]
 
