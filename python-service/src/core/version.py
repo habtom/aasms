@@ -34,19 +34,30 @@ def _git(*args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def _env_flag(name: str) -> bool | None:
+    """True or False from an environment variable such as APP_LOCAL_CHANGES; None if unset."""
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("true", "1", "yes"):
+        return True
+    if value in ("false", "0", "no"):
+        return False
+    return None
+
+
 @lru_cache(maxsize=1)
 def code_version() -> dict:
     """The commit this service runs, from APP_COMMIT (set in images) or from git.
 
     local_changes is True when tracked code differs from that commit, so the commit
-    alone does not describe the code; None when it cannot be told.
+    alone does not describe the code; None when it cannot be told. Images get it from
+    APP_LOCAL_CHANGES, which scripts/up.sh sets from git when it builds them.
     """
     commit = os.environ.get("APP_COMMIT", "").strip()
     if commit:
         return {
             "commit": commit,
             "committed_at": os.environ.get("APP_COMMIT_DATE", "").strip() or None,
-            "local_changes": None,
+            "local_changes": _env_flag("APP_LOCAL_CHANGES"),
         }
 
     commit = _git("rev-parse", "--short=7", "HEAD")

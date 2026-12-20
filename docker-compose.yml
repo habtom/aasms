@@ -1,4 +1,9 @@
-version: '3.8'
+# Without a profile, `docker compose up -d` starts only the database and the file
+# store, for development with `npm run dev` and the python service on your computer.
+#
+# The whole app in containers: ./scripts/up.sh (or `docker compose --profile app up -d
+# --build`). Then open http://localhost:3000. Every port is published on this computer
+# only (127.0.0.1), never to the network.
 
 services:
   postgres:
@@ -6,10 +11,10 @@ services:
     container_name: sms-postgres
     environment:
       POSTGRES_USER: sms_user
-      POSTGRES_PASSWORD: sms_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sms_password}
       POSTGRES_DB: sms_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,11 +28,11 @@ services:
     container_name: sms-minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
     healthcheck:
@@ -36,9 +41,70 @@ services:
       timeout: 5s
       retries: 5
 
+  # Brings the database to the schema of this version, then exits
+  migrate:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://sms_user:${POSTGRES_PASSWORD:-sms_password}@postgres:5432/sms_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  python:
+    profiles: ["app"]
+    build:
+      context: ./python-service
+      args:
+        APP_COMMIT: ${APP_COMMIT:-}
+        APP_COMMIT_DATE: ${APP_COMMIT_DATE:-}
+        APP_LOCAL_CHANGES: ${APP_LOCAL_CHANGES:-}
+    # API keys and model settings, as for running the service without containers
+    env_file:
+      - path: ./python-service/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://sms_user:${POSTGRES_PASSWORD:-sms_password}@postgres:5432/sms_db
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      target: run
+      args:
+        APP_COMMIT: ${APP_COMMIT:-}
+        APP_COMMIT_DATE: ${APP_COMMIT_DATE:-}
+        APP_LOCAL_CHANGES: ${APP_LOCAL_CHANGES:-}
+    environment:
+      DATABASE_URL: postgresql://sms_user:${POSTGRES_PASSWORD:-sms_password}@postgres:5432/sms_db
+      PYTHON_SERVICE_URL: http://python:8000
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: "9000"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_USE_SSL: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      python:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
     driver: local
   minio_data:
     driver: local
-

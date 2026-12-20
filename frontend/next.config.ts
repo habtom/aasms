@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // A self-contained server for the container image (see Dockerfile)
+  output: "standalone",
+  // Prisma's query engine is loaded at run time; make sure the standalone server has it
+  outputFileTracingIncludes: {
+    "/**": ["./node_modules/.prisma/client/**/*"],
+  },
   async headers() {
     return [
       {

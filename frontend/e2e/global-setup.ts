@@ -14,7 +14,7 @@ function run(cmd: string, env?: Record<string, string>) {
 async function globalSetup() {
   // Reset the E2E test database to a clean state.
   // This is a dedicated test database (sms_db_test), NOT production.
-  run(`npx prisma db push --force-reset --skip-generate --accept-data-loss`, {
+  run(`npx prisma migrate reset --force --skip-generate --skip-seed`, {
     DATABASE_URL: TEST_DB_URL,
     PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION: "yes",
   });

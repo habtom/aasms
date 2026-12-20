@@ -1,6 +1,7 @@
 name: Tests
 
-# Runs the unit tests of both services on every push and pull request.
+# On every push and pull request: the unit tests of both services, the database
+# migrations, and the whole app built and started in its containers.
 on:
   push:
   pull_request:
@@ -55,3 +56,89 @@ jobs:
         run: npx tsc --noEmit
       - name: Run unit tests
         run: npm test
+
+  database:
+    name: Database migrations
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      SHADOW_DATABASE_URL: postgresql://ci:ci@localhost:5432/shadow
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Apply the migrations to an empty database
+        run: npx prisma migrate deploy
+      - name: Check that the migrations match the schema
+        # Fails when prisma/schema.prisma changed without a migration; create one
+        # with `npm run db:migrate -- --name <what changed>` against a local database.
+        run: |
+          psql "$DATABASE_URL" -c "CREATE DATABASE shadow"
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "$SHADOW_DATABASE_URL" \
+            --exit-code
+
+  containers:
+    name: Whole app in containers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start the app
+        run: |
+          echo "APP_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          export APP_COMMIT="$(git rev-parse --short=7 HEAD)"
+          export APP_COMMIT_DATE="$(git log -1 --format=%cI)"
+          export APP_LOCAL_CHANGES=false
+          docker compose --profile app up -d --build
+      - name: Wait until the frontend answers
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/version -o version.json; then
+              cat version.json; exit 0
+            fi
+            sleep 3
+          done
+          echo "The frontend did not answer within three minutes"; exit 1
+      - name: Check the app end to end
+        run: |
+          python3 - <<'PY'
+          import json, os
+          version = json.load(open("version.json"))
+          commit = os.environ["APP_COMMIT"]
+          assert version["frontend"]["commit"] == commit, version
+          assert version["service"]["commit"] == commit, version
+          assert version["warnings"] == [], version
+          print("Both services run", commit)
+          PY
+          # Writes to and reads from the database the migrations created
+          curl -fsS -X POST http://localhost:3000/api/studies \
+            -H "Content-Type: application/json" -d '{"title": "Container check"}'
+          curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
+          curl -fsS http://localhost:3000/ -o /dev/null
+      - name: Show the logs
+        if: failure()
+        run: docker compose --profile app logs --no-color | tail -200

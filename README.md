@@ -106,15 +106,39 @@ aasms/
 
 ## Prerequisites
 
-- **Node.js** 20.9 or later (Next.js 16 needs it) and npm
-- **Python** 3.11+
-- **Docker** and Docker Compose
-- **uv** (Python package manager) - [Install uv](https://github.com/astral-sh/uv)
+- **Docker** with Docker Compose 2.24 or later, and git
 - **API Keys**: Anthropic Claude, OpenAI, and/or Google Gemini API keys. With two or more, screening uses multi-LLM voting
+- Only to develop without containers: **Node.js** 20.9 or later (Next.js 16 needs it) and npm, **Python** 3.11+, and **uv** ([install uv](https://github.com/astral-sh/uv))
 
 ---
 
-## Getting Started
+## Quick Start with Docker
+
+The whole app runs in containers: the database, the file store, the python service and the frontend. Nothing else needs installing.
+
+```bash
+git clone https://github.com/habtom/aasms.git && cd aasms
+
+# Your API keys, as described under "Python Service .env" below
+cat > python-service/.env << 'EOF'
+ANTHROPIC_API_KEY="..."
+OPENAI_API_KEY="..."
+GOOGLE_API_KEY="..."
+EOF
+
+./scripts/up.sh
+```
+
+The first build takes a few minutes. Then open **http://localhost:3000**. Every port is open on your computer only, not to the network.
+
+- `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays.
+- `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
+- The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
+- Optional settings for the containers go in a file `.env` next to `docker-compose.yml`: `POSTGRES_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`. Set them before the first start; the database keeps the password it was created with.
+
+---
+
+## Getting Started (development without containers)
 
 ### 1. Start Database & Storage Services
 
@@ -143,9 +167,9 @@ MINIO_USE_SSL="false"
 PYTHON_SERVICE_URL="http://localhost:8000"
 EOF
 
-# Initialize database
+# Create the database tables from the migrations
 npx prisma generate
-npx prisma db push
+npm run db:deploy
 
 # Start development server
 npm run dev
@@ -193,19 +217,21 @@ Python service runs on **http://localhost:8000**
 
 ### Updating an Existing Installation
 
-After pulling new code, bring the database and both services up to date:
+With containers: `git pull`, then `./scripts/up.sh`.
+
+Without containers, bring the database and both services up to date after pulling:
 
 ```bash
 git pull
 docker compose up -d
 cd frontend
 npm install
-npm run db:push        # applies schema changes; warns before anything that would delete data
+npm run db:deploy      # applies the new migrations
 cd ../python-service
 uv sync
 ```
 
-Then restart `npm run dev` and the python service. If `npm run db:push` asks whether to accept data loss, stop and check what it wants to drop.
+Then restart `npm run dev` and the python service.
 
 ---
 
@@ -481,20 +507,22 @@ GitHub Actions runs the Python tests, the type check and the frontend unit tests
 
 ### Changing the Database Schema
 
-Edit `frontend/prisma/schema.prisma`, then apply it to your database:
+The database is built and updated only from the migrations in `frontend/prisma/migrations`: one starting migration from December 2026 and one per change after it. To change the schema, edit `frontend/prisma/schema.prisma`, then create the migration against your development database and commit both:
 
 ```bash
-cd frontend && npm run db:push
+cd frontend && npm run db:migrate -- --name what_changed
 ```
 
-The `prisma/migrations` folder is not kept up to date: its last migration is from January 2026, and later tables and columns were added with `db push`. Do not run `npx prisma migrate dev` on an existing database. It sees the difference and offers to reset the database, which deletes all studies.
+Installations apply new migrations with `npm run db:deploy`, or by themselves when they run in containers. The CI checks that the migrations apply to an empty database and that they match the schema, so a schema change without its migration fails the build.
+
+A database created before December 2026 with `db push` holds no migration history. It has no screening data yet, so reset it: `cd frontend && npx prisma migrate reset`.
 
 ### Resetting the Database
 
 ```bash
 docker compose down -v
 docker compose up -d
-cd frontend && npx prisma db push
+cd frontend && npm run db:deploy
 ```
 
 ---

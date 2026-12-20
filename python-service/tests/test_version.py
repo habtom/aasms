@@ -22,12 +22,23 @@ def fresh_version_cache():
 def test_version_comes_from_the_environment_in_images(monkeypatch):
     monkeypatch.setenv("APP_COMMIT", "abc1234")
     monkeypatch.setenv("APP_COMMIT_DATE", "2026-12-21T10:00:00+01:00")
+    monkeypatch.delenv("APP_LOCAL_CHANGES", raising=False)
 
     assert version_module.code_version() == {
         "commit": "abc1234",
         "committed_at": "2026-12-21T10:00:00+01:00",
         "local_changes": None,
     }
+
+
+def test_images_report_local_changes_they_were_built_with(monkeypatch):
+    monkeypatch.setenv("APP_COMMIT", "abc1234")
+    monkeypatch.setenv("APP_LOCAL_CHANGES", "true")
+    assert version_module.code_version()["local_changes"] is True
+
+    version_module.code_version.cache_clear()
+    monkeypatch.setenv("APP_LOCAL_CHANGES", "false")
+    assert version_module.code_version()["local_changes"] is False
 
 
 def test_version_falls_back_to_git(monkeypatch):

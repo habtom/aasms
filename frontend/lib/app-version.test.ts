@@ -29,6 +29,16 @@ describe("frontendVersion", () => {
     expect(execFileSync).not.toHaveBeenCalled();
   });
 
+  it("takes local changes from APP_LOCAL_CHANGES in images", () => {
+    vi.stubEnv("APP_COMMIT", "abc1234");
+    vi.stubEnv("APP_LOCAL_CHANGES", "true");
+    expect(frontendVersion().localChanges).toBe(true);
+
+    resetFrontendVersion();
+    vi.stubEnv("APP_LOCAL_CHANGES", "false");
+    expect(frontendVersion().localChanges).toBe(false);
+  });
+
   it("asks git otherwise, and notices local changes to the code", () => {
     vi.stubEnv("APP_COMMIT", "");
     execFileSync.mockImplementation((_cmd: string, args: string[]) => {

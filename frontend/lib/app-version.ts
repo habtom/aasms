@@ -52,6 +52,14 @@ function git(args: string[]): string | null {
 
 let cached: CodeVersion | null = null;
 
+/** true or false from an environment variable such as APP_LOCAL_CHANGES; null if unset. */
+function envFlag(name: string): boolean | null {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (value === "true" || value === "1" || value === "yes") return true;
+  if (value === "false" || value === "0" || value === "no") return false;
+  return null;
+}
+
 /** The commit the frontend runs, from APP_COMMIT (set in images) or from git. */
 export function frontendVersion(): CodeVersion {
   if (cached) return cached;
@@ -60,7 +68,8 @@ export function frontendVersion(): CodeVersion {
     cached = {
       commit: fromEnv,
       committedAt: process.env.APP_COMMIT_DATE?.trim() || null,
-      localChanges: null,
+      // Set by scripts/up.sh from git when it builds the images
+      localChanges: envFlag("APP_LOCAL_CHANGES"),
     };
     return cached;
   }

@@ -11,6 +11,7 @@ SMS Assistant (Systematic Mapping Study Assistant) — an AI-powered tool for co
 ### Infrastructure
 ```bash
 docker compose up -d                # Start PostgreSQL 16 + MinIO (required first)
+./scripts/up.sh                     # Or: the whole app in containers on localhost:3000
 ```
 
 ### Frontend (Next.js 16+ / TypeScript / React 19)
@@ -18,12 +19,12 @@ docker compose up -d                # Start PostgreSQL 16 + MinIO (required firs
 cd frontend
 npm install
 npm run db:generate                 # Generate Prisma client
-npm run db:push                     # Push schema to database
+npm run db:deploy                   # Apply the migrations to the database
 npm run dev                         # Dev server on :3000
 npm run build                       # Production build
 npm run lint                        # ESLint
 npm run db:studio                   # Prisma Studio GUI
-npm run db:migrate                  # Run Prisma migrations
+npm run db:migrate -- --name x      # After a schema change: create its migration (commit it)
 ```
 
 ### Python Service (FastAPI / Python 3.11+)
