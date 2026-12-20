@@ -12,7 +12,15 @@ const criteria = [
   {
     criterion: "IC1",
     votingDetails: {
-      votes: [{ provider: "claude", decision: true, confidence: 0.9, reasoning: "fits" }],
+      votes: [
+        {
+          provider: "claude",
+          model: "claude-haiku-4-5-20251001",
+          decision: true,
+          confidence: 0.9,
+          reasoning: "fits",
+        },
+      ],
     },
   },
 ];
@@ -45,5 +53,17 @@ describe("persistVotingData", () => {
       stage: "SCREENING",
       criterionType: "EXCLUSION",
     });
+  });
+
+  it("keeps the model of each vote", async () => {
+    const withoutModel = [{ criterion: "IC1", votingDetails: { votes: [{ provider: "gemini" }] } }];
+
+    await persistVotingData("analysis-1", [...criteria, ...withoutModel], []);
+
+    const rows = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
+    expect(rows.map((row: { model: string | null }) => row.model)).toEqual([
+      "claude-haiku-4-5-20251001",
+      null,
+    ]);
   });
 });

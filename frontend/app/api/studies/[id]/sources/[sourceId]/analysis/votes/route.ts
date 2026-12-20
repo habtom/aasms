@@ -49,6 +49,8 @@ export async function GET(
           criterionIndex: vote.criterionIndex,
           criterionText: vote.criterionText,
           provider: vote.provider,
+          model: vote.model,
+          stage: vote.stage,
           decision: vote.decision,
           confidence: vote.confidence,
           reasoning: vote.reasoning,

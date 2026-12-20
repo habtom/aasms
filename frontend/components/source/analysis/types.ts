@@ -2,6 +2,8 @@
 
 export interface VoteDetail {
   provider: string;
+  /** Model the provider was asked to use, e.g. "claude-haiku-4-5-20251001" */
+  model?: string | null;
   decision: boolean;
   confidence: number;
   reasoning?: string | null;

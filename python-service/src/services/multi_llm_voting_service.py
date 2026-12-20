@@ -18,6 +18,12 @@ from src.core.prompts import build_all_criteria_prompt
 logger = logging.getLogger(__name__)
 
 
+def _model_of(provider: LLMProvider) -> str | None:
+    """The model a provider calls, as configured (None if it has no model attribute)."""
+    model = getattr(provider, "model", None)
+    return model if isinstance(model, str) and model else None
+
+
 @dataclass
 class VoteResult:
     """Result from a single LLM's vote on a criterion."""
@@ -27,11 +33,14 @@ class VoteResult:
     confidence: float
     reasoning: str
     error: str | None = None
+    # The model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
+    model: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         return {
             "provider": self.provider,
+            "model": self.model,
             "decision": self.decision,
             "confidence": self.confidence,
             "reasoning": self.reasoning,
@@ -89,6 +98,7 @@ class VotingSummary:
     split_decisions: int  # the valid votes disagree, but a majority decides
     undecided_criteria: int = 0  # no majority: too few valid votes, or a tie
     failed_votes: int = 0  # single votes that failed, summed over all criteria
+    models_used: list[str] = field(default_factory=list)  # in the order of providers_used
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -101,6 +111,7 @@ class VotingSummary:
             "split_decisions": self.split_decisions,
             "undecided_criteria": self.undecided_criteria,
             "failed_votes": self.failed_votes,
+            "models_used": self.models_used,
         }
 
 
@@ -127,6 +138,8 @@ class MultiLLMVotingService:
             )
         self.providers = providers
         self.provider_names = [type(p).__name__.replace("Provider", "").lower() for p in providers]
+        # The exact model of each provider, recorded with every vote
+        self.provider_models = [_model_of(p) for p in providers]
 
     async def vote_on_criterion(
         self,
@@ -216,8 +229,10 @@ class MultiLLMVotingService:
         aggregated = []
         for criterion_id, criterion in zip(criterion_ids, criteria, strict=True):
             votes = [
-                self._vote_from_evaluation(name, evaluations.get(criterion_id), error)
-                for name, (evaluations, error) in zip(self.provider_names, replies, strict=True)
+                self._vote_from_evaluation(name, evaluations.get(criterion_id), error, model)
+                for name, model, (evaluations, error) in zip(
+                    self.provider_names, self.provider_models, replies, strict=True
+                )
             ]
             aggregated.append(self._aggregate(criterion, votes))
 
@@ -283,7 +298,10 @@ class MultiLLMVotingService:
 
     @staticmethod
     def _vote_from_evaluation(
-        provider_name: str, evaluation: dict[str, Any] | None, error: str | None
+        provider_name: str,
+        evaluation: dict[str, Any] | None,
+        error: str | None,
+        model: str | None = None,
     ) -> VoteResult:
         """Turn one provider's evaluation of one criterion into a vote.
 
@@ -303,7 +321,12 @@ class MultiLLMVotingService:
 
         if error is not None:
             return VoteResult(
-                provider=provider_name, decision=False, confidence=0.0, reasoning="", error=error
+                provider=provider_name,
+                decision=False,
+                confidence=0.0,
+                reasoning="",
+                error=error,
+                model=model,
             )
 
         return VoteResult(
@@ -312,6 +335,7 @@ class MultiLLMVotingService:
             confidence=confidence,
             reasoning=str(evaluation.get("reasoning") or ""),
             error=None,
+            model=model,
         )
 
     def _aggregate(self, criterion: str, votes: list[VoteResult]) -> AggregatedVote:
@@ -429,6 +453,7 @@ class MultiLLMVotingService:
                 confidence=float(result.get("confidence", 0.5)),
                 reasoning=result.get("reasoning", ""),
                 error=None,
+                model=_model_of(provider),
             )
         except Exception as e:
             logger.error(f"Vote failed for {provider_name}: {e}")
@@ -439,6 +464,7 @@ class MultiLLMVotingService:
                 confidence=0.0,
                 reasoning="",
                 error=str(e),
+                model=_model_of(provider),
             )
 
     def compute_voting_summary(self, aggregated_votes: list[AggregatedVote]) -> VotingSummary:
@@ -450,6 +476,7 @@ class MultiLLMVotingService:
         Returns:
             VotingSummary with overall statistics
         """
+        models_used = [m or "unknown" for m in self.provider_models]
         if not aggregated_votes:
             return VotingSummary(
                 total_providers=len(self.providers),
@@ -458,6 +485,7 @@ class MultiLLMVotingService:
                 total_criteria_evaluated=0,
                 unanimous_decisions=0,
                 split_decisions=0,
+                models_used=models_used,
             )
 
         # Unanimous means every provider voted and all agree. Two agreeing votes next
@@ -480,4 +508,5 @@ class MultiLLMVotingService:
             split_decisions=split,
             undecided_criteria=len(aggregated_votes) - len(decided),
             failed_votes=sum(v.failed_votes for v in aggregated_votes),
+            models_used=models_used,
         )

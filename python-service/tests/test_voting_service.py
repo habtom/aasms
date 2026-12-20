@@ -634,6 +634,70 @@ def test_vote_result_to_dict():
     assert d["provider"] == "claude"
     assert d["decision"] is True
     assert d["error"] is None
+    assert d["model"] is None
+
+
+# --- Model recorded with each vote ---
+
+
+def _providers_with_models(fake_provider_factory, *models, failing=None):
+    providers = []
+    for i, model in enumerate(models):
+        provider = fake_provider_factory(decision=True)
+        provider.model = model
+        if failing == i:
+            provider.set_error(RuntimeError("timeout"))
+        providers.append(provider)
+    return providers
+
+
+@pytest.mark.asyncio
+async def test_each_vote_records_the_model_that_cast_it(fake_provider_factory):
+    providers = _providers_with_models(
+        fake_provider_factory, "model-a-2025", "model-b-2025", "model-c-preview", failing=2
+    )
+    service = MultiLLMVotingService(providers)
+
+    result = await service.vote_on_criterion(
+        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
+    )
+
+    # A failed vote keeps its model too, so failures can be traced to a model
+    assert [v.model for v in result.individual_votes] == [
+        "model-a-2025",
+        "model-b-2025",
+        "model-c-preview",
+    ]
+    assert result.to_dict()["individual_votes"][0]["model"] == "model-a-2025"
+
+
+@pytest.mark.asyncio
+async def test_batched_votes_record_the_model_too(fake_provider_factory):
+    providers = _providers_with_models(fake_provider_factory, "model-a", "model-b")
+    service = MultiLLMVotingService(providers)
+
+    inclusion, exclusion = await service.vote_on_all_criteria(
+        inclusion_criteria=["IC1"],
+        exclusion_criteria=["EC1"],
+        source_content={"title": "A study", "abstract": "Text"},
+        research_questions=[],
+    )
+
+    for vote in inclusion + exclusion:
+        assert [v.model for v in vote.individual_votes] == ["model-a", "model-b"]
+
+
+def test_summary_lists_the_models_in_provider_order(fake_provider_factory):
+    providers = _providers_with_models(fake_provider_factory, "model-a", "model-b")
+    providers.append(fake_provider_factory())  # a provider without a model attribute
+    service = MultiLLMVotingService(providers)
+
+    assert service.compute_voting_summary([]).models_used == ["model-a", "model-b", "unknown"]
+    assert service.compute_voting_summary([]).to_dict()["models_used"] == [
+        "model-a",
+        "model-b",
+        "unknown",
+    ]
 
 
 def test_aggregated_vote_to_dict():

@@ -195,9 +195,13 @@ Python service runs on **http://localhost:8000**
 | `ANTHROPIC_API_KEY` | Anthropic API key for Claude | - |
 | `OPENAI_API_KEY` | OpenAI API key for GPT models | - |
 | `GOOGLE_API_KEY` | Google API key for Gemini models | - |
-| `LLM_PROVIDER` | LLM to use: `claude`, `openai`, `gemini`, or `auto` | `claude` |
-| `GEMINI_MODEL` | Gemini model name | `gemini-1.5-pro-latest` |
-| `GEMINI_SMALL_MODEL` | Gemini small model name | `gemini-1.5-flash-latest` |
+| `LLM_PROVIDER` | LLM to use: `claude`, `openai`, `gemini`, or `auto` | `auto` |
+| `CLAUDE_MODEL` | Claude model for classification, coding and single-model full-text analysis | `claude-sonnet-4-5-20250929` |
+| `CLAUDE_SMALL_MODEL` | Claude model for screening at import and for every inclusion vote | `claude-haiku-4-5-20251001` |
+| `OPENAI_MODEL` | OpenAI model for classification, coding and single-model full-text analysis | `gpt-5.2-2025-12-11` |
+| `OPENAI_SMALL_MODEL` | OpenAI model for screening at import and for every inclusion vote | `gpt-5-mini-2025-08-07` |
+| `GEMINI_MODEL` | Gemini model for classification, coding and single-model full-text analysis | `gemini-3-flash-preview` |
+| `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3-flash-preview` |
 | `SCREENING_BATCH_CRITERIA` | With multi-LLM voting, evaluate all criteria of a source in one call per provider instead of one call per criterion and provider (the document is sent once, not once per criterion). Off until its decisions have been compared with per-criterion screening | `false` |
 | `OPENAI_REASONING_EFFORT` | Reasoning effort for GPT-5 and o-series models, e.g. `low` for cheaper, faster calls. Empty keeps each model's default; accepted values differ by model | - |
 | `OA_CONTACT_EMAIL` | Contact email for Unpaywall and the OpenAlex polite pool. Without it, open-access PDF retrieval skips Unpaywall | - |
@@ -209,6 +213,8 @@ Python service runs on **http://localhost:8000**
 | `IEEE_API_KEY` | IEEE Xplore developer key; the free tier allows 200 calls a day | - |
 | `ACM_DL_COOKIE` | `Cookie` header of a signed-in dl.acm.org session; capture steps below | - |
 | `ACM_DL_USER_AGENT` | `User-Agent` header from the same request as the cookie | - |
+
+Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. `gemini-3-flash-preview` is a preview name that Google can change or retire, so pick a stable Gemini model for long studies and set it in `.env`.
 
 ### Publisher API keys for PDF retrieval
 

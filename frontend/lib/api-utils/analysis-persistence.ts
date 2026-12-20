@@ -112,6 +112,7 @@ export async function persistVotingData(
             criterionIndex: index,
             criterionText: criterion.criterion,
             provider: vote.provider,
+            model: vote.model || null,
             decision: vote.decision,
             confidence: vote.confidence,
             reasoning: vote.reasoning || null,

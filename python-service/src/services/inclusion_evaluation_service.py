@@ -590,6 +590,7 @@ class InclusionEvaluationService:
                 "confidence": float(result.get("confidence", 0.5)),
                 "reasoning": result.get("reasoning", ""),
                 "undecided": False,
+                "model": getattr(self.llm_provider, "model", None),
             }
         except Exception as e:
             logger.exception(f"inclusion_evaluation: criterion failed: {criterion[:50]}...")
@@ -599,4 +600,5 @@ class InclusionEvaluationService:
                 "confidence": 0.0,
                 "reasoning": f"LLM error: {str(e)}",
                 "undecided": True,
+                "model": getattr(self.llm_provider, "model", None),
             }

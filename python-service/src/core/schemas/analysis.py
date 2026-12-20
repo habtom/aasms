@@ -25,6 +25,8 @@ class VoteDetail(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     provider: str
+    # The model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
+    model: str | None = None
     decision: bool
     confidence: float
     reasoning: str | None = None
@@ -53,6 +55,9 @@ class VotingSummary(BaseModel):
     total_criteria_evaluated: int = Field(alias="totalCriteriaEvaluated")
     unanimous_decisions: int = Field(alias="unanimousDecisions")
     split_decisions: int = Field(alias="splitDecisions")
+    undecided_criteria: int = Field(default=0, alias="undecidedCriteria")
+    failed_votes: int = Field(default=0, alias="failedVotes")
+    models_used: list[str] = Field(default_factory=list, alias="modelsUsed")
 
 
 class CriterionEvaluation(BaseModel):

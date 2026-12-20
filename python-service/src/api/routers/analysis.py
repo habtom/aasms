@@ -180,6 +180,7 @@ async def _run_inclusion_analysis(
             votes = [
                 VoteDetail(
                     provider=v.get("provider", ""),
+                    model=v.get("model"),
                     decision=v.get("decision", False),
                     confidence=v.get("confidence", 0.5),
                     reasoning=v.get("reasoning"),
@@ -220,6 +221,9 @@ async def _run_inclusion_analysis(
             total_criteria_evaluated=vs.get("total_criteria_evaluated", 0),
             unanimous_decisions=vs.get("unanimous_decisions", 0),
             split_decisions=vs.get("split_decisions", 0),
+            undecided_criteria=vs.get("undecided_criteria", 0),
+            failed_votes=vs.get("failed_votes", 0),
+            models_used=vs.get("models_used", []),
         )
 
     response = InclusionAnalysisResponse(

@@ -269,6 +269,7 @@ model AnalysisVote {
   criterionIndex  Int            // Index of criterion in the list
   criterionText   String         // The criterion text being evaluated
   provider        String         // "openai", "claude", "gemini"
+  model           String?        // Model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
   decision        Boolean        // The LLM's decision
   confidence      Float          // Confidence score (0-1)
   reasoning       String?        // Reasoning for the decision

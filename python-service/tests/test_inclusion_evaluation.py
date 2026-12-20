@@ -459,3 +459,17 @@ def test_screening_result_keeps_the_voting_summary():
 
     assert result["voting_enabled"] is True
     assert result["voting_summary"] == summary
+
+
+@pytest.mark.asyncio
+async def test_single_llm_criterion_records_the_model(fake_provider):
+    fake_provider.model = "model-x-2025"
+    service = InclusionEvaluationService(llm_provider=fake_provider, use_voting=False)
+
+    result = await service.evaluate_inclusion(
+        source_content={"title": "Test", "abstract": "Something"},
+        inclusion_criteria=["C1"],
+        exclusion_criteria=[],
+    )
+
+    assert result["inclusion_criteria"][0]["model"] == "model-x-2025"

@@ -22,6 +22,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 
 interface NormalizedVoteDetail {
   provider: string;
+  model?: string | null;
   decision: boolean;
   confidence: number;
   reasoning?: string | null;
@@ -50,6 +51,7 @@ function normalizeVotingDetails(data: any): NormalizedVotingDetails | null {
   return {
     votes: votes.map((v: any) => ({
       provider: v.provider,
+      model: v.model ?? null,
       decision: v.decision,
       confidence: v.confidence,
       reasoning: v.reasoning,
@@ -164,6 +166,9 @@ const VoteChip = ({ vote }: VoteChipProps) => {
           <div className="space-y-1">
             <div className="flex items-center gap-2 font-medium">
               <span>{config.name}</span>
+              {vote.model && (
+                <span className="text-[10px] font-normal text-muted-foreground">{vote.model}</span>
+              )}
               <Badge
                 variant={isError ? "secondary" : vote.decision ? "default" : "destructive"}
                 className="text-[10px] px-1.5 py-0"
@@ -261,6 +266,7 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1">
           <span className="font-semibold text-sm">{config.name}</span>
+          {vote.model && <span className="text-xs text-muted-foreground">{vote.model}</span>}
           <Badge
             variant={isError ? "secondary" : vote.decision ? "default" : "destructive"}
             className="text-[10px] px-1.5 py-0"
