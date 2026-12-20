@@ -30,6 +30,21 @@ interface PdfBatchEvent {
   summary?: { total: number; success: number; errors: number; skipped: number };
 }
 
+/** "import" for a file being imported, "resume" for screening papers a stopped run left behind. */
+type ImportMode = "import" | "resume";
+
+const EMPTY_PROGRESS: ImportProgress = {
+  total: 0,
+  processed: 0,
+  included: 0,
+  excluded: 0,
+  needsReview: 0,
+  errors: 0,
+  pdfsTotal: 0,
+  pdfsProcessed: 0,
+  pdfsRetrieved: 0,
+};
+
 type ImportStatus =
   | "idle"
   | "uploading"
@@ -42,10 +57,13 @@ type ImportStatus =
 interface ImportContextType {
   isImporting: boolean;
   status: ImportStatus;
+  mode: ImportMode;
   progress: ImportProgress;
   activeStudyId: string | null;
   batchId: string | null;
   startImport: (studyId: string, formData: FormData, options?: StartImportOptions) => Promise<void>;
+  /** Screens papers that a stopped screening left behind, with the same progress display. */
+  resumeScreening: (studyId: string, sourceIds: string[]) => Promise<void>;
   reset: () => void;
   minimize: () => void; // Allow user to "background" it explicitly if we add that UI
 }
@@ -54,6 +72,7 @@ const ImportContext = createContext<ImportContextType | undefined>(undefined);
 
 export function ImportProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ImportStatus>("idle");
+  const [mode, setMode] = useState<ImportMode>("import");
   const [activeStudyId, setActiveStudyId] = useState<string | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [progress, setProgress] = useState<ImportProgress>({
@@ -131,8 +150,79 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     return retrieved;
   }, []);
 
+  /** Runs the title and abstract screening of the papers and counts the results as they come. */
+  const screenSources = useCallback(async (studyId: string, sourceIds: string[]) => {
+    const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceIds }),
+    });
+
+    if (!streamRes.ok) {
+      const body = await streamRes.json().catch(() => ({}));
+      throw new Error(body.error || "Streaming analysis failed");
+    }
+    if (!streamRes.body) throw new Error("No response body");
+
+    const reader = streamRes.body.getReader();
+
+    for await (const line of readNdjsonLines(reader)) {
+      let event: { type?: string; result?: ScreeningResult };
+      try {
+        event = JSON.parse(line);
+      } catch (e) {
+        console.error("Error parsing stream event", e);
+        continue;
+      }
+
+      if (event.type === "progress" && event.result) {
+        const outcome = screeningOutcome(event.result);
+
+        setProgress((prev) => ({
+          ...prev,
+          processed: (prev.processed || 0) + 1,
+          included: outcome === "include" ? prev.included + 1 : prev.included,
+          excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
+          needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
+        }));
+      } else if (event.type === "error") {
+        setProgress((prev) => ({
+          ...prev,
+          processed: (prev.processed || 0) + 1,
+          errors: prev.errors + 1,
+        }));
+      }
+    }
+  }, []);
+
+  const resumeScreening = useCallback(
+    async (studyId: string, sourceIds: string[]) => {
+      setMode("resume");
+      setActiveStudyId(studyId);
+      setBatchId(null);
+      setStatus("importing");
+      setProgress({ ...EMPTY_PROGRESS, total: sourceIds.length });
+
+      try {
+        await screenSources(studyId, sourceIds);
+        setStatus("complete");
+        toast.success("Screening complete", {
+          description: `Screened ${sourceIds.length} papers.`,
+        });
+      } catch (error) {
+        console.error("Screening failed:", error);
+        setStatus("error");
+        toast.error("Screening Failed", {
+          description: error instanceof Error ? error.message : "An error occurred.",
+        });
+      }
+    },
+    [screenSources],
+  );
+
   const startImport = useCallback(
     async (studyId: string, formData: FormData, options?: StartImportOptions) => {
+      setMode("import");
       setActiveStudyId(studyId);
       setStatus("importing");
       setProgress({
@@ -178,46 +268,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         }
 
         // Step 2: Stream Analysis
-        const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sourceIds: newSourceIds }),
-        });
-
-        if (!streamRes.ok) throw new Error("Streaming analysis failed");
-        if (!streamRes.body) throw new Error("No response body");
-
-        const reader = streamRes.body.getReader();
-
-        console.log("ImportContext: Stream started");
-
-        for await (const line of readNdjsonLines(reader)) {
-          let event: { type?: string; result?: ScreeningResult };
-          try {
-            event = JSON.parse(line);
-          } catch (e) {
-            console.error("Error parsing stream event", e);
-            continue;
-          }
-
-          if (event.type === "progress" && event.result) {
-            const outcome = screeningOutcome(event.result);
-
-            setProgress((prev) => ({
-              ...prev,
-              processed: (prev.processed || 0) + 1,
-              included: outcome === "include" ? prev.included + 1 : prev.included,
-              excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
-              needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
-            }));
-          } else if (event.type === "error") {
-            setProgress((prev) => ({
-              ...prev,
-              processed: (prev.processed || 0) + 1,
-              errors: prev.errors + 1,
-            }));
-          }
-        }
+        await screenSources(studyId, newSourceIds);
 
         toast.success("Import Complete", {
           description: `Processed ${newSourceIds.length} sources.`,
@@ -251,16 +302,18 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [fetchPdfsForSources],
+    [fetchPdfsForSources, screenSources],
   );
 
   const value = {
     isImporting: status === "importing" || status === "fetching_pdfs",
     status,
+    mode,
     progress,
     activeStudyId,
     batchId,
     startImport,
+    resumeScreening,
     reset,
     minimize,
   };

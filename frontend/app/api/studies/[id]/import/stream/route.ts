@@ -3,6 +3,12 @@ import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { readNdjsonLines } from "@/lib/sse-stream";
 import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
+import {
+  endScreeningRun,
+  liveScreeningRuns,
+  recordScreeningEvent,
+  startScreeningRun,
+} from "@/lib/screening-runs";
 
 // Force dynamic needed to stream response?
 export const dynamic = "force-dynamic";
@@ -36,6 +42,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     if (sources.length === 0) {
       return NextResponse.json({ error: "Sources not found" }, { status: 404 });
+    }
+
+    // Never screen a paper twice at the same time, e.g. when a screening goes on after
+    // its browser tab was closed and someone asks to screen the waiting papers again
+    const busy = new Set(liveScreeningRuns(studyId).flatMap((run) => run.sourceIds));
+    const alreadyRunning = sources.filter((s) => busy.has(s.id)).length;
+    if (alreadyRunning > 0) {
+      return NextResponse.json(
+        {
+          error: `${alreadyRunning} of these papers are being screened right now. Wait until that screening has finished.`,
+        },
+        { status: 409 },
+      );
     }
 
     // Assume all sources belong to same study/params (batch)
@@ -106,6 +125,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const reader = pythonRes.body.getReader();
     const encoder = new TextEncoder();
     let clientConnected = true;
+    const run = startScreeningRun(
+      studyId,
+      sources.map((s) => s.id),
+    );
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -127,6 +150,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               console.error("[StreamProxy] unreadable event from the screening service", e);
               continue;
             }
+            recordScreeningEvent(run.id, event.type === "progress" || event.type === "error");
 
             if (event.type === "progress" && event.result) {
               const source = sourceMap[event.index];
@@ -155,6 +179,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         } catch (err) {
           console.error("Stream error", err);
           if (clientConnected) controller.error(err);
+        } finally {
+          endScreeningRun(run.id);
         }
       },
       cancel() {

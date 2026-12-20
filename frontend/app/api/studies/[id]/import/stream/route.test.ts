@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { endScreeningRun, liveScreeningRuns, startScreeningRun } from "@/lib/screening-runs";
 import { NextRequest } from "next/server";
 
 const mockPrisma = vi.hoisted(() => ({
@@ -160,5 +161,47 @@ describe("POST /api/studies/[id]/import/stream", () => {
 
     expect(mockPersistence.saveScreeningResult).toHaveBeenCalledWith(sourceA, result);
     expect(events.map((event) => event.type)).toEqual(["progress"]);
+  });
+
+  it("registers the run while it goes on and removes it at the end", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA]);
+    const line = JSON.stringify({
+      type: "progress",
+      index: 0,
+      total: 1,
+      result: screeningResult(true, "fits"),
+    });
+    // The service sends one result and keeps its stream open until close() is called
+    let close = () => {};
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(line + "\n"));
+        close = () => controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+
+    const response = await POST(makeRequest(["s1"]), routeParams);
+    expect(liveScreeningRuns("study-1")).toEqual([
+      expect.objectContaining({ sourceIds: ["s1"], total: 1 }),
+    ]);
+
+    close();
+    await readEvents(response);
+    expect(liveScreeningRuns("study-1")).toEqual([]);
+  });
+
+  it("refuses papers that a running screening is working on", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const run = startScreeningRun("study-1", ["s2"]);
+
+    const response = await POST(makeRequest(["s1", "s2"]), routeParams);
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/1 of these papers are being screened/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    endScreeningRun(run.id);
   });
 });

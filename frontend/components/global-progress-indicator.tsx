@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useState } from "react";
 
 export function GlobalProgressIndicator() {
-  const { isImporting, status, progress, activeStudyId, batchId, reset } = useImport();
+  const { isImporting, status, mode, progress, activeStudyId, batchId, reset } = useImport();
   const router = useRouter();
   const pathname = usePathname();
   const [isMinimized, setIsMinimized] = useState(false);
@@ -27,6 +27,9 @@ export function GlobalProgressIndicator() {
   const handleViewResults = () => {
     if (activeStudyId && batchId) {
       router.push(`/studies/${activeStudyId}/sources?filter=new_import&batchId=${batchId}`);
+    } else if (activeStudyId) {
+      // Screening papers a stopped run left behind: they belong to no single import
+      router.push(`/studies/${activeStudyId}/sources`);
       // If complete, we might want to reset or keep showing until dismissed.
       // Let's keep showing until user clicks "X" or explicit close.
       // But if we navigate, maybe we minimize?
@@ -34,6 +37,7 @@ export function GlobalProgressIndicator() {
   };
 
   const isFetchingPdfs = status === "fetching_pdfs";
+  const isResume = mode === "resume";
 
   const percent = isFetchingPdfs
     ? progress.pdfsTotal > 0
@@ -69,7 +73,7 @@ export function GlobalProgressIndicator() {
             )}
             <div className="flex flex-col">
               <span className="text-xs font-semibold">
-                {isFetchingPdfs ? "Fetching PDFs" : "Bulk Import"}
+                {isFetchingPdfs ? "Fetching PDFs" : isResume ? "Screening" : "Bulk Import"}
               </span>
               <span className="text-[10px] text-muted-foreground">
                 {status === "complete" ? "Done" : `${Math.round(percent)}%`}
@@ -86,10 +90,11 @@ export function GlobalProgressIndicator() {
                 {status === "complete" && <CheckCircle2 className="h-4 w-4 text-green-500" />}
                 {status === "error" && <XCircle className="h-4 w-4 text-destructive" />}
 
-                {status === "importing" && "Importing Sources..."}
+                {status === "importing" &&
+                  (isResume ? "Screening Sources..." : "Importing Sources...")}
                 {isFetchingPdfs && "Fetching PDFs..."}
-                {status === "complete" && "Import Complete"}
-                {status === "error" && "Import Failed"}
+                {status === "complete" && (isResume ? "Screening Complete" : "Import Complete")}
+                {status === "error" && (isResume ? "Screening Failed" : "Import Failed")}
               </h4>
               <div className="flex gap-1">
                 <Button

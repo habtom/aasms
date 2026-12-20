@@ -46,6 +46,7 @@ import {
 } from "@/components/source/delete-source-dialogs";
 import { BatchProgressModal } from "@/components/source/batch-progress-modal";
 import { AuditPanel } from "@/components/source/audit/audit-panel";
+import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
@@ -340,6 +341,7 @@ export default function SourcesPage() {
             <CardDescription>Research sources for this study</CardDescription>
           </CardHeader>
           <CardContent>
+            <ScreeningResumeBanner studyId={studyId} />
             <Tabs value={tab} onValueChange={handleTabChange}>
               <div className="flex justify-between items-center mb-4">
                 <TabsList className="flex flex-wrap h-auto gap-1">
