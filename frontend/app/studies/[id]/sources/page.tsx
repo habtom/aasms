@@ -304,6 +304,18 @@ export default function SourcesPage() {
                     >
                       RIS (All Sources)
                     </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Export Votes (CSV)</DropdownMenuLabel>
+                    <DropdownMenuItem asChild disabled={counts.all === 0}>
+                      <a href={`/api/studies/${studyId}/sources/export/votes?stage=SCREENING`}>
+                        Title and Abstract Screening
+                      </a>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild disabled={counts.all === 0}>
+                      <a href={`/api/studies/${studyId}/sources/export/votes?stage=all`}>
+                        All Stages
+                      </a>
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Button variant="ghost" onClick={() => setIsEditMode(true)}>
