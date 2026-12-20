@@ -24,6 +24,10 @@ export interface VotingSummary {
   totalCriteriaEvaluated: number;
   unanimousDecisions: number;
   splitDecisions: number;
+  /** Criteria the votes did not settle (too few valid votes, or a tie). */
+  undecidedCriteria?: number;
+  /** Single votes that failed. */
+  failedVotes?: number;
 }
 
 // ============ Criterion Evaluation (from LLM) ============
@@ -34,6 +38,8 @@ export interface CriterionEval {
   decision?: boolean;
   reasoning?: string;
   confidence?: number;
+  /** True when the votes settled nothing: too few valid votes, or a tie. */
+  undecided?: boolean;
   votingDetails?: VotingDetails | null;
 }
 

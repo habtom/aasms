@@ -13,9 +13,11 @@ import {
   Ban,
   Users,
   AlertCircle,
+  HelpCircle,
 } from "lucide-react";
 import { AnalysisData, CriterionEval, VoteDetail, VotingDetails, VotingSummary } from "./types";
 import { cn } from "@/lib/utils";
+import { analysisVerdict, criterionAgreementLabel } from "@/lib/screening-outcome";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // ============ Data Normalization ============
@@ -78,6 +80,7 @@ function normalizeCriterion(
     decision: criterion.decision ?? criterion.fulfilled,
     reasoning: criterion.reasoning,
     confidence: criterion.confidence,
+    undecided: Boolean(criterion.undecided),
     votingDetails: criterion.votingDetails,
     normalizedVotingDetails: normalizeVotingDetails(votingData),
   };
@@ -200,9 +203,9 @@ interface VotingSummaryRowProps {
 }
 
 const VotingSummaryRow = ({ votingDetails, finalDecision }: VotingSummaryRowProps) => {
-  const { votes, agreementRatio, voteCount, totalVoters } = votingDetails;
-  const isUnanimous = agreementRatio === 1;
-  const validVotes = votes.filter((v) => !v.error);
+  const { votes, agreementRatio, voteCount } = votingDetails;
+  const agreementLabel = criterionAgreementLabel(votes, voteCount, agreementRatio);
+  const isUnanimous = agreementLabel === "Unanimous";
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
@@ -212,7 +215,7 @@ const VotingSummaryRow = ({ votingDetails, finalDecision }: VotingSummaryRowProp
       ))}
 
       {/* Agreement indicator */}
-      {validVotes.length >= 2 && (
+      {agreementLabel && (
         <Badge
           variant="outline"
           className={cn(
@@ -222,7 +225,7 @@ const VotingSummaryRow = ({ votingDetails, finalDecision }: VotingSummaryRowProp
               : "border-amber-300 bg-amber-50 text-amber-700",
           )}
         >
-          {isUnanimous ? "Unanimous" : `${voteCount}/${totalVoters}`}
+          {agreementLabel}
         </Badge>
       )}
     </div>
@@ -311,27 +314,36 @@ const CriterionCard = ({
   // Determine outcome
   const fulfilled = criterion.fulfilled ?? criterion.decision ?? false;
   const isGood = type === "inclusion" ? fulfilled : !fulfilled;
+  const undecided = !!criterion.undecided;
 
-  const styles = isGood
+  const styles = undecided
     ? {
-        border: "border-green-200",
-        bg: "bg-gradient-to-br from-green-50 to-emerald-50/30",
-        icon: <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />,
-        text: "text-green-900",
-        muted: "text-green-700/80",
+        border: "border-orange-200",
+        bg: "bg-gradient-to-br from-orange-50 to-amber-50/30",
+        icon: <HelpCircle className="h-5 w-5 text-orange-600 flex-shrink-0" />,
+        text: "text-orange-900",
+        muted: "text-orange-700/80",
       }
-    : {
-        border: "border-red-200",
-        bg: "bg-gradient-to-br from-red-50 to-rose-50/30",
-        icon:
-          type === "exclusion" ? (
-            <Ban className="h-5 w-5 text-red-600 flex-shrink-0" />
-          ) : (
-            <XCircle className="h-5 w-5 text-red-600 flex-shrink-0" />
-          ),
-        text: "text-red-900",
-        muted: "text-red-700/80",
-      };
+    : isGood
+      ? {
+          border: "border-green-200",
+          bg: "bg-gradient-to-br from-green-50 to-emerald-50/30",
+          icon: <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />,
+          text: "text-green-900",
+          muted: "text-green-700/80",
+        }
+      : {
+          border: "border-red-200",
+          bg: "bg-gradient-to-br from-red-50 to-rose-50/30",
+          icon:
+            type === "exclusion" ? (
+              <Ban className="h-5 w-5 text-red-600 flex-shrink-0" />
+            ) : (
+              <XCircle className="h-5 w-5 text-red-600 flex-shrink-0" />
+            ),
+          text: "text-red-900",
+          muted: "text-red-700/80",
+        };
 
   return (
     <div
@@ -353,6 +365,11 @@ const CriterionCard = ({
           <p className={cn("text-sm font-semibold leading-tight", styles.text)}>
             {criterion.criterion}
           </p>
+          {undecided && (
+            <p className={cn("text-xs mt-1", styles.muted)}>
+              Undecided: too few valid votes, or the votes were tied
+            </p>
+          )}
 
           {/* Voting chips row */}
           {hasVoting && (
@@ -478,6 +495,9 @@ const VotingSummaryBanner = ({ summary }: { summary: VotingSummary }) => {
         </span>
         <span className="text-muted-foreground text-xs">
           {summary.unanimousDecisions} unanimous · {summary.splitDecisions} split
+          {!!summary.undecidedCriteria && ` · ${summary.undecidedCriteria} undecided`}
+          {!!summary.failedVotes &&
+            ` · ${summary.failedVotes} failed ${summary.failedVotes === 1 ? "vote" : "votes"}`}
         </span>
       </div>
     </div>
@@ -541,8 +561,13 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
       unanimousDecisions:
         votingSummary.unanimousDecisions ?? (votingSummary as any).unanimous_decisions ?? 0,
       splitDecisions: votingSummary.splitDecisions ?? (votingSummary as any).split_decisions ?? 0,
+      undecidedCriteria:
+        votingSummary.undecidedCriteria ?? (votingSummary as any).undecided_criteria ?? 0,
+      failedVotes: votingSummary.failedVotes ?? (votingSummary as any).failed_votes ?? 0,
     };
   }, [votingSummary]);
+
+  const verdict = analysisVerdict(inclusionRecommendation, inclusionCriteria, exclusionCriteria);
 
   return (
     <CardContent className="space-y-6 pt-6">
@@ -560,10 +585,23 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
           </h3>
           <div className="flex items-center gap-2">
             <Badge
-              variant={inclusionRecommendation ? "default" : "destructive"}
-              className="text-sm px-3 py-1"
+              variant={
+                verdict === "include"
+                  ? "default"
+                  : verdict === "exclude"
+                    ? "destructive"
+                    : "outline"
+              }
+              className={cn(
+                "text-sm px-3 py-1",
+                verdict === "review" && "border-orange-300 bg-orange-50 text-orange-700",
+              )}
             >
-              {inclusionRecommendation ? "INCLUDE" : "EXCLUDE"}
+              {verdict === "include"
+                ? "INCLUDE"
+                : verdict === "exclude"
+                  ? "EXCLUDE"
+                  : "NEEDS REVIEW"}
             </Badge>
             <span className="text-sm text-muted-foreground">
               Confidence: {(confidenceScore * 100).toFixed(0)}%
