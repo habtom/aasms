@@ -1,8 +1,21 @@
 from fastapi import APIRouter, HTTPException
 
 from src.core.llm_provider import available_providers, get_llm_provider, resolve_provider_name
+from src.core.version import code_version, screening_config
 
 router = APIRouter()
+
+
+@router.get("/version")
+async def version():
+    """The commit this service runs, and whether its code has local changes."""
+    return code_version()
+
+
+@router.get("/screening-config")
+async def get_screening_config():
+    """The code version, models, mode and prompt fingerprint a screening would use now."""
+    return {"version": code_version(), **screening_config()}
 
 
 @router.get("/test-llm")

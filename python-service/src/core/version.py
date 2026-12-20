@@ -1,0 +1,122 @@
+"""Which code and which screening set-up this service runs.
+
+The frontend stores both with every screening run, so a run can be traced back to
+the exact code, models and prompt wording that produced its votes.
+"""
+
+import hashlib
+import os
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+from src.core.config import settings
+from src.core.llm_provider import resolve_provider_name, voting_available
+from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
+
+SERVICE_ROOT = Path(__file__).resolve().parents[2]
+
+# Files whose local edits change what the service does
+CODE_PATHS = ["src", "pyproject.toml", "uv.lock"]
+
+
+def _git(*args: str) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=SERVICE_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+@lru_cache(maxsize=1)
+def code_version() -> dict:
+    """The commit this service runs, from APP_COMMIT (set in images) or from git.
+
+    local_changes is True when tracked code differs from that commit, so the commit
+    alone does not describe the code; None when it cannot be told.
+    """
+    commit = os.environ.get("APP_COMMIT", "").strip()
+    if commit:
+        return {
+            "commit": commit,
+            "committed_at": os.environ.get("APP_COMMIT_DATE", "").strip() or None,
+            "local_changes": None,
+        }
+
+    commit = _git("rev-parse", "--short=7", "HEAD")
+    if not commit:
+        return {"commit": None, "committed_at": None, "local_changes": None}
+    status = _git("status", "--porcelain", "--untracked-files=no", "--", *CODE_PATHS)
+    return {
+        "commit": commit,
+        "committed_at": _git("log", "-1", "--format=%cI"),
+        "local_changes": None if status is None else bool(status),
+    }
+
+
+def prompt_fingerprint() -> str:
+    """A short hash of the screening prompts, rendered for a fixed made-up paper.
+
+    It changes only when the wording the models receive changes, so two runs with
+    the same fingerprint asked the same questions.
+    """
+    paper = {"title": "<title>", "abstract": "<abstract>", "authors": ["<author>"]}
+    questions = ["<research question>"]
+    rendered = [
+        build_per_criterion_prompt("<criterion>", paper, questions, inclusion=True),
+        build_per_criterion_prompt("<criterion>", paper, questions, inclusion=False),
+        build_all_criteria_prompt(["<inclusion>"], ["<exclusion>"], paper, questions),
+    ]
+    return hashlib.sha256("\n\x1e\n".join(rendered).encode()).hexdigest()[:12]
+
+
+def _model_entry(provider: str, model: str) -> dict:
+    # GPT-5 and o1 models take no custom temperature; the others get 0.1
+    takes_temperature = not model.startswith(("o1-", "gpt-5"))
+    entry = {
+        "provider": provider,
+        "model": model,
+        "temperature": 0.1 if takes_temperature else None,
+    }
+    effort = settings.openai_reasoning_effort.strip()
+    if provider == "openai" and effort and model.startswith(("gpt-5", "o1", "o3", "o4")):
+        entry["reasoning_effort"] = effort
+    return entry
+
+
+def screening_config() -> dict:
+    """The models and settings a title and abstract screening would use right now."""
+    if settings.e2e_test_mode:
+        models = [_model_entry("fake", "fake")]
+        voting = True
+    elif voting_available():
+        # Same order and models as get_voting_providers(prefer_small_model=True)
+        models = []
+        if settings.openai_api_key:
+            models.append(_model_entry("openai", settings.openai_small_model))
+        if settings.anthropic_api_key:
+            models.append(_model_entry("claude", settings.claude_small_model))
+        if settings.google_api_key:
+            models.append(_model_entry("gemini", settings.gemini_small_model))
+        voting = True
+    else:
+        try:
+            provider, model = resolve_provider_name(prefer_small_model=True)
+            models = [_model_entry(provider, model)]
+        except ValueError:
+            models = []
+        voting = False
+
+    return {
+        "mode": "all_criteria" if settings.screening_batch_criteria else "per_criterion",
+        "voting": voting,
+        "models": models,
+        "prompt_fingerprint": prompt_fingerprint(),
+        "test_mode": settings.e2e_test_mode,
+    }

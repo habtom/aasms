@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { AppVersion } from "@/components/layout/app-version";
 import { FileText, Settings, BarChart3, CheckSquare, Home, PieChart } from "lucide-react";
 
 interface SidebarProps {
@@ -61,6 +62,7 @@ export function Sidebar({ studyId }: SidebarProps) {
           );
         })}
       </nav>
+      <AppVersion />
     </aside>
   );
 }
