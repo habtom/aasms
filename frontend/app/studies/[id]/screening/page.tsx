@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { ScreeningRuns, type RunRecord } from "@/components/screening/screening-runs";
+import { ScreeningEvaluation } from "@/components/screening/screening-evaluation";
 
 interface RunsResponse {
   study: { id: string; title: string; status: string };
@@ -35,10 +36,11 @@ export default function ScreeningPage() {
         <div>
           <h1 className="text-2xl font-bold">Screening</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            What each screening ran with, for the protocol and for repeating it
+            What each screening ran with, and how it compares with a person&apos;s decisions
           </p>
         </div>
         <ScreeningRuns studyId={studyId} runs={data?.runs} isLoading={isLoading} />
+        <ScreeningEvaluation studyId={studyId} />
       </div>
     </StudyLayout>
   );

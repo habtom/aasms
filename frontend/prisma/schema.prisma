@@ -26,6 +26,7 @@ model Study {
   importBatches           ImportBatch[]
   auditDraws              AuditDraw[]
   screeningRuns           ScreeningRun[]
+  referenceDecisions      ReferenceDecision[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -217,6 +218,7 @@ model Source {
   auditDecidedAt         DateTime?
   auditNote              String?
   auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
+  referenceDecisions     ReferenceDecision[]
 
   @@index([studyId])
   @@index([status])
@@ -292,6 +294,22 @@ model AuditDraw {
   sources        Source[]
 
   @@index([studyId])
+}
+
+// A person's own title and abstract decision on a paper, made apart from the tool,
+// against which the screening is measured (recall, kappa). One per paper and person.
+model ReferenceDecision {
+  id        String   @id @default(uuid())
+  studyId   String
+  sourceId  String
+  rater     String   // who decided, e.g. "Marc"
+  decision  Decision // INCLUDE: kept; EXCLUDE: excluded
+  createdAt DateTime @default(now())
+  study     Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  source    Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, rater])
+  @@index([studyId, rater])
 }
 
 model PersonDecision {
