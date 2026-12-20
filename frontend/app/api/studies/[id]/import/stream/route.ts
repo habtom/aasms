@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-
+import { readNdjsonLines } from "@/lib/sse-stream";
+import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
 
 // Force dynamic needed to stream response?
 export const dynamic = "force-dynamic";
@@ -98,107 +99,67 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: "No response body from Python" }, { status: 500 });
     }
 
-    // 3. Create Transform Stream to Intercept and Update DB
+    // 3. Save each result as it arrives and pass the events on to the browser.
+    //
+    // Saving does not depend on the browser: if the tab is closed, the screening goes on
+    // and every result is still stored. Only the progress display stops.
     const reader = pythonRes.body.getReader();
     const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
+    let clientConnected = true;
 
     const stream = new ReadableStream({
       async start(controller) {
-        console.log("[StreamProxy] Starting stream pipe");
+        const forward = (event: unknown) => {
+          if (!clientConnected) return;
+          try {
+            controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+          } catch {
+            clientConnected = false;
+          }
+        };
+
         try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-              console.log("[StreamProxy] Python stream done");
-              break;
+          for await (const line of readNdjsonLines(reader)) {
+            let event: { type?: string; index: number; total?: number; result?: ScreeningResult };
+            try {
+              event = JSON.parse(line);
+            } catch (e) {
+              console.error("[StreamProxy] unreadable event from the screening service", e);
+              continue;
             }
 
-            // Check if controller is still open before processing
-            if (controller.desiredSize === null) {
-              console.log("[StreamProxy] Client disconnected, aborting");
-              break;
-            }
-
-            const chunk = decoder.decode(value, { stream: true });
-            const lines = chunk.split("\n").filter((line) => line.trim() !== "");
-            // console.log(`[StreamProxy] Received chunk with ${lines.length} lines`);
-
-            for (const line of lines) {
-              try {
-                const event = JSON.parse(line);
-
-                if (event.type === "progress" && event.result) {
-                  const idx = event.index;
-                  const source = sourceMap[idx];
-                  const result = event.result;
-
-                  if (source) {
-                    // Update DB
-                    const isRelevant = result.is_relevant;
-                    await prisma.source.update({
-                      where: { id: source.id },
-                      data: {
-                        status: isRelevant ? "PENDING" : "EXCLUDED",
-                        needsPdf: isRelevant,
-                        finalDecision: isRelevant ? null : "EXCLUDE",
-                        decisionRationale: result.reasoning,
-                        analysis: {
-                          upsert: {
-                            create: {
-                              extractedText: "",
-                              inclusionRecommendation: isRelevant,
-                              inclusionReasoning: result.reasoning,
-                              exclusionReasoning: isRelevant ? "" : result.reasoning,
-                              confidenceScore: result.confidence,
-                              inclusionCriteria: result.inclusion_criteria || [],
-                              exclusionCriteria: result.exclusion_criteria || [],
-                            },
-                            update: {
-                              inclusionRecommendation: isRelevant,
-                              inclusionReasoning: result.reasoning,
-                              exclusionReasoning: isRelevant ? "" : result.reasoning,
-                              confidenceScore: result.confidence,
-                              inclusionCriteria: result.inclusion_criteria || [],
-                              exclusionCriteria: result.exclusion_criteria || [],
-                            },
-                          },
-                        },
-                      },
-                    });
-
-                    if (source.importBatchId) {
-                      await prisma.importBatch.update({
-                        where: { id: source.importBatchId },
-                        data: {
-                          relevant: isRelevant ? { increment: 1 } : undefined,
-                          irrelevant: !isRelevant ? { increment: 1 } : undefined,
-                        },
-                      });
-                    }
-                  }
+            if (event.type === "progress" && event.result) {
+              const source = sourceMap[event.index];
+              if (source) {
+                try {
+                  await saveScreeningResult(source, event.result);
+                } catch (e) {
+                  // Report it as an error so the browser does not count the paper as
+                  // screened; the paper keeps its "analyzing" status.
+                  console.error("[StreamProxy] could not save a screening result", e);
+                  forward({
+                    type: "error",
+                    index: event.index,
+                    total: event.total,
+                    error: "The screening result could not be saved.",
+                  });
+                  continue;
                 }
-
-                // Pass through to client
-                if (controller.desiredSize !== null) {
-                  controller.enqueue(encoder.encode(line + "\n"));
-                }
-              } catch (e) {
-                console.error("Error processing stream chunk", e);
               }
             }
+
+            forward(event);
           }
 
-          if (controller.desiredSize !== null) {
-            controller.close();
-          }
+          if (clientConnected) controller.close();
         } catch (err) {
           console.error("Stream error", err);
-          // Only error if not closed
-          if (controller.desiredSize !== null) {
-            controller.error(err);
-          }
+          if (clientConnected) controller.error(err);
         }
+      },
+      cancel() {
+        // The browser closed the connection. Keep reading and saving without it.
+        clientConnected = false;
       },
     });
 

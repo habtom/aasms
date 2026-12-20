@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, ReactNode, useCallback } from "react";
 import { toast } from "sonner"; // Using sonner as seen in providers.tsx (layout uses Toaster from sonner)
-import { readSseEvents } from "@/lib/sse-stream";
+import { readNdjsonLines, readSseEvents } from "@/lib/sse-stream";
 
 interface ImportProgress {
   total: number;
@@ -182,48 +182,37 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         if (!streamRes.body) throw new Error("No response body");
 
         const reader = streamRes.body.getReader();
-        const decoder = new TextDecoder();
 
         console.log("ImportContext: Stream started");
 
-        let loop = true;
-        while (loop) {
-          const { done, value } = await reader.read();
-          if (done) {
-            loop = false;
-            break;
+        for await (const line of readNdjsonLines(reader)) {
+          let event: { type?: string; result?: { is_relevant?: boolean } };
+          try {
+            event = JSON.parse(line);
+          } catch (e) {
+            console.error("Error parsing stream event", e);
+            continue;
           }
 
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n").filter((l) => l.trim() !== "");
+          if (event.type === "progress") {
+            // event.result contains { is_relevant: boolean, ... }
+            const isRelevant = event.result?.is_relevant;
 
-          for (const line of lines) {
-            try {
-              const event = JSON.parse(line);
-
-              if (event.type === "progress") {
-                // event.result contains { is_relevant: boolean, ... }
-                const isRelevant = event.result?.is_relevant;
-
-                setProgress((prev) => {
-                  const newProcessed = (prev.processed || 0) + 1;
-                  return {
-                    ...prev,
-                    processed: newProcessed,
-                    included: isRelevant ? prev.included + 1 : prev.included,
-                    excluded: !isRelevant ? prev.excluded + 1 : prev.excluded,
-                  };
-                });
-              } else if (event.type === "error") {
-                setProgress((prev) => ({
-                  ...prev,
-                  processed: (prev.processed || 0) + 1,
-                  errors: prev.errors + 1,
-                }));
-              }
-            } catch (e) {
-              console.error("Error parsing stream event", e);
-            }
+            setProgress((prev) => {
+              const newProcessed = (prev.processed || 0) + 1;
+              return {
+                ...prev,
+                processed: newProcessed,
+                included: isRelevant ? prev.included + 1 : prev.included,
+                excluded: !isRelevant ? prev.excluded + 1 : prev.excluded,
+              };
+            });
+          } else if (event.type === "error") {
+            setProgress((prev) => ({
+              ...prev,
+              processed: (prev.processed || 0) + 1,
+              errors: prev.errors + 1,
+            }));
           }
         }
 

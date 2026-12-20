@@ -1,0 +1,164 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { NextRequest } from "next/server";
+
+const mockPrisma = vi.hoisted(() => ({
+  source: {
+    findMany: vi.fn(),
+  },
+}));
+
+const mockPersistence = vi.hoisted(() => ({
+  saveScreeningResult: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/api-utils/screening-persistence", () => mockPersistence);
+
+import { POST } from "./route";
+
+const routeParams = { params: Promise.resolve({ id: "study-1" }) };
+
+const study = {
+  parameters: {
+    inclusionCriteria: [{ criterion: "IC1" }],
+    exclusionCriteria: [{ criterion: "EC1" }],
+  },
+  researchQuestions: [{ question: "RQ1" }],
+};
+
+function makeSource(id: string, title: string) {
+  return {
+    id,
+    importBatchId: "batch-1",
+    title,
+    authors: [],
+    publicationDate: null,
+    venue: null,
+    doi: null,
+    abstract: "An abstract",
+    originalUrl: null,
+    study,
+  };
+}
+
+const sourceA = makeSource("s1", "Paper A");
+const sourceB = makeSource("s2", "Paper B");
+
+function makeRequest(sourceIds: string[]): NextRequest {
+  return new NextRequest("http://localhost:3000/api/studies/study-1/import/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sourceIds }),
+  });
+}
+
+/** A response from the screening service that arrives in the given pieces. */
+function serviceResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    start(controller) {
+      chunks.forEach((chunk) => controller.enqueue(encoder.encode(chunk)));
+      controller.close();
+    },
+  });
+  return new Response(body, { status: 200 });
+}
+
+async function readEvents(response: Response) {
+  const text = await response.text();
+  return text
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line));
+}
+
+function screeningResult(isRelevant: boolean, reasoning: string) {
+  return {
+    is_relevant: isRelevant,
+    confidence: 0.9,
+    reasoning,
+    inclusion_criteria: [],
+    exclusion_criteria: [],
+  };
+}
+
+describe("POST /api/studies/[id]/import/stream", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPersistence.saveScreeningResult.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("saves a result whose line arrives split across network chunks", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB]);
+    // Long reasons make a line of several kilobytes, as real votes do.
+    const resultA = screeningResult(true, "a".repeat(5000));
+    const resultB = screeningResult(false, "b".repeat(300));
+    const lineA = JSON.stringify({ type: "progress", index: 0, total: 2, result: resultA });
+    const lineB = JSON.stringify({ type: "progress", index: 1, total: 2, result: resultB });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          serviceResponse([
+            lineA.slice(0, 100),
+            lineA.slice(100, 3000),
+            lineA.slice(3000) + "\n" + lineB.slice(0, 50),
+            lineB.slice(50) + "\n",
+          ]),
+        ),
+    );
+
+    const response = await POST(makeRequest(["s1", "s2"]), routeParams);
+    const events = await readEvents(response);
+
+    expect(mockPersistence.saveScreeningResult).toHaveBeenCalledTimes(2);
+    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(1, sourceA, resultA);
+    expect(mockPersistence.saveScreeningResult).toHaveBeenNthCalledWith(2, sourceB, resultB);
+    expect(events.map((event) => [event.type, event.index])).toEqual([
+      ["progress", 0],
+      ["progress", 1],
+    ]);
+  });
+
+  it("tells the browser about a result that could not be saved", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA]);
+    mockPersistence.saveScreeningResult.mockRejectedValueOnce(new Error("database down"));
+    const line = JSON.stringify({
+      type: "progress",
+      index: 0,
+      total: 1,
+      result: screeningResult(true, "fits"),
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(serviceResponse([line + "\n"])));
+
+    const response = await POST(makeRequest(["s1"]), routeParams);
+    const events = await readEvents(response);
+
+    expect(events).toEqual([
+      {
+        type: "error",
+        index: 0,
+        total: 1,
+        error: "The screening result could not be saved.",
+      },
+    ]);
+  });
+
+  it("skips an unreadable line and goes on with the next one", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA]);
+    const result = screeningResult(false, "off topic");
+    const line = JSON.stringify({ type: "progress", index: 0, total: 1, result });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(serviceResponse(["not json\n", line + "\n"])));
+
+    const response = await POST(makeRequest(["s1"]), routeParams);
+    const events = await readEvents(response);
+
+    expect(mockPersistence.saveScreeningResult).toHaveBeenCalledWith(sourceA, result);
+    expect(events.map((event) => event.type)).toEqual(["progress"]);
+  });
+});
