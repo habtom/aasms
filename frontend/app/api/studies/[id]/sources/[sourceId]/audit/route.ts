@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { personStatusChange } from "@/lib/api-utils/person-decisions";
+import { currentUser } from "@/lib/current-user";
 
 const verdictSchema = z.object({
   // EXCLUDE: the exclusion was right. INCLUDE: the paper should have been kept.
@@ -44,13 +45,15 @@ export async function PUT(
 
     const { decision, note } = parsed.data;
     const kept = decision === "INCLUDE";
-    const change = personStatusChange(source, kept ? "PENDING" : "EXCLUDED");
+    const decidedBy = currentUser(request.headers)?.id ?? null;
+    const change = personStatusChange(source, kept ? "PENDING" : "EXCLUDED", decidedBy);
 
     const updated = await prisma.source.update({
       where: { id: sourceId },
       data: {
         auditDecision: decision,
         auditDecidedAt: new Date(),
+        auditDecidedBy: decidedBy,
         auditNote: note?.trim() || null,
         ...(change && { ...change, needsPdf: kept && !source.hasPdf }),
       },

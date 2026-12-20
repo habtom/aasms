@@ -216,6 +216,7 @@ model Source {
   auditDrawId            String?
   auditDecision          Decision?           // EXCLUDE: the exclusion was right; INCLUDE: the paper should have been kept
   auditDecidedAt         DateTime?
+  auditDecidedBy         String?             // ORCID iD of who decided, on a server with sign-in
   auditNote              String?
   auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
   referenceDecisions     ReferenceDecision[]
@@ -317,6 +318,7 @@ model PersonDecision {
   sourceId   String
   fromStatus SourceStatus?
   toStatus   SourceStatus
+  decidedBy  String?       // ORCID iD of the person, on a server with sign-in
   createdAt  DateTime      @default(now())
   source     Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
@@ -331,6 +333,7 @@ model ScreeningRun {
   importBatchId  String?
   stage          AnalysisStage
   trigger        String        // import, resume, single (one paper), full_text
+  startedBy      String?       // ORCID iD of who started it, on a server with sign-in
   status         RunStatus     @default(RUNNING)
   startedAt      DateTime      @default(now())
   finishedAt     DateTime?

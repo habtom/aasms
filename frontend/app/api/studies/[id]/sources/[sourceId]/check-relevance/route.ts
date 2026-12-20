@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import {
@@ -97,6 +98,7 @@ export async function POST(
         exclusionCriteria: payload.exclusion_criteria,
       },
       setup,
+      startedBy: currentUser(request.headers)?.id ?? null,
     });
 
     // 4. Update Source Result

@@ -44,11 +44,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         personDecisions: {
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { toStatus: true, createdAt: true },
+          select: { toStatus: true, createdAt: true, decidedBy: true },
         },
         auditDraw: { select: { kind: true } },
         auditDecision: true,
         auditDecidedAt: true,
+        auditDecidedBy: true,
         auditNote: true,
         importBatch: { select: { fileName: true } },
         analysis: {

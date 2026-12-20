@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { NextRequest } from "next/server";
 import { resetFrontendVersion } from "@/lib/app-version";
 
 import { GET } from "./route";
@@ -28,11 +29,13 @@ describe("GET /api/version", () => {
       ),
     );
 
-    const body = await (await GET()).json();
+    const body = await (await GET(new NextRequest("http://localhost:3000/api/version"))).json();
 
     expect(body.frontend.commit).toBe("abc1234");
     expect(body.service.commit).toBe("def5678");
     expect(body.screening.prompt_fingerprint).toBe("0123456789ab");
     expect(body.warnings[0]).toMatch(/different versions/);
+    // Nobody is signed in without the gate
+    expect(body.user).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { z } from "zod";
 import { personStatusChange } from "@/lib/api-utils/person-decisions";
+import { currentUser } from "@/lib/current-user";
 
 const criterionSchema = z.object({
   criterion: z.string(),
@@ -97,7 +98,9 @@ export async function PUT(
     const toStatus = data.inclusionRecommendation ? "INCLUDED" : "EXCLUDED";
     await prisma.source.update({
       where: { id: sourceId },
-      data: personStatusChange(source, toStatus) ?? { status: toStatus },
+      data: personStatusChange(source, toStatus, currentUser(request.headers)?.id ?? null) ?? {
+        status: toStatus,
+      },
     });
 
     return NextResponse.json({

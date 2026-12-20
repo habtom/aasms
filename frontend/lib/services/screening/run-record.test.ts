@@ -74,6 +74,7 @@ describe("run record", () => {
       studyId: "study-1",
       stage: "SCREENING",
       trigger: "import",
+      startedBy: null,
       paperCount: 30,
       importBatchId: "b1",
       frontendCommit: "abc1234",

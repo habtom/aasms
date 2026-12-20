@@ -16,7 +16,10 @@ const VERDICT_TEXT: Record<string, string> = {
  */
 export function screeningProvenance(
   screeningVerdict: string | null | undefined,
-  lastPersonDecision: { toStatus: string; createdAt: string | Date } | null | undefined,
+  lastPersonDecision:
+    | { toStatus: string; createdAt: string | Date; decidedByName?: string | null }
+    | null
+    | undefined,
 ): string | null {
   const parts: string[] = [];
   if (screeningVerdict && VERDICT_TEXT[screeningVerdict]) {
@@ -28,9 +31,8 @@ export function screeningProvenance(
       month: "short",
       year: "numeric",
     });
-    parts.push(
-      `A person set the status to ${statusLabel(lastPersonDecision.toStatus)} on ${date}.`,
-    );
+    const who = lastPersonDecision.decidedByName || "A person";
+    parts.push(`${who} set the status to ${statusLabel(lastPersonDecision.toStatus)} on ${date}.`);
   }
   return parts.length > 0 ? parts.join(" ") : null;
 }

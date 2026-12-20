@@ -82,3 +82,6 @@ report/*.pdf
 
 # The file store of a development installation (FILE_STORE_DIR)
 frontend/data/
+
+# A team server's list of who may sign in
+deploy/allowed-orcids.txt

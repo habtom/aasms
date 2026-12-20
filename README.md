@@ -38,6 +38,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Resume**: Papers that a stopped screening left behind (the computer slept, a service was restarted) are shown on the Sources page and can be screened with one click
 - **Record of every run**: The Screening page lists each screening with the code version of both services, the models and their settings, a fingerprint of the prompt wording, and the criteria as sent, and downloads the list as JSON. Every vote points to its run
 - **Measured against people**: Upload a person's own decisions (CSV) and the Screening page shows recall, precision, Cohen's kappa with 95% intervals, and every paper the person kept that the tool excluded
+- **Team server**: HTTPS and ORCID sign-in in front of the app, for the people you list; decisions and runs record who made them (see [Running on a Team Server](#running-on-a-team-server-orcid-sign-in))
 - **Version in the app**: The sidebar shows the commit the installation runs, and warns when the two services run different versions or the code has uncommitted changes
 - **Classification**: Automatic categorization according to your facet schema
 - **Open Coding**: LLM suggests categories from free-text responses.
@@ -137,6 +138,30 @@ The first build takes a few minutes. Then open **http://localhost:3000**. Every 
 - The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
 - Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
 - PDFs and other files are kept in the Docker volume `files_data`, the database in `postgres_data`.
+
+---
+
+## Running on a Team Server (ORCID Sign-in)
+
+For a team that works on the same studies from different places. The server runs the same containers, with two more in front: [Caddy](https://caddyserver.com) for HTTPS and [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/), which lets in only the ORCID iDs you list. Nobody else reaches the app, its API, the python service or the database. On the server, every status change, every verdict of the exclusion check and every screening run records the ORCID iD of the person, shown by name in the app and in the exports.
+
+1. **A machine.** A Linux virtual machine (for example Ubuntu 24.04, 2 CPUs, 8 GB memory, 40 GB disk) with a public IP address, ports 22, 80 and 443 open, and a DNS name pointing to it. Install Docker Engine with the Compose plugin and git.
+2. **An ORCID client.** Sign in at orcid.org, open Developer tools and register a public API client: a name such as "AASMS (team)", the website, and the redirect URI `https://<your DNS name>/oauth2/callback`. Note the client ID and secret.
+3. **The settings.** On the server:
+
+   ```bash
+   git clone https://github.com/habtom/aasms.git && cd aasms
+   cp .env.example .env                    # then fill it in: DNS name, ORCID client, cookie secret, names
+   cp deploy/allowed-orcids.example.txt deploy/allowed-orcids.txt   # the team's ORCID iDs
+   # API keys, as for any installation
+   nano python-service/.env
+   ```
+
+4. **Start it:** `./scripts/up.sh server`. Caddy gets the certificate within a minute; then open `https://<your DNS name>` and sign in with ORCID.
+5. **Updates:** `git pull && ./scripts/up.sh server`. The migrations run by themselves.
+6. **Backups:** the database with `docker compose exec postgres pg_dump -U sms_user sms_db > aasms-$(date +%F).sql`, and the files in the volume `files_data`.
+
+To let someone in or out, edit `deploy/allowed-orcids.txt` and run `docker compose restart oauth2-proxy`.
 
 ---
 
@@ -477,6 +502,7 @@ Known issues:
 - [ ] Papers screened before the screening verdict was stored (December 2026) have none, so the exclusion check does not draw them
 - [ ] "Screen All Pending" still counts an undecided criterion as not met; only the import screening sends such papers to Needs review
 - [ ] The code is not lint-clean yet, so linting is not part of the automatic tests
+- [ ] The Chrome extension cannot sign in, so it sends papers only to an installation on the same computer, not to a team server
 
 ---
 

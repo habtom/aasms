@@ -11,11 +11,12 @@ export interface PaperVotes {
   finalDecision: string | null;
   screeningVerdict: string | null;
   /** The latest status a person set, if any. */
-  personDecisions: { toStatus: string; createdAt: Date }[];
+  personDecisions: { toStatus: string; createdAt: Date; decidedBy?: string | null }[];
   /** The check of the screening's exclusions, if the paper was drawn for it. */
   auditDraw: { kind: string } | null;
   auditDecision: string | null;
   auditDecidedAt: Date | null;
+  auditDecidedBy?: string | null;
   auditNote: string | null;
   importBatch: { fileName: string } | null;
   analysis: {
@@ -48,9 +49,11 @@ export const VOTES_CSV_HEADER = [
   "screening_verdict",
   "person_decision",
   "person_decided_at",
+  "person_decided_by",
   "audit_draw",
   "audit_decision",
   "audit_decided_at",
+  "audit_decided_by",
   "audit_note",
   "stage",
   "criterion_type",
@@ -70,7 +73,8 @@ export const VOTES_CSV_HEADER = [
  * One row per vote, so that agreement between models and with human screeners can
  * be computed from the file. vote is "yes" (criterion met), "no", or "failed".
  * screening_verdict is what the title and abstract screening decided; person_decision
- * is the latest status a person set on the paper. The audit columns record the check
+ * is the latest status a person set on the paper. The *_by columns hold the ORCID
+ * iD of the person, on a server with sign-in. The audit columns record the check
  * of the screening's exclusions: audit_draw is SAMPLE (the random share) or FULL (all
  * of an import, after a hit), audit_decision is EXCLUDE (the exclusion was right) or
  * INCLUDE (the paper should have been kept).
@@ -93,9 +97,11 @@ export function votesCsv(papers: PaperVotes[]): string {
       paper.screeningVerdict,
       lastPersonDecision?.toStatus,
       lastPersonDecision?.createdAt.toISOString(),
+      lastPersonDecision?.decidedBy,
       paper.auditDraw?.kind,
       paper.auditDecision,
       paper.auditDecidedAt?.toISOString(),
+      paper.auditDecidedBy,
       paper.auditNote,
     ];
     const votes = paper.analysis?.votes ?? [];

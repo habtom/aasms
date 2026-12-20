@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { liveScreeningRuns } from "@/lib/screening-runs";
+import { personLabel } from "@/lib/current-user";
 
 /**
  * The record of every screening run of a study, newest first. A run still marked as
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const records = runs.map((run) => ({
       ...run,
       status: run.status === "RUNNING" && !live.has(run.id) ? "STOPPED" : run.status,
+      startedByName: personLabel(run.startedBy),
       endRecorded: run.finishedAt !== null,
     }));
 

@@ -16,6 +16,7 @@ export interface RunRecord {
   id: string;
   stage: "SCREENING" | "FULL_TEXT";
   trigger: string;
+  startedByName?: string | null;
   status: "RUNNING" | "FINISHED" | "STOPPED";
   startedAt: string;
   finishedAt: string | null;
@@ -135,6 +136,9 @@ export function ScreeningRuns({
               <TableRow key={run.id} className="align-top">
                 <TableCell className="whitespace-nowrap text-sm">
                   {dateTime.format(new Date(run.startedAt))}
+                  {run.startedByName && (
+                    <div className="text-muted-foreground">by {run.startedByName}</div>
+                  )}
                 </TableCell>
                 <TableCell className="text-sm">
                   <div>{run.stage === "SCREENING" ? "Title and abstract" : "Full text"}</div>

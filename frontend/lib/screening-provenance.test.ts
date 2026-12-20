@@ -26,4 +26,16 @@ describe("screeningProvenance", () => {
   it("says nothing for a paper the screening never saw", () => {
     expect(screeningProvenance(null, null)).toBeNull();
   });
+
+  it("names the person on a server with sign-in", () => {
+    expect(
+      screeningProvenance("EXCLUDE", {
+        toStatus: "PENDING",
+        createdAt: "2026-12-21T09:30:00Z",
+        decidedByName: "Marc Peñalver",
+      }),
+    ).toBe(
+      "Title and abstract screening: excluded by the tool. Marc Peñalver set the status to Pending on 21 Dec 2026.",
+    );
+  });
 });

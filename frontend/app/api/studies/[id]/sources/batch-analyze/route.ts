@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import {
   commonImportBatch,
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                 firstStudy?.parameters?.exclusionCriteria?.map((c) => c.criterion) || [],
             },
             setup: await currentSetup(),
+            startedBy: currentUser(request.headers)?.id ?? null,
           })
         : null;
     const count = (outcome: RunOutcome) =>

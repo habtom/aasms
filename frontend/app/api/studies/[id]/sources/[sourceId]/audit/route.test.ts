@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 const mockPrisma = vi.hoisted(() => ({
@@ -11,11 +11,11 @@ import { PUT } from "./route";
 
 const routeParams = { params: Promise.resolve({ id: "study-1", sourceId: "s1" }) };
 
-function put(body: unknown) {
+function put(body: unknown, headers: Record<string, string> = {}) {
   return PUT(
     new NextRequest("http://localhost:3000/api/studies/study-1/sources/s1/audit", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     }),
     routeParams,
@@ -77,5 +77,30 @@ describe("PUT /api/studies/[id]/sources/[sourceId]/audit", () => {
   it("rejects an unknown verdict", async () => {
     const response = await put({ decision: "MAYBE" });
     expect(response.status).toBe(400);
+  });
+
+  describe("behind the sign-in gate", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("records who gave the verdict", async () => {
+      vi.stubEnv("TRUST_GATE_USER", "true");
+      mockPrisma.source.findFirst.mockResolvedValue(drawn);
+
+      await put({ decision: "INCLUDE" }, { "x-forwarded-user": "0000-0000-0000-0002" });
+
+      const { data } = mockPrisma.source.update.mock.calls[0][0];
+      expect(data.auditDecidedBy).toBe("0000-0000-0000-0002");
+      expect(data.personDecisions.create.decidedBy).toBe("0000-0000-0000-0002");
+    });
+
+    it("ignores the header on an installation without the gate", async () => {
+      mockPrisma.source.findFirst.mockResolvedValue(drawn);
+
+      await put({ decision: "INCLUDE" }, { "x-forwarded-user": "0000-0000-0000-0002" });
+
+      const { data } = mockPrisma.source.update.mock.calls[0][0];
+      expect(data.auditDecidedBy).toBeNull();
+      expect(data.personDecisions.create).not.toHaveProperty("decidedBy");
+    });
   });
 });

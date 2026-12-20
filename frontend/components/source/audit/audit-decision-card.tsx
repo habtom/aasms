@@ -35,6 +35,7 @@ export function AuditDecisionCard({ studyId, source }: { studyId: string; source
   });
 
   const decision = source.auditDecision;
+  const by = source.auditDecidedByName ? ` by ${source.auditDecidedByName}` : "";
   const decidedOn = source.auditDecidedAt
     ? new Date(source.auditDecidedAt).toLocaleDateString("en-GB", {
         day: "numeric",
@@ -80,8 +81,8 @@ export function AuditDecisionCard({ studyId, source }: { studyId: string; source
         {decision && decidedOn && (
           <span className="text-xs text-muted-foreground">
             {decision === "EXCLUDE"
-              ? `Exclusion confirmed on ${decidedOn}.`
-              : `Kept on ${decidedOn}: the paper is back in Pending, for the full-text step.`}
+              ? `Exclusion confirmed${by} on ${decidedOn}.`
+              : `Kept${by} on ${decidedOn}: the paper is back in Pending, for the full-text step.`}
           </span>
         )}
       </div>

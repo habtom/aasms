@@ -92,12 +92,20 @@ export interface Source {
   /** What the title and abstract screening decided: INCLUDE, EXCLUDE or REVIEW. */
   screeningVerdict?: string | null;
   /** Status changes made by people, latest first. */
-  personDecisions?: { toStatus: string; fromStatus: string | null; createdAt: string }[];
+  personDecisions?: {
+    toStatus: string;
+    fromStatus: string | null;
+    createdAt: string;
+    decidedBy?: string | null;
+    decidedByName?: string | null;
+  }[];
   // The check of the screening's exclusions
   auditDrawId?: string | null;
   auditDecision?: string | null;
   auditDecidedAt?: string | null;
   auditNote?: string | null;
+  auditDecidedBy?: string | null;
+  auditDecidedByName?: string | null;
   auditDraw?: { kind: string; createdAt: string } | null;
   decisionRationale?: string | null;
   importBatchId?: string | null;

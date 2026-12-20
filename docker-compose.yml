@@ -4,6 +4,10 @@
 # The whole app in containers: ./scripts/up.sh (or `docker compose --profile app up -d
 # --build`). Then open http://localhost:3000. Every port is published on this computer
 # only (127.0.0.1), never to the network.
+#
+# A team server adds the profile "server" (./scripts/up.sh server): Caddy for HTTPS on
+# ports 80 and 443, and oauth2-proxy, which lets only the ORCID iDs listed in
+# deploy/allowed-orcids.txt through. Settings: .env.example.
 
 services:
   postgres:
@@ -71,6 +75,9 @@ services:
       PYTHON_SERVICE_URL: http://python:8000
       # Uploaded and fetched PDFs, in the volume below
       FILE_STORE_DIR: /data/files
+      # On a team server, who is signed in comes from the gate (scripts/up.sh sets it)
+      TRUST_GATE_USER: ${TRUST_GATE_USER:-false}
+      TEAM_MEMBERS: ${TEAM_MEMBERS:-}
     volumes:
       - files_data:/data/files
     ports:
@@ -82,7 +89,59 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # The sign-in gate: only the ORCID iDs in deploy/allowed-orcids.txt get through
+  oauth2-proxy:
+    profiles: ["server"]
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: ORCID
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://orcid.org
+      OAUTH2_PROXY_CLIENT_ID: ${ORCID_CLIENT_ID:-}
+      OAUTH2_PROXY_CLIENT_SECRET: ${ORCID_CLIENT_SECRET:-}
+      OAUTH2_PROXY_SCOPE: openid
+      # ORCID sends no email address: the ORCID iD (the "sub" claim) stands in for it
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: sub
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
+      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/allowed-orcids.txt
+      OAUTH2_PROXY_REDIRECT_URL: https://${AASMS_HOSTNAME:-localhost}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_SECRET: ${GATE_COOKIE_SECRET:-}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_UPSTREAMS: http://frontend:3000
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      # Straight to ORCID; the app's API answers 401 instead of a redirect
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_API_ROUTES: ^/api/
+    volumes:
+      - ./deploy/allowed-orcids.txt:/etc/oauth2-proxy/allowed-orcids.txt:ro
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+  # HTTPS for the gate, with a certificate Caddy gets by itself
+  caddy:
+    profiles: ["server"]
+    image: caddy:2
+    environment:
+      AASMS_HOSTNAME: ${AASMS_HOSTNAME:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - oauth2-proxy
+    restart: unless-stopped
+
 volumes:
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local
   postgres_data:
     driver: local
   files_data:

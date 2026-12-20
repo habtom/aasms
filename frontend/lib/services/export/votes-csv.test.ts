@@ -130,6 +130,7 @@ describe("votesCsv", () => {
       auditDecision: "INCLUDE",
       auditDecidedAt: new Date("2026-12-22T10:00:00Z"),
       auditNote: "Meets IC2",
+      auditDecidedBy: "0000-0000-0000-0002",
     };
     const unchecked = paper([vote("claude")], "s2");
     const rows = parse(votesCsv([checked, unchecked]));
@@ -139,6 +140,7 @@ describe("votesCsv", () => {
     expect(column(1, "audit_decision")).toBe("INCLUDE");
     expect(column(1, "audit_decided_at")).toBe("2026-12-22T10:00:00.000Z");
     expect(column(1, "audit_note")).toBe("Meets IC2");
+    expect(column(1, "audit_decided_by")).toBe("0000-0000-0000-0002");
     expect(column(2, "audit_draw")).toBe("");
     // The vote columns still line up behind the new ones
     expect(column(1, "provider")).toBe("claude");

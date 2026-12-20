@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";
 import {
@@ -121,6 +122,7 @@ export async function POST(
         exclusionCriteria: exclusionCriteriaList,
       },
       setup,
+      startedBy: currentUser(request.headers)?.id ?? null,
     });
 
     // Normalize, persist, and update status

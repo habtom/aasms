@@ -65,6 +65,8 @@ export async function startRunRecord(input: {
   importBatchId: string | null;
   criteria: RunCriteria;
   setup: Awaited<ReturnType<typeof currentSetup>>;
+  /** ORCID iD of who started it, on a server with sign-in */
+  startedBy?: string | null;
 }) {
   const { frontend, config } = input.setup;
   return prisma.screeningRun.create({
@@ -72,6 +74,7 @@ export async function startRunRecord(input: {
       studyId: input.studyId,
       stage: input.stage,
       trigger: input.trigger,
+      startedBy: input.startedBy ?? null,
       paperCount: input.paperCount,
       importBatchId: input.importBatchId,
       frontendCommit: frontend.commit,

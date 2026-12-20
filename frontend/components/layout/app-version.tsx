@@ -8,6 +8,7 @@ interface VersionInfo {
   frontend: CodeVersion;
   service: CodeVersion | null;
   warnings: string[];
+  user: { id: string; name: string } | null;
 }
 
 /** The code version at the foot of the sidebar, with a warning when it is not exact. */
@@ -23,7 +24,7 @@ export function AppVersion() {
   });
 
   if (!data) return null;
-  const { frontend, warnings } = data;
+  const { frontend, warnings, user } = data;
   const date = frontend.committedAt
     ? new Date(frontend.committedAt).toLocaleDateString("en-GB", {
         day: "numeric",
@@ -34,6 +35,14 @@ export function AppVersion() {
 
   return (
     <div className="mt-auto border-t px-4 py-3 text-xs text-muted-foreground space-y-1">
+      {user && (
+        <p title={`ORCID iD ${user.id}`}>
+          Signed in as {user.name} · {/* The sign-in gate's own address: it ends the session */}
+          <a href="/oauth2/sign_out" className="underline">
+            Sign out
+          </a>
+        </p>
+      )}
       <p title="The code commit this installation runs. It is stored with every screening run.">
         Version {frontend.commit ?? "unknown"}
         {date && ` (${date})`}

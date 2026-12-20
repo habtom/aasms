@@ -148,12 +148,32 @@ jobs:
             -H "Content-Type: application/json" -d '{"title": "Container check"}'
           curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
           curl -fsS http://localhost:3000/ -o /dev/null
+      - name: Start the sign-in gate in front
+        run: |
+          set -o pipefail
+          echo "0000-0002-1825-0097" > deploy/allowed-orcids.txt
+          export AASMS_HOSTNAME=localhost ORCID_CLIENT_ID=APP-CI ORCID_CLIENT_SECRET=ci
+          export TRUST_GATE_USER=true
+          export GATE_COOKIE_SECRET="$(python3 -c 'import os,base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
+          docker compose --profile app --profile server up -d 2>&1 | tee gate.log
+      - name: Check that the gate lets nobody in without signing in
+        run: |
+          for i in $(seq 1 40); do
+            code=$(curl -sk -o /dev/null -w "%{http_code}" https://localhost/api/version || true)
+            case "$code" in 401|403|302) break;; esac
+            sleep 3
+          done
+          echo "The API without sign-in answers $code"
+          test "$code" = "401"
+          location=$(curl -sk -o /dev/null -w "%{redirect_url}" https://localhost/studies)
+          echo "A page without sign-in sends the browser to $location"
+          case "$location" in https://orcid.org/oauth/authorize*) ;; *) exit 1;; esac
       # Job logs are not always at hand, so the end of each log also becomes an
       # annotation on the run, readable through the GitHub API
       - name: Report what failed
         if: failure()
         run: |
-          docker compose --profile app logs --no-color > services.log 2>&1 || true
+          docker compose --profile app --profile server logs --no-color > services.log 2>&1 || true
           report() {
             [ -s "$2" ] || return 0
             tail -n 60 "$2" | sed 's/%/%25/g; s/\r/%0D/g' > /tmp/tail.txt
@@ -165,4 +185,5 @@ jobs:
           }
           report build build.log
           report start up.log
+          report gate gate.log
           report services services.log

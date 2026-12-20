@@ -1,0 +1,3 @@
+# Copy to allowed-orcids.txt: the ORCID iDs that may sign in, one per line.
+# Lines starting with # are ignored. Josiah Carberry below is ORCID's fictitious example.
+0000-0002-1825-0097

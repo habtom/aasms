@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { personStatusChange } from "@/lib/api-utils/person-decisions";
+import { currentUser, personLabel } from "@/lib/current-user";
 import { z } from "zod";
 
 const updateSourceSchema = z.object({
@@ -71,7 +72,17 @@ export async function GET(
       return NextResponse.json({ error: "Source not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: source });
+    // Names of the people behind the decisions, as the team list knows them
+    return NextResponse.json({
+      data: {
+        ...source,
+        personDecisions: source.personDecisions.map((d) => ({
+          ...d,
+          decidedByName: personLabel(d.decidedBy),
+        })),
+        auditDecidedByName: personLabel(source.auditDecidedBy),
+      },
+    });
   } catch (error) {
     console.error("Error fetching source:", error);
     return NextResponse.json({ error: "Failed to fetch source" }, { status: 500 });
@@ -150,7 +161,11 @@ export async function PATCH(
 
     // A status set here is a person's decision: log it and settle the final decision
     if (validation.data.status !== undefined) {
-      const change = personStatusChange(existingSource, validation.data.status);
+      const change = personStatusChange(
+        existingSource,
+        validation.data.status,
+        currentUser(request.headers)?.id ?? null,
+      );
       if (change) Object.assign(dataToUpdate, change);
     }
 

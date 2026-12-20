@@ -1,0 +1,7 @@
+# HTTPS in front of the sign-in gate, for a team server (./scripts/up.sh server).
+# Caddy gets and renews the certificate for AASMS_HOSTNAME by itself: the name must
+# point to this machine, and ports 80 and 443 must be open to the internet.
+{$AASMS_HOSTNAME} {
+	encode gzip
+	reverse_proxy oauth2-proxy:4180
+}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { readNdjsonLines } from "@/lib/sse-stream";
@@ -147,6 +148,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         exclusionCriteria: exclusion_criteria,
       },
       setup,
+      startedBy: currentUser(request.headers)?.id ?? null,
     });
     const run = startScreeningRun(
       studyId,

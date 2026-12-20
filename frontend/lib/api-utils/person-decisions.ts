@@ -24,11 +24,15 @@ export function finalDecisionAfterPersonSets(
 export function personStatusChange(
   source: { status: SourceStatus; finalDecision: Decision | null },
   toStatus: SourceStatus,
+  /** The person's ORCID iD, on a server with sign-in */
+  decidedBy: string | null = null,
 ) {
   if (toStatus === source.status) return null;
   return {
     status: toStatus,
     finalDecision: finalDecisionAfterPersonSets(toStatus, source.finalDecision),
-    personDecisions: { create: { fromStatus: source.status, toStatus } },
+    personDecisions: {
+      create: { fromStatus: source.status, toStatus, ...(decidedBy && { decidedBy }) },
+    },
   };
 }
