@@ -52,7 +52,8 @@ function report(overrides: Partial<ServiceReport> = {}): ServiceReport {
   };
 }
 
-const byId = (checks: { id: string }[], id: string) => checks.find((c) => c.id === id)!;
+const byId = <T extends { id: string }>(checks: T[], id: string) =>
+  checks.find((c) => c.id === id)!;
 
 describe("checks from the python service", () => {
   it("passes a complete set-up, with each model's settings and pacing", () => {
