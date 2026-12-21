@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Header } from "@/components/layout/header";
+import { ImportStudyButton } from "@/components/study/study-transfer";
 import { Plus } from "lucide-react";
 
 interface Study {
@@ -44,12 +45,15 @@ export default function StudiesPage() {
       <main className="flex-1 container mx-auto px-4 py-8">
         <div className="mb-8 flex items-center justify-between">
           <h1 className="text-3xl font-bold">Studies</h1>
-          <Button asChild>
-            <Link href="/studies/new">
-              <Plus className="h-4 w-4 mr-2" />
-              Create Study
-            </Link>
-          </Button>
+          <div className="flex gap-2">
+            <ImportStudyButton />
+            <Button asChild>
+              <Link href="/studies/new">
+                <Plus className="h-4 w-4 mr-2" />
+                Create Study
+              </Link>
+            </Button>
+          </div>
         </div>
 
         {isLoading && (

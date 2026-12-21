@@ -12,6 +12,7 @@ import { CriteriaTable } from "@/components/study/criteria-table";
 import { ClassificationSchemaTable } from "@/components/study/classification-schema-table";
 import { StudySummaryStats } from "@/components/shared/study-summary-stats";
 import { StudyProgressStepper } from "@/components/study/study-progress-stepper";
+import { ExportStudyCard } from "@/components/study/study-transfer";
 import { computeStudyProgress } from "@/lib/services/study/progress-service";
 import type { SummaryStats } from "@/types/analysis";
 import type { StudyProgress } from "@/lib/services/study/progress-service";
@@ -377,6 +378,8 @@ export default function StudyDetailPage() {
             researchQuestions={study.researchQuestions}
             facetCoverage={summaryStats?.facetCoverage}
           />
+
+          <ExportStudyCard studyId={studyId} />
         </div>
       </div>
     </StudyLayout>

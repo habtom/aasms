@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["./node_modules/.prisma/client/**/*"],
   },
+  // Loaded from node_modules at run time, so the server gets JSZip's Node build
+  // (with streams) for study exports, never its browser build
+  serverExternalPackages: ["jszip"],
   async headers() {
     return [
       {

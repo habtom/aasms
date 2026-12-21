@@ -148,6 +148,38 @@ jobs:
             -H "Content-Type: application/json" -d '{"title": "Container check"}'
           curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
           curl -fsS http://localhost:3000/ -o /dev/null
+      - name: Export a study and import it again
+        run: |
+          set -euo pipefail
+          app=http://localhost:3000
+          study=$(curl -fsS -X POST $app/api/studies -H "Content-Type: application/json" \
+            -d '{"title": "Transfer check"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
+          printf '%%PDF-1.4\n%% transfer check\n' > paper.pdf
+          curl -fsS -X POST "$app/api/studies/$study/sources/add" \
+            --form-string 'metadata={"sourceType":"pdf","title":"A paper","authors":["A. Author"],"sourceCategory":"FORMAL"}' \
+            -F "file=@paper.pdf;type=application/pdf" > /dev/null
+          curl -fsS "$app/api/studies/$study/export-study" -o study.zip
+          unzip -l study.zip
+          # As a copy: a second study, with new ids
+          curl -fsS -X POST $app/api/studies/import-study -F "file=@study.zip" -F asCopy=true > copy.json
+          # As it is: refused while the study is here
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST $app/api/studies/import-study -F "file=@study.zip")
+          test "$code" = "409"
+          # Deleted, it comes back with its own id
+          curl -fsS -X DELETE "$app/api/studies/$study" > /dev/null
+          curl -fsS -X POST $app/api/studies/import-study -F "file=@study.zip" > back.json
+          python3 - "$study" <<'PY'
+          import json, sys
+          study = sys.argv[1]
+          copy, back = json.load(open("copy.json")), json.load(open("back.json"))
+          assert copy["studyId"] != study and copy["title"] == "Transfer check (copy)", copy
+          assert back["studyId"] == study and back["title"] == "Transfer check", back
+          assert copy["tables"]["Source"] == back["tables"]["Source"] == 1, (copy, back)
+          assert back["files"] >= 1 and copy["files"] == back["files"], (copy, back)
+          assert back["warnings"] == [] and copy["warnings"] == [], (copy, back)
+          print("Round trip:", back["files"], "files,", {k: v for k, v in back["tables"].items() if v})
+          PY
+          curl -fsS "$app/api/studies/$study" | grep -q "A paper"
       - name: Start the sign-in gate in front
         run: |
           set -o pipefail

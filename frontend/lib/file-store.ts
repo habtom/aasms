@@ -1,5 +1,6 @@
-import { promises as fs } from "fs";
+import { createReadStream, promises as fs } from "fs";
 import path from "path";
+import type { Readable } from "stream";
 import * as Minio from "minio";
 
 /**
@@ -88,6 +89,44 @@ export async function downloadFile(objectPath: string): Promise<Buffer> {
     stream.on("end", () => resolve(Buffer.concat(chunks)));
     stream.on("error", reject);
   });
+}
+
+/** A stream of the file's bytes, for files too large to hold in memory at once. */
+export async function openFileStream(objectPath: string): Promise<Readable> {
+  if (s3Selected()) return s3().getObject(BUCKET_NAME, objectPath);
+  return createReadStream(folderPath(objectPath));
+}
+
+/** The paths of every file under a prefix such as "studies/<id>/", sorted. */
+export async function listFiles(prefix: string): Promise<string[]> {
+  if (s3Selected()) {
+    const names: string[] = [];
+    const stream = s3().listObjectsV2(BUCKET_NAME, prefix, true);
+    await new Promise<void>((resolve, reject) => {
+      stream.on("data", (item: { name?: string }) => {
+        if (item.name) names.push(item.name);
+      });
+      stream.on("end", () => resolve());
+      stream.on("error", reject);
+    });
+    return names.sort();
+  }
+
+  const root = folder();
+  const start = folderPath(prefix, root);
+  const found: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.isFile() && !entry.name.endsWith(".meta.json")) {
+        found.push(path.relative(root, full).split(path.sep).join("/"));
+      }
+    }
+  };
+  await walk(start);
+  return found.sort();
 }
 
 export async function deleteFile(objectPath: string): Promise<void> {

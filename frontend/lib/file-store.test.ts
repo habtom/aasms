@@ -9,6 +9,8 @@ import {
   folderPath,
   getFileMetadata,
   initializeBucket,
+  listFiles,
+  openFileStream,
   uploadFile,
 } from "./file-store";
 
@@ -42,6 +44,27 @@ describe("file store in a folder", () => {
     await uploadFile("studies/s1/sources/b.txt", Buffer.from("text"));
     await deleteFile("studies/s1/sources/b.txt");
     expect(await readdir(path.join(dir, "studies/s1/sources"))).toEqual([]);
+  });
+
+  it("lists the files under a prefix, without their sidecars", async () => {
+    await uploadFile("studies/s1/sources/a.pdf", Buffer.from("a"));
+    await uploadFile("studies/s1/sources/sub/b.txt", Buffer.from("b"));
+    await uploadFile("studies/s2/sources/c.pdf", Buffer.from("c"));
+
+    expect(await listFiles("studies/s1/")).toEqual([
+      "studies/s1/sources/a.pdf",
+      "studies/s1/sources/sub/b.txt",
+    ]);
+    expect(await listFiles("studies/none/")).toEqual([]);
+  });
+
+  it("streams a file", async () => {
+    await uploadFile("studies/s1/sources/a.pdf", Buffer.from("%PDF-1.7 long"));
+    const chunks: Buffer[] = [];
+    for await (const chunk of await openFileStream("studies/s1/sources/a.pdf")) {
+      chunks.push(Buffer.from(chunk));
+    }
+    expect(Buffer.concat(chunks).toString()).toBe("%PDF-1.7 long");
   });
 
   it("refuses paths that would leave the folder", () => {
