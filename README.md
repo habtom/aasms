@@ -21,6 +21,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Configure classification schemas with facets and categories
 - **Search Protocol**: record each database search (query string, date, publication date range, number of hits, notes) and link it to its import
 - Track study progress and status
+- **Export and import a whole study** as one ZIP file, for example to move it from your computer to a team server (see [Moving a Study](#moving-a-study-export-and-import))
 
 ### 📥 Source Management
 - **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX), Scopus (CSV), and any other CSV with a title column, such as a Semantic Scholar export ("Other source (plain CSV)"). Duplicates are detected by DOI, or by title and year for records without a DOI, also within the same file. Every new record is screened during the import
@@ -165,6 +166,17 @@ For a team that works on the same studies from different places. The server runs
 6. **Backups:** the database with `docker compose exec -T postgres pg_dump -U sms_user sms_db > aasms-$(date +%F).sql`, and the files in the volume `files_data`.
 
 To let someone in or out, edit `deploy/allowed-orcids.txt` and run `docker compose restart oauth2-proxy`.
+
+---
+
+## Moving a Study (Export and Import)
+
+"Export the whole study" at the bottom of a study's page downloads one ZIP file with everything in it: parameters, papers, the screening's votes and runs, people's decisions, the exclusion check, the reference decisions, classifications and analyses (every row of the study in each table, read as one snapshot), and, unless you untick it, the PDFs and other stored files. "Import Study" on the list of studies imports such a file, in this or another installation.
+
+- An import keeps every id, so the study can be in an installation only once, and its exported CSV files and run ids still match. "Import as a copy" gives every record a new id instead (also where ids appear in file paths and settings) and adds "(copy)" to the title.
+- The file names the last database migration of the installation that made it; an installation that lacks it refuses the file until it is updated. An older export imports into a newer installation.
+- Export when no screening is running, so that every run in the file is complete; the import says so otherwise.
+- To move a study from your computer to the team server: export it here, import it there, check it, and delete it here, so that nobody goes on working in two places.
 
 ---
 
@@ -314,6 +326,7 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3-flash-preview` |
 | `SCREENING_BATCH_CRITERIA` | With multi-LLM voting, evaluate all criteria of a source in one call per provider instead of one call per criterion and provider (the document is sent once, not once per criterion). Off until its decisions have been compared with per-criterion screening | `false` |
 | `OPENAI_REASONING_EFFORT` | Reasoning effort for GPT-5 and o-series models, e.g. `low` for cheaper, faster calls. Empty keeps each model's default; accepted values differ by model | - |
+| `MODEL_PRICES` | Corrections and additions to the list prices (USD per million input and output tokens) the cost estimates and run costs use, as JSON: `{"gpt-5-mini": [0.25, 2.0], "my-model": {"input": 0.1, "output": 0.4}}`. A model id with a date suffix takes the price of the id without it | - |
 | `OA_CONTACT_EMAIL` | Contact email for Unpaywall and the OpenAlex polite pool. Without it, open-access PDF retrieval skips Unpaywall | - |
 | `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per open-access API call and PDF download | `30` |
 | `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded | `50` |
@@ -404,8 +417,10 @@ python-service/src/
 │   ├── config.py           # Settings, read from .env
 │   ├── llm_provider.py     # LLM abstraction layer, provider and model choice
 │   ├── fake_provider.py    # Fake model for tests (E2E_TEST_MODE)
+│   ├── pricing.py          # List prices of the models, MODEL_PRICES
 │   ├── prompts.py          # Prompt templates
 │   ├── rate_limiter.py     # Rate limits per provider
+│   ├── usage.py            # Tokens per model call, counted per paper
 │   ├── version.py          # Commit, models and prompt fingerprint for run records
 │   └── schemas/            # Request and response models
 └── services/
@@ -418,6 +433,7 @@ python-service/src/
     ├── llm_client.py                  # LLM API client
     ├── pdf_retrieval_service.py       # Open-access PDF sources
     ├── rq_summary_service.py          # RQ answers
+    ├── screening_estimate.py          # Cost and time of a screening before it runs
     └── importers/                     # Database-specific importers
         ├── acm_importer.py
         ├── ieee_importer.py
@@ -463,7 +479,7 @@ chrome-extension/
 - **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision, confidence, reasoning, error, and stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending")
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
 - **PersonDecision**: A status a person set on a paper, with the status before, the time and, on a team server, the person's ORCID iD
-- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models, prompt fingerprint), the criteria as sent, the counts of each outcome, start, end and status, and on a team server who started it
+- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models with their prices, prompt fingerprint), the criteria as sent, the counts of each outcome, the tokens each model used, the cost and time expected at its start, start, end and status, and on a team server who started it
 - **ReferenceDecision**: A person's own decision on a paper (kept or excluded), uploaded to measure the screening against
 - **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time, a note and, on a team server, who gave it
 - **SearchProtocolEntry**: One documented database search, linked to its import
@@ -492,7 +508,7 @@ chrome-extension/
 
 ## How Screening Works
 
-**Two passes.** Bulk Upload screens every new record on title and abstract right away ("Checking relevance...", five records at a time). Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished (the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
+**Two passes.** Bulk Upload screens every new record on title and abstract once you confirm it ("Checking relevance...", five records at a time); see the cost and time estimate below. Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished (the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
 
 **Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and the majority decides. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion with fewer than two valid votes, or with tied votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; a failed call leaves that criterion undecided, with the same consequence.
 
@@ -503,11 +519,13 @@ chrome-extension/
 | `PENDING` | Passed: goes on to the full-text screening |
 | `EXCLUDED` | Excluded by the screening |
 | `NEEDS_REVIEW` | No decision: a vote failed or the votes tied |
-| `ANALYZING_INCLUSION` | Not screened yet. If a stopped screening left it behind, the Sources page offers to screen it again |
+| `ANALYZING_INCLUSION` | Not screened yet: its screening was put off, or a stopped screening left it behind. The Sources page offers to screen it |
 
 **The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`, and on a team server `person_decided_by`, the person's ORCID iD).
 
 **Record of each run.** Every screening, from an import, a resumed screening, a single paper or "Screen All Pending", is recorded when it starts: the commit of both services and whether either had uncommitted changes, the python service's set-up (one call per criterion or all criteria in one call, voting or one model, each model with its temperature and reasoning effort), a fingerprint of the screening prompts (a hash of the prompts rendered for a fixed made-up paper, which changes only when their wording does), and the research questions and criteria exactly as sent to the models. It counts the outcomes as they come and is marked finished, or stopped when fewer papers came back than were sent. The Screening page lists the runs and downloads them as JSON; the votes CSV names each vote's run (`run_id`). The python service reports the same set-up at `GET /api/screening-config`.
+
+**Cost and time before each run.** Before a screening starts (after an import, for papers left unscreened, and for "Screen All Pending"), the app shows what it should cost and how long it should take, by model, and starts only when you confirm; after an import, "Later" leaves the papers unscreened for the Sources page. The python service renders the prompts the papers would get with the set-up of now and counts their tokens (no model is called). The tokens a model writes per call come from earlier finished runs with the same stage, mode and models; without them, from rough figures per provider, which the dialog says, because reasoning models bill their hidden reasoning as output and its length varies. The time is the larger of the rate limits in `python-service/src/core/rate_limiter.py` (where every call counts its reply cap of 4,000 tokens) and the papers at the screening's pace (five at once for the import screening, one after the other for the full text, or the pace measured in earlier runs); the dialog names the limit that sets the pace. For the full text, a PDF not read yet counts as the longest text the analysis reads (100,000 characters), so that estimate is an upper bound. Every run records the tokens each model reported, paper by paper (`usage`), and the estimate made when it started (`estimate`); the Screening page shows the cost at the list prices of the run's start next to what was expected, and the progress card shows the cost so far. Prices are the providers' list prices in US dollars, dated in `python-service/src/core/pricing.py`; correct or add one with `MODEL_PRICES`. The python service also answers `POST /api/screening-estimate`.
 
 **Measuring the screening.** Under the runs, the Screening page takes a CSV of one person's own decisions on the study's papers (a DOI or Title column and a Decision column: include or exclude), made without the tool. Against it the page shows recall (the share of the person's kept papers the tool passed on), the share of the person's exclusions the tool passed on anyway, precision, agreement and Cohen's kappa, each with a 95% interval (Wilson for shares, large-sample standard error for kappa), the full table, and every paper the person kept and the tool excluded, with the criteria that excluded it. A paper sent to review counts as passed on, because a person reads it. "Per paper (CSV)" downloads the comparison.
 
