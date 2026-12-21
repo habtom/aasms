@@ -12,6 +12,11 @@ export interface ModelUsage {
   output_tokens: number;
   /** The part of output_tokens spent on reasoning or thinking */
   reasoning_tokens: number;
+  /**
+   * The model versions the provider's answers named. A provider can route a retired
+   * model id to a newer model (Google does), so these can differ from `model`.
+   */
+  served: string[];
 }
 
 /** USD per million input and output tokens */
@@ -39,6 +44,9 @@ export function parseUsage(value: unknown): ModelUsage[] {
         input_tokens: count(e.input_tokens),
         output_tokens: count(e.output_tokens),
         reasoning_tokens: count(e.reasoning_tokens),
+        served: Array.isArray(e.served)
+          ? e.served.filter((s): s is string => typeof s === "string" && s.length > 0)
+          : [],
       },
     ];
   });
@@ -51,12 +59,13 @@ export function addUsage(total: ModelUsage[], more: unknown): ModelUsage[] {
     const key = `${entry.provider}\u0000${entry.model}`;
     const sum = byModel.get(key);
     if (!sum) {
-      byModel.set(key, { ...entry });
+      byModel.set(key, { ...entry, served: [...entry.served].sort() });
     } else {
       sum.calls += entry.calls;
       sum.input_tokens += entry.input_tokens;
       sum.output_tokens += entry.output_tokens;
       sum.reasoning_tokens += entry.reasoning_tokens;
+      sum.served = [...new Set([...sum.served, ...entry.served])].sort();
     }
   }
   return [...byModel.values()].sort((a, b) =>
@@ -84,6 +93,19 @@ export function usageCost(
     usd += (entry.input_tokens * price.input + entry.output_tokens * price.output) / 1_000_000;
   }
   return { usd, unpriced };
+}
+
+/**
+ * Models that answered under another name than the one asked for: a provider routed
+ * the model id elsewhere. A served name that extends the asked one (an alias resolved
+ * to its dated version) is the same model.
+ */
+export function rerouted(usage: unknown): { model: string; served: string }[] {
+  return parseUsage(usage).flatMap((entry) =>
+    entry.served
+      .filter((served) => !served.startsWith(entry.model))
+      .map((served) => ({ model: entry.model, served })),
+  );
 }
 
 /** "$0.42", "$12.30", "$140", or "under $0.01" */

@@ -4,6 +4,7 @@ import {
   formatMinutes,
   formatUsd,
   parseUsage,
+  rerouted,
   usageCost,
   type ModelUsage,
 } from "./usage";
@@ -15,6 +16,7 @@ const haiku: ModelUsage = {
   input_tokens: 9_000,
   output_tokens: 2_600,
   reasoning_tokens: 0,
+  served: ["claude-haiku-4-5-20251001"],
 };
 const mini: ModelUsage = {
   provider: "openai",
@@ -23,6 +25,7 @@ const mini: ModelUsage = {
   input_tokens: 8_000,
   output_tokens: 11_000,
   reasoning_tokens: 8_500,
+  served: [],
 };
 
 describe("usage", () => {
@@ -40,6 +43,7 @@ describe("usage", () => {
         input_tokens: 0,
         output_tokens: 0,
         reasoning_tokens: 0,
+        served: [],
       },
     ]);
   });
@@ -59,6 +63,27 @@ describe("usage", () => {
     ]);
     expect(first).toEqual([haiku]);
     expect(addUsage([], undefined)).toEqual([]);
+  });
+
+  it("keeps every model version that answered", () => {
+    const total = addUsage(
+      [{ ...haiku, served: ["b"] }],
+      [{ ...haiku, served: ["a", "b"] }, { ...haiku, served: [1, ""] }],
+    );
+    expect(total[0].served).toEqual(["a", "b"]);
+  });
+
+  it("names models a provider answered for with another model", () => {
+    const gemini = {
+      ...haiku,
+      provider: "gemini",
+      model: "gemini-3.7-flash",
+      served: ["gemini-3.8-flash"],
+    };
+    const alias = { ...mini, model: "gpt-5-mini", served: ["gpt-5-mini-2025-08-07"] };
+    expect(rerouted([haiku, gemini, alias])).toEqual([
+      { model: "gemini-3.7-flash", served: "gemini-3.8-flash" },
+    ]);
   });
 
   it("prices each model's tokens and names the models without a price", () => {

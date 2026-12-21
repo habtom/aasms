@@ -30,8 +30,13 @@ class Settings(BaseSettings):
     claude_small_model: str = "claude-haiku-4-5-20251001"
     openai_model: str = "gpt-5.2-2025-12-11"
     openai_small_model: str = "gpt-5-mini-2025-08-07"
-    gemini_model: str = "gemini-3-flash-preview"
-    gemini_small_model: str = "gemini-3-flash-preview"
+    # Gemini 3.6 Flash: stable (GA), Google's named replacement for gemini-3-flash-preview
+    gemini_model: str = "gemini-3.6-flash"
+    gemini_small_model: str = "gemini-3.6-flash"
+    # Thinking level of Gemini 3 and later models: minimal, low, medium or high. Low keeps
+    # the deliberation before the answer short, as the 512-token budget did for older
+    # models; empty leaves the model's own default (medium)
+    gemini_thinking_level: str = "low"
     # Reasoning effort for GPT-5 and o-series models (e.g. "low"); empty keeps each
     # model's default. Accepted values differ by model, so check before setting it.
     openai_reasoning_effort: str = ""

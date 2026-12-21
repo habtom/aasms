@@ -17,6 +17,7 @@ import {
   formatTokens,
   formatUsd,
   parseUsage,
+  rerouted,
   usageCost,
   type ModelPrice,
 } from "@/lib/services/screening/usage";
@@ -107,8 +108,19 @@ function RunCost({ run }: { run: RunRecord }) {
     ? (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 60_000
     : null;
   const expected = run.estimate;
+  const routed = rerouted(usage);
   return (
     <>
+      {routed.map((r) => (
+        <div
+          key={`${r.model}-${r.served}`}
+          className="flex gap-1 text-xs text-amber-700"
+          title="The provider routed the model asked for to another one"
+        >
+          <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+          {r.model} answered as {r.served}
+        </div>
+      ))}
       {usage.length > 0 ? (
         <div title={cost.unpriced.length ? `No price for ${cost.unpriced.join(", ")}` : undefined}>
           {formatUsd(cost.usd)}

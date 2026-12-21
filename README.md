@@ -322,8 +322,9 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `CLAUDE_SMALL_MODEL` | Claude model for screening at import and for every inclusion vote | `claude-haiku-4-5-20251001` |
 | `OPENAI_MODEL` | OpenAI model for classification, coding and single-model full-text analysis | `gpt-5.2-2025-12-11` |
 | `OPENAI_SMALL_MODEL` | OpenAI model for screening at import and for every inclusion vote | `gpt-5-mini-2025-08-07` |
-| `GEMINI_MODEL` | Gemini model for classification, coding and single-model full-text analysis | `gemini-3-flash-preview` |
-| `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3-flash-preview` |
+| `GEMINI_MODEL` | Gemini model for classification, coding and single-model full-text analysis | `gemini-3.6-flash` |
+| `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3.6-flash` |
+| `GEMINI_THINKING_LEVEL` | Thinking level of Gemini 3 and later models: `minimal`, `low`, `medium` or `high`; empty leaves the model's default (`medium`). Older Gemini models get a thinking budget of 512 tokens instead | `low` |
 | `SCREENING_BATCH_CRITERIA` | With multi-LLM voting, evaluate all criteria of a source in one call per provider instead of one call per criterion and provider (the document is sent once, not once per criterion). Off until its decisions have been compared with per-criterion screening | `false` |
 | `OPENAI_REASONING_EFFORT` | Reasoning effort for GPT-5 and o-series models, e.g. `low` for cheaper, faster calls. Empty keeps each model's default; accepted values differ by model | - |
 | `MODEL_PRICES` | Corrections and additions to the list prices (USD per million input and output tokens) the cost estimates and run costs use, as JSON: `{"gpt-5-mini": [0.25, 2.0], "my-model": {"input": 0.1, "output": 0.4}}`. A model id with a date suffix takes the price of the id without it | - |
@@ -339,7 +340,7 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `APP_COMMIT`, `APP_COMMIT_DATE` | As for the frontend: only where the code runs without its git folder | - |
 | `E2E_TEST_MODE` | Only for the Playwright tests, which set it themselves. Replaces every model with a fake one that always answers "yes", so screening results become meaningless. Never set it in `.env` | `false` |
 
-Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. `gemini-3-flash-preview` is a preview name that Google can change or retire, so pick a stable Gemini model for long studies and set it in `.env`.
+Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. The Gemini default is `gemini-3.6-flash`, a stable (GA) model and the replacement Google names for `gemini-3-flash-preview`, which earlier versions used. Gemini 3 and later models ignore a temperature, so none is sent; they get a thinking level instead (`GEMINI_THINKING_LEVEL`). Google retires Flash versions by routing their id to a newer model, so a run also records the model version each provider's answers named (`served` in its usage), and the Screening page warns when a model answered under another name than the one asked for.
 
 ### Publisher API keys for PDF retrieval
 

@@ -244,6 +244,7 @@ describe("POST /api/studies/[id]/import/stream", () => {
         input_tokens: 800,
         output_tokens: 200,
         reasoning_tokens: 0,
+        served: [],
       },
     ];
     const lines = [

@@ -40,6 +40,7 @@ def test_a_measurement_adds_up_calls_per_model():
             "input_tokens": 30,
             "output_tokens": 12,
             "reasoning_tokens": 0,
+            "served": [],
         },
         {
             "provider": "openai",
@@ -48,6 +49,7 @@ def test_a_measurement_adds_up_calls_per_model():
             "input_tokens": 3,
             "output_tokens": 30,
             "reasoning_tokens": 25,
+            "served": [],
         },
     ]
 
@@ -95,6 +97,7 @@ async def test_tasks_inside_a_measurement_count_in_it_and_parallel_ones_stay_apa
 @pytest.mark.asyncio
 async def test_claude_reports_input_and_output_tokens(monkeypatch):
     message = SimpleNamespace(
+        model="claude-haiku-x-20251001",
         usage=SimpleNamespace(input_tokens=120, output_tokens=45),
         content=[SimpleNamespace(text=json.dumps({"decision": True}))],
     )
@@ -116,6 +119,8 @@ async def test_claude_reports_input_and_output_tokens(monkeypatch):
             "input_tokens": 120,
             "output_tokens": 45,
             "reasoning_tokens": 0,
+            # The model version that answered, as the API names it
+            "served": ["claude-haiku-x-20251001"],
         }
     ]
 

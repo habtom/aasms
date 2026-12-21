@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextvars
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass
@@ -26,6 +26,9 @@ class ModelUsage:
     output_tokens: int = 0
     # The part of output_tokens spent on reasoning or thinking, where the API reports it
     reasoning_tokens: int = 0
+    # The model versions the provider says answered. A provider can route a retired
+    # model id to a newer model (Google does), so this can differ from `model`
+    served: list[str] = field(default_factory=list)
 
 
 class UsageMeter:
@@ -42,6 +45,7 @@ class UsageMeter:
         output_tokens: int,
         reasoning_tokens: int = 0,
         calls: int = 1,
+        served: list[str] | None = None,
     ) -> None:
         key = (provider, model)
         entry = self._by_model.get(key)
@@ -51,6 +55,10 @@ class UsageMeter:
         entry.input_tokens += input_tokens
         entry.output_tokens += output_tokens
         entry.reasoning_tokens += reasoning_tokens
+        for name in served or []:
+            if name and name not in entry.served:
+                entry.served.append(name)
+                entry.served.sort()
 
     def merge(self, other: UsageMeter) -> None:
         for entry in other._by_model.values():
@@ -61,6 +69,7 @@ class UsageMeter:
                 entry.output_tokens,
                 entry.reasoning_tokens,
                 calls=entry.calls,
+                served=entry.served,
             )
 
     def as_list(self) -> list[dict]:
@@ -84,8 +93,12 @@ def record_usage(
     input_tokens: object,
     output_tokens: object,
     reasoning_tokens: object = 0,
+    served: object = None,
 ) -> None:
-    """Counts one model call in the measurement running now, if there is one."""
+    """Counts one model call in the measurement running now, if there is one.
+
+    `served` is the model version the provider's answer names, when it names one.
+    """
     meter = _current.get()
     if meter is not None:
         meter.add(
@@ -94,6 +107,7 @@ def record_usage(
             _count(input_tokens),
             _count(output_tokens),
             _count(reasoning_tokens),
+            served=[served] if isinstance(served, str) and served else None,
         )
 
 

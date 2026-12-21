@@ -123,6 +123,7 @@ describe("run record", () => {
         input_tokens: 900,
         output_tokens: 300,
         reasoning_tokens: 0,
+        served: ["claude-haiku-4-5-20251001"],
       },
     ];
     await countRunOutcome("run-1", "include", usage);

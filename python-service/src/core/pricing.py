@@ -35,7 +35,10 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     # OpenAI
     "gpt-5-mini": (0.25, 2.00),
     "gpt-5.2": (1.75, 14.00),
-    # Google
+    # Google. Gemini 3.8 Flash has an introductory price of 0.75 and 3.75 until the
+    # end of 2026; this is the price from 1 January 2027
+    "gemini-3.6-flash": (1.50, 7.50),
+    "gemini-3.8-flash": (1.50, 7.50),
     "gemini-3-flash-preview": (0.50, 3.00),
     "gemini-3.5-flash": (1.50, 9.00),
     "gemini-3.1-pro-preview": (2.00, 12.00),

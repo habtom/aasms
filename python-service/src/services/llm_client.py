@@ -17,6 +17,11 @@ from tenacity import (
 )
 
 from src.core.config import settings
+from src.core.model_params import (
+    GEMINI_LEGACY_THINKING_BUDGET,
+    gemini_legacy,
+    gemini_thinking_level,
+)
 from src.core.rate_limiter import get_anthropic_limiter, get_gemini_limiter, get_openai_limiter
 from src.core.usage import record_usage
 
@@ -303,6 +308,7 @@ async def _generate_json_claude(
         model_name,
         getattr(usage, "input_tokens", 0),
         getattr(usage, "output_tokens", 0),
+        served=getattr(msg, "model", None),
     )
     content = msg.content[0].text if msg.content else "{}"
     logger.info(f"raw_llm_response_preview: {content[:500]}...")
@@ -367,6 +373,7 @@ async def _generate_json_openai(
         getattr(usage, "input_tokens", 0),
         getattr(usage, "output_tokens", 0),
         getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", 0),
+        served=getattr(resp, "model", None),
     )
 
     if getattr(resp, "error", None):
@@ -435,28 +442,39 @@ async def _generate_json_gemini(
 
     logger.info(f"Gemini request: model={model_name}, prompt_length={len(prompt)}")
 
+    # Bounded deliberation before the structured answer. Without it, lite models emit
+    # the decision field with no thinking at all and full models think unbounded (billed
+    # as output tokens). Models before Gemini 3 take a token budget and a temperature;
+    # Gemini 3 and later take a thinking level and ignore a temperature (see model_params).
+    legacy = gemini_legacy(model_name)
+    level = gemini_thinking_level(model_name)
+
     # Gemini SDK is synchronous, so we run it in a thread pool
     def _sync_generate():
         try:
             from google.genai import types
 
+            extra: dict[str, Any] = {}
+            if legacy:
+                extra["temperature"] = temperature
+                extra["thinking_config"] = types.ThinkingConfig(
+                    thinking_budget=GEMINI_LEGACY_THINKING_BUDGET
+                )
+            elif level:
+                extra["thinking_config"] = types.ThinkingConfig(thinking_level=level)
             config = types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=json_schema,
-                temperature=temperature,
                 max_output_tokens=max_tokens,
-                # Bounded deliberation before the structured answer. Without this,
-                # lite models emit the decision field with no thinking at all and
-                # full models think unbounded (billed as output tokens).
-                thinking_config=types.ThinkingConfig(thinking_budget=512),
+                **extra,
             )
         except (ImportError, AttributeError):
             # Fallback for older SDK versions
             config = {
                 "response_mime_type": "application/json",
                 "response_schema": json_schema,
-                "temperature": temperature,
                 "max_output_tokens": max_tokens,
+                **({"temperature": temperature} if legacy else {}),
             }
         response = client.models.generate_content(
             model=model_name,
@@ -477,6 +495,7 @@ async def _generate_json_gemini(
             getattr(usage, "prompt_token_count", 0),
             (getattr(usage, "candidates_token_count", None) or 0) + thoughts,
             thoughts,
+            served=getattr(response, "model_version", None),
         )
         if usage:
             logger.info(

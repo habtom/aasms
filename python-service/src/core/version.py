@@ -12,6 +12,11 @@ from pathlib import Path
 
 from src.core.config import settings
 from src.core.llm_provider import resolve_provider_name, voting_available
+from src.core.model_params import (
+    GEMINI_LEGACY_THINKING_BUDGET,
+    gemini_legacy,
+    gemini_thinking_level,
+)
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
 
@@ -89,8 +94,12 @@ def prompt_fingerprint() -> str:
 
 
 def _model_entry(provider: str, model: str) -> dict:
-    # GPT-5 and o1 models take no custom temperature; the others get 0.1
-    takes_temperature = not model.startswith(("o1-", "gpt-5"))
+    # GPT-5 and o1 models take no custom temperature, nor do Gemini 3 and later (they
+    # ignore it); the others get 0.1
+    if provider == "gemini":
+        takes_temperature = gemini_legacy(model)
+    else:
+        takes_temperature = not model.startswith(("o1-", "gpt-5"))
     entry = {
         "provider": provider,
         "model": model,
@@ -101,6 +110,11 @@ def _model_entry(provider: str, model: str) -> dict:
     effort = settings.openai_reasoning_effort.strip()
     if provider == "openai" and effort and model.startswith(("gpt-5", "o1", "o3", "o4")):
         entry["reasoning_effort"] = effort
+    if provider == "gemini":
+        if gemini_legacy(model):
+            entry["thinking_budget"] = GEMINI_LEGACY_THINKING_BUDGET
+        elif gemini_thinking_level(model):
+            entry["thinking_level"] = gemini_thinking_level(model)
     return entry
 
 

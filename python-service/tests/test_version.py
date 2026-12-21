@@ -116,7 +116,14 @@ def test_screening_config_lists_the_voting_models(monkeypatch):
     assert config["models"] == [
         {"provider": "openai", "model": "gpt-5-mini-test", "temperature": None, "price": None},
         {"provider": "claude", "model": "claude-haiku-test", "temperature": 0.1, "price": None},
-        {"provider": "gemini", "model": "gemini-flash-test", "temperature": 0.1, "price": None},
+        # Gemini 3 and later: no temperature, a thinking level
+        {
+            "provider": "gemini",
+            "model": "gemini-flash-test",
+            "temperature": None,
+            "price": None,
+            "thinking_level": "low",
+        },
     ]
 
 
