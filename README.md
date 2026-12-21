@@ -138,7 +138,7 @@ EOF
 ./scripts/up.sh
 ```
 
-The first build takes a few minutes. Then open **http://localhost:3000**. Every port is open on your computer only, not to the network.
+The first build takes a few minutes. Then open **http://localhost:3000** and the **Setup check** in its header, which shows whether every part works and is set up as a study needs it; "Test the models" there calls each model once. Every port is open on your computer only, not to the network.
 
 - `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays. If that step fails, the script shows its message. Containers of services the new version no longer has, such as MinIO, are removed.
 - `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
@@ -505,15 +505,17 @@ chrome-extension/
 
 ## Workflow Overview
 
-1. **Create Study**: Define research questions, title, and motivation
-2. **Configure Parameters**: Set inclusion/exclusion criteria and classification schema
-3. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run
-4. **Review**: Decide the papers in Needs review yourself: on the paper page, set the status to Pending to keep it or to Excluded to drop it
-5. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
-6. **Full-Text Screening**: "Screen All Pending" screens the papers that passed again, on the full text where a PDF is stored
-7. **AI Classification**: LLM categorizes sources according to your facets
-8. **Code Open Facets** (optional): use the **Coding Wizard** to refine and cluster open responses
-9. **Analyze Results**: Explore visualizations, export data
+1. **Check the Set-up**: The Setup check (in the header) shows whether the database, the file store, the python service, the API keys and the models work; "Test the models" calls each model once
+2. **Create Study**: Define research questions, title, and motivation
+3. **Configure Parameters**: Set inclusion/exclusion criteria and classification schema
+4. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run, once you have seen the cost and time estimate
+5. **Review**: Decide the papers in Needs review yourself: on the paper page, set the status to Pending to keep it or to Excluded to drop it. The "Exclusion check" tab draws 10% of the agreed exclusions for a person to read
+6. **Measure the Screening** (optional): On the Screening page, compare the tool with a person's own decisions, screen a sample twice (stability check), and check the search against papers known to be relevant
+7. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
+8. **Full-Text Screening**: "Screen All Pending" screens the papers that passed again, on the full text where a PDF is stored
+9. **AI Classification**: LLM categorizes sources according to your facets
+10. **Code Open Facets** (optional): use the **Coding Wizard** to refine and cluster open responses
+11. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
 
 ## How Screening Works
 

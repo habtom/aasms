@@ -1,10 +1,20 @@
 # Platform Workflows & Gap Analysis
 
-This document maps the SMS/MLR methodology phases (see [methodology.md](methodology.md)) to the platform's implemented features, and identifies gaps.
+This document maps the SMS/MLR methodology phases (see [methodology.md](methodology.md)) to the platform's implemented features, and identifies gaps. How the screening works in detail (decision rule, runs, estimates, checks) is in the README under "How Screening Works".
 
 ---
 
 ## Workflow Mapping
+
+### Phase 0: Setting Up
+
+| Step | Platform Feature | Status | Location |
+|------|-----------------|--------|----------|
+| Run the whole app | Containers for database, files, python service and frontend; database migrations on every start | ✅ | `./scripts/up.sh` |
+| Run it for a team | ORCID sign-in gate in front of the app, with a list of allowed ORCID iDs | ✅ | `./scripts/up.sh server` |
+| Check the installation | Setup check: database, file store, python service, code versions, API keys, each model with its settings, price and rate limits | ✅ | Header → Setup check |
+| Test the models | One small call to each screening model: answers, speed, the model version that answered, the account's rate limits | ✅ | Setup check → Test the models |
+| Pace the calls | Rate limits per provider as settings, or read from the provider's answers; papers screened at once as a setting | ✅ | `python-service/.env` |
 
 ### Phase 1: Planning
 
@@ -28,6 +38,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Record databases searched | Search protocol entries (database, string, date range, count) | ✅ | |
 | Execute database searches | Manual (external) | ✅ By design | User searches databases outside the tool |
 | Grey literature search | Manual (external) | ✅ By design | User searches Google etc. outside the tool |
+| Check the search against known papers | Search check: a quasi-gold standard (CSV of titles or DOIs) looked for among the study's papers; share found with 95% interval, and what the screening decided on them | ✅ | Screening page → Search check |
 
 ### Phase 3: Screening (Source Import & Selection)
 
@@ -36,16 +47,25 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Import from IEEE Xplore (CSV) | Bulk import with IEEE parser | ✅ | `/studies/[id]/sources/add` → Bulk |
 | Import from ACM (BibTeX) | Bulk import with ACM parser | ✅ | `/studies/[id]/sources/add` → Bulk |
 | Import from SCOPUS (CSV) | Bulk import with SCOPUS parser | ✅ | `/studies/[id]/sources/add` → Bulk |
+| Import any CSV with a title column | Plain CSV import, e.g. a Semantic Scholar export | ✅ | `/studies/[id]/sources/add` → Bulk → Other source |
 | Import single PDF | PDF upload with metadata extraction | ✅ | `/studies/[id]/sources/add` → PDF |
 | Import URL/webpage | URL form with web scraping + metadata | ✅ | `/studies/[id]/sources/add` → URL |
 | Chrome extension import | Browser extension for 6 academic sites | ✅ | Chrome extension popup |
-| Duplicate detection | Automatic during import (title + DOI + author/year) | ✅ | Import pipeline |
+| Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
+| Cost and time before each run | Estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, "Screen All Pending" |
 | AI screening (inclusion/exclusion) | LLM evaluates per criterion with confidence | ✅ | Source detail → Analysis panel |
-| Multi-LLM voting | Majority vote across Claude/OpenAI/Gemini | ✅ | Automatic when 2+ providers configured |
-| Batch screening | Screen all pending sources with progress | ✅ | Source list → "Screen All Pending" button |
-| Manual decision override | Edit inclusion/exclusion decision | ✅ | Source detail → Analysis editor |
-| Inter-rater agreement (kappa) | — | ❌ Gap | Votes stored but no kappa computed |
-| PRISMA flow diagram | — | ❌ Gap | No visual screening flow diagram |
+| Multi-LLM voting | Majority vote across Claude/OpenAI/Gemini; a failed or tied vote that settles the outcome sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
+| The verdict in plain words | Which criteria excluded a paper or stayed undecided, and how the models voted on them | ✅ | Source detail → Analysis panel |
+| Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening | ✅ | Sources page banner |
+| Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
+| Batch screening (full text) | Screen all pending sources with progress, on the PDF where stored | ✅ | Source list → "Screen All Pending" button |
+| Manual decision | A person's status change is logged apart from the tool's verdict | ✅ | Source detail |
+| Check of the exclusions | Seeded 10% draw of the agreed exclusions per import, read by a person; all of the import when one should have been kept | ✅ | Sources → Exclusion check tab |
+| Tool against a person | Recall, precision, agreement and Cohen's kappa with 95% intervals against a person's own decisions | ✅ | Screening page |
+| Stability of the screening | A seeded sample (half passed on, half excluded) screened once more; agreement, weighted kappa, changes by criterion and by model | ✅ | Screening page → Stability check |
+| Inter-rater agreement between two people | Only the tool against one person so far | ⚠️ Partial | Screening page |
+| PRISMA flow diagram | Counts per stage, the excluded papers by their first exclusion reason, PNG export | ✅ | Analysis → Overview |
+| Every vote as data | One row per vote with model, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
 
 ### Phase 4: Data Extraction & Classification
 
@@ -82,6 +102,8 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Full dataset export (Excel) | Multi-sheet workbook (protocol, sources, classifications) | ✅ | Study export |
 | CSV export from analysis | Per-tab CSV download | ✅ | Analysis tabs → Export button |
 | Recipe bundle export (ZIP) | Recipe definition + results + figures | ✅ | Recipes → Export |
+| Screening runs (JSON) | Every run with its set-up, outcomes and cost | ✅ | Screening page → Download |
+| Move a whole study | One ZIP file with every record and file of the study; import as it is or as a copy, also on another installation | ✅ | Study page → Export study; Studies → Import study |
 
 ### Grey Literature (MLR Extensions)
 
@@ -89,30 +111,30 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 |------|-----------------|--------|----------|
 | URL/webpage import | URL source form + metadata extraction | ✅ | Sources → Add → URL |
 | Web content scraping | Scraping router | ⚠️ Stub | `/scrape-url` endpoint not implemented |
-| GL quality assessment | — | ❌ Gap | No quality tiers or scoring |
-| GL-specific search | — | ❌ Gap (acceptable) | Same as academic: user searches externally |
+| GL quality assessment | None | ❌ Gap | No quality tiers or scoring |
+| GL-specific search | None | ❌ Gap (acceptable) | Same as academic: user searches externally |
 
 ---
 
 ## Identified Gaps
 
 ### 1. Web Scraping (stub)
-**Priority: Medium** — The `/scrape-url` endpoint exists but is not implemented. Currently, URL sources rely on the frontend sending content. A server-side scraper would improve reliability for grey literature.
+**Priority: Medium.** The `/scrape-url` endpoint exists but is not implemented. Currently, URL sources rely on the frontend sending content. A server-side scraper would improve reliability for grey literature.
 
 ### 2. Grey Literature Quality Assessment
-**Priority: Low** — The methodology recommends assessing GL quality using tiered criteria (authority, methodology, objectivity, date). This could be a simple quality score field on sources imported via URL, or an automated LLM-based assessment.
+**Priority: Low.** The methodology recommends assessing GL quality using tiered criteria (authority, methodology, objectivity, date). This could be a simple quality score field on sources imported via URL, or an automated LLM-based assessment.
 
-### 3. Inter-Rater Reliability (Cohen's Kappa)
-**Priority: Low** — Multi-LLM votes are stored in `AnalysisVote` records, but no kappa statistic is computed. This would be useful for reporting the level of agreement between LLM "reviewers." Could be added as a metric on the analysis overview.
+### 3. Agreement Between Two People
+**Priority: Medium.** The Screening page measures the tool against one person's decisions (recall, precision, kappa), and the stability check measures the tool against itself. Agreement between two people screening the same papers, and blinded double screening inside the app, are not there yet; today the second person's decisions come in as a CSV.
 
-### 4. PRISMA Flow Diagram
-**Priority: Low** — A PRISMA-style flow diagram showing the screening funnel (identified → screened → eligible → included) is standard in SMS/SLR publications. The data exists (source counts by status), but no visual flow diagram is generated.
+### 4. Accounts and Roles
+**Priority: Low.** On a team server, every ORCID iD on the list can do everything. Roles (who may screen, who may change the criteria) would need accounts inside the app.
 
-### 5. README "Limitations" Section Outdated
-**Priority: High** — The README lists several features as "work in progress" that are already implemented:
-- ~~Manual override UI for inclusion decisions~~ → Implemented
-- ~~Export to standard formats (BibTeX, CSV, RIS)~~ → Implemented
-- ~~Batch operations on sources~~ → Implemented
+### 5. Evidence for Each Criterion
+**Priority: Medium, planned.** Each vote has its reasoning, but not the sentence of the title or abstract it rests on. A short quote per criterion would make a verdict quicker to check. It changes the prompts, so it goes in before a calibration or after the screening of a population, not in between.
+
+### 6. Local Models
+**Priority: Low, planned.** Open models served on the team's own hardware (for example at the LRZ) as a fourth voter or in place of a provider. Also a prompt and model change, with the same timing rule.
 
 ---
 
@@ -120,8 +142,10 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 
 These are the end-to-end workflows that the E2E tests verify:
 
-1. **Study Lifecycle** — Create study → configure parameters → verify overview
-2. **Source Import** — Import BibTeX file → review preview → confirm → verify in list
-3. **Screening** — View source → trigger AI analysis → see recommendation → override decision
-4. **Classification** — View included source → trigger classification → see facet results → batch classify
-5. **Analysis** — View dashboard → explore distributions, maps, gaps → export data
+1. **Study Lifecycle**: Create study → configure parameters → verify overview
+2. **Source Import**: Import BibTeX file → review preview → confirm the cost and time → verify in list
+3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
+4. **Classification**: View included source → trigger classification → see facet results → batch classify
+5. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
+
+The CI also starts the whole app in its containers and checks it end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.
