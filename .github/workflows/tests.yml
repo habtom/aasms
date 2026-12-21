@@ -206,6 +206,86 @@ jobs:
           print("Round trip:", back["files"], "files,", {k: v for k, v in back["tables"].items() if v})
           PY
           curl -fsS "$app/api/studies/$study" | grep -q "A paper"
+      - name: Screen papers with fake models, then measure the screening
+        # The python service in test mode: three fake models that find every
+        # criterion met. Papers screened with I1 alone are kept; with E1 added,
+        # excluded. Then the PRISMA reasons and a stability check on the result.
+        run: |
+          set -euo pipefail
+          app=http://localhost:3000
+          printf 'E2E_TEST_MODE=true\n' > python-service/.env
+          docker compose --profile app up -d python
+          for i in $(seq 1 40); do
+            if curl -fsS $app/api/version | python3 -c '
+          import json, sys
+          screening = json.load(sys.stdin)["screening"]
+          sys.exit(0 if screening and screening["test_mode"] else 1)'; then break; fi
+            sleep 3
+          done
+          study=$(curl -fsS -X POST $app/api/studies -H "Content-Type: application/json" \
+            -d '{"title": "Screening check", "researchQuestions": [{"question": "How do agents plan?", "order": 0}]}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
+          add_papers() {
+            local ids=""
+            for n in "$@"; do
+              id=$(curl -fsS -X POST "$app/api/studies/$study/sources/add" \
+                --form-string "metadata={\"sourceType\":\"url\",\"url\":\"https://example.org/$n\",\"title\":\"Paper $n\",\"abstract\":\"An agent plans a long task.\",\"sourceCategory\":\"FORMAL\"}" \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
+              ids="$ids\"$id\","
+            done
+            echo "[${ids%,}]"
+          }
+          screen() {
+            # What it should cost, then the screening as after an import
+            curl -fsS -X POST "$app/api/studies/$study/screening-estimate" -H "Content-Type: application/json" \
+              -d "{\"stage\": \"SCREENING\", \"sourceIds\": $1}" | python3 -c '
+          import json, sys
+          estimate = json.load(sys.stdin)
+          assert estimate["papers"] > 0 and estimate["calls"] > 0, estimate'
+            curl -fsS -X POST "$app/api/studies/$study/import/stream" -H "Content-Type: application/json" \
+              -d "{\"sourceIds\": $1, \"trigger\": \"resume\"}" > /dev/null
+          }
+          curl -fsS -X POST "$app/api/studies/$study/parameters" -H "Content-Type: application/json" \
+            -d '{"inclusionCriteria": [{"criterion": "Addresses planning", "order": 0}]}' > /dev/null
+          screen "$(add_papers 1 2 3)"
+          curl -fsS -X POST "$app/api/studies/$study/parameters" -H "Content-Type: application/json" \
+            -d '{"inclusionCriteria": [{"criterion": "Addresses planning", "order": 0}], "exclusionCriteria": [{"criterion": "A secondary study", "order": 0}]}' > /dev/null
+          screen "$(add_papers 4 5 6)"
+          # The PRISMA diagram's reasons: the three excluded papers, all by E1
+          curl -fsS "$app/api/studies/$study/analysis/summary" | python3 -c '
+          import json, sys
+          stats = json.load(sys.stdin)["data"]
+          reasons = [(r["key"], r["papers"]) for r in stats["prismaFlow"]["exclusionReasons"]]
+          assert stats["excludedSources"] == 3 and reasons == [("E1", 3)], (stats["excludedSources"], reasons)
+          print("Exclusion reasons:", reasons)'
+          # A stability check of four papers: two kept, two excluded, screened again
+          check=$(curl -fsS -X POST "$app/api/studies/$study/stability-checks" -H "Content-Type: application/json" \
+            -d '{"size": 4}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$app/api/studies/$study/stability-checks/$check/run")
+          test "$code" = "202"
+          for i in $(seq 1 40); do
+            status=$(curl -fsS "$app/api/studies/$study/stability-checks?check=$check" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["check"]["status"])')
+            if [ "$status" != "RUNNING" ] && [ "$status" != "DRAWN" ]; then break; fi
+            sleep 3
+          done
+          curl -fsS "$app/api/studies/$study/stability-checks?check=$check" | python3 -c '
+          import json, sys
+          answer = json.load(sys.stdin)
+          report = answer["report"]
+          assert answer["check"]["status"] == "FINISHED", answer["check"]
+          assert report["drawn"] == {"passedOn": 2, "excluded": 2}, report["drawn"]
+          assert report["screened"] == 4, report
+          # With E1 added, the kept papers are excluded the second time
+          assert report["passedOnAgain"]["count"] == 0 and report["excludedAgain"]["count"] == 2, report
+          assert len(report["changed"]) == 2, report["changed"]
+          print("Stability check:", report["table"])'
+          # The run is on record, with its trigger
+          curl -fsS "$app/api/studies/$study/screening-runs" | python3 -c '
+          import json, sys
+          runs = json.load(sys.stdin)["runs"]
+          assert [r["trigger"] for r in runs].count("stability") == 1, [r["trigger"] for r in runs]
+          assert all(r["status"] == "FINISHED" for r in runs), [(r["trigger"], r["status"]) for r in runs]'
       - name: Start the sign-in gate in front
         run: |
           set -o pipefail
