@@ -50,6 +50,8 @@ export interface ScreeningEstimate {
     model: string;
     limit: "tokens" | "requests";
     per_minute: number;
+    /** "setting": .env; "account": reported by the provider; "default": rate_limiter.py */
+    source?: "setting" | "account" | "default";
     reply_cap_counted: number;
   } | null;
   concurrency: number;

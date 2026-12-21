@@ -3,8 +3,11 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
+import anthropic
+import httpx
+import openai
 import pytest
 
 from src.core.fake_provider import FakeProvider
@@ -94,18 +97,65 @@ async def test_tasks_inside_a_measurement_count_in_it_and_parallel_ones_stay_apa
 # --- What the providers' APIs report ---
 
 
+def _anthropic_client(monkeypatch, body: dict, headers: dict | None = None):
+    """The real Anthropic SDK, answering from a canned HTTP response."""
+
+    def handler(request):
+        return httpx.Response(200, json=body, headers=headers or {})
+
+    client = anthropic.AsyncAnthropic(
+        api_key="k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr(llm_client, "_get_anthropic_client", lambda: client)
+
+
+def _openai_client(monkeypatch, output_text: str, usage: dict, headers: dict | None = None):
+    """The real OpenAI SDK, answering from a canned HTTP response."""
+    body = {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 0,
+        "status": "completed",
+        "model": "gpt-5-mini-2025-08-07",
+        "output": [
+            {
+                "type": "message",
+                "id": "msg_1",
+                "status": "completed",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": output_text, "annotations": []}],
+            }
+        ],
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+        "usage": usage,
+    }
+
+    def handler(request):
+        return httpx.Response(200, json=body, headers=headers or {})
+
+    client = openai.AsyncOpenAI(
+        api_key="k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr(llm_client, "_get_openai_client", lambda: client)
+
+
 @pytest.mark.asyncio
 async def test_claude_reports_input_and_output_tokens(monkeypatch):
-    message = SimpleNamespace(
-        model="claude-haiku-x-20251001",
-        usage=SimpleNamespace(input_tokens=120, output_tokens=45),
-        content=[SimpleNamespace(text=json.dumps({"decision": True}))],
+    _anthropic_client(
+        monkeypatch,
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-x-20251001",
+            "content": [{"type": "text", "text": json.dumps({"decision": True})}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 120, "output_tokens": 45},
+        },
     )
-    client = MagicMock()
-    client.messages.create = AsyncMock(return_value=message)
-    shared = MagicMock()
-    shared.with_options.return_value = client
-    monkeypatch.setattr(llm_client, "_get_anthropic_client", lambda: shared)
 
     with measure_usage() as meter:
         result = await llm_client._generate_json_claude("claude-haiku-x", "prompt", 0.1, 100)
@@ -127,21 +177,17 @@ async def test_claude_reports_input_and_output_tokens(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_openai_counts_reasoning_as_output(monkeypatch):
-    response = SimpleNamespace(
-        id="resp_1",
-        error=None,
-        output_text=json.dumps({"decision": False}),
-        usage=SimpleNamespace(
-            input_tokens=300,
-            output_tokens=900,
-            output_tokens_details=SimpleNamespace(reasoning_tokens=700),
-        ),
+    _openai_client(
+        monkeypatch,
+        json.dumps({"decision": False}),
+        {
+            "input_tokens": 300,
+            "output_tokens": 900,
+            "total_tokens": 1200,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 700},
+        },
     )
-    client = MagicMock()
-    client.responses.create = AsyncMock(return_value=response)
-    shared = MagicMock()
-    shared.with_options.return_value = client
-    monkeypatch.setattr(llm_client, "_get_openai_client", lambda: shared)
 
     with measure_usage() as meter:
         await llm_client._generate_json_openai("gpt-5-mini-x", "prompt", 0.1, 4000, None)
@@ -152,23 +198,22 @@ async def test_openai_counts_reasoning_as_output(monkeypatch):
         900,
         700,
     )
+    assert entry["served"] == ["gpt-5-mini-2025-08-07"]
 
 
 @pytest.mark.asyncio
 async def test_an_unreadable_reply_still_counts_its_tokens(monkeypatch):
-    response = SimpleNamespace(
-        id="resp_2",
-        error=None,
-        output_text="not json",
-        usage=SimpleNamespace(
-            input_tokens=10, output_tokens=20, output_tokens_details=SimpleNamespace()
-        ),
+    _openai_client(
+        monkeypatch,
+        "not json",
+        {
+            "input_tokens": 10,
+            "output_tokens": 20,
+            "total_tokens": 30,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 0},
+        },
     )
-    client = MagicMock()
-    client.responses.create = AsyncMock(return_value=response)
-    shared = MagicMock()
-    shared.with_options.return_value = client
-    monkeypatch.setattr(llm_client, "_get_openai_client", lambda: shared)
 
     with measure_usage() as meter:
         assert await llm_client._generate_json_openai("m", "p", 0.1, 100, None) == {}

@@ -207,7 +207,10 @@ class ImportOrchestrator:
         logger.debug("stream_relevance_checks called for %d sources", total)
 
         # Concurrency control
-        semaphore = asyncio.Semaphore(5)  # Max 5 concurrent sources
+        # Papers screened at the same time (SCREENING_CONCURRENCY, by default 5)
+        from src.core.config import settings
+
+        semaphore = asyncio.Semaphore(max(1, settings.screening_concurrency))
         queue = asyncio.Queue()
 
         async def _bounded_check(source, idx):

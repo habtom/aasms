@@ -20,15 +20,18 @@ from src.core.config import settings
 from src.core.llm_provider import resolve_provider_name
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
-from src.core.rate_limiter import rate_limits
+from src.core.rate_limiter import limits_with_sources
 from src.core.version import _model_entry, screening_config
 
 # The most text of a PDF the full-text analysis reads (PDF_MAX_CHARS in analysis.py)
 FULL_TEXT_MAX_CHARS = 100_000
 
-# Papers screened at the same time: the import screening runs 5 at once
-# (import_orchestrator), the full-text analysis one after the other (batch-analyze)
-CONCURRENCY = {"screening": 5, "full_text": 1}
+
+# Papers screened at the same time: the import screening runs SCREENING_CONCURRENCY at
+# once (import_orchestrator), the full-text analysis one after the other (batch-analyze)
+def concurrency(stage: str) -> int:
+    return max(1, settings.screening_concurrency) if stage == "screening" else 1
+
 
 # Characters per token, roughly, for English text
 CHARS_PER_TOKEN = {"claude": 3.5, "openai": 4.0, "gemini": 4.0}
@@ -233,18 +236,22 @@ def estimate_screening(
         limiter_key = LIMITER_KEYS.get(provider)
         minutes_at_limit = None
         if limiter_key and calls:
-            rpm, tpm = rate_limits(limiter_key, model)
+            (rpm, rpm_source), (tpm, tpm_source) = limits_with_sources(limiter_key, model)
             counted = sum(min(c // 4 + max_tokens, tpm // 2) for c in prompt_chars)
             by_requests = max(0, calls - rpm) / rpm
             by_tokens = max(0, counted - tpm) / tpm
             minutes_at_limit = max(by_requests, by_tokens)
             if minutes_at_limit > rate_minutes:
                 rate_minutes = minutes_at_limit
+                by_tokens_wins = by_tokens >= by_requests
                 bottleneck = {
                     "provider": provider,
                     "model": model,
-                    "limit": "tokens" if by_tokens >= by_requests else "requests",
-                    "per_minute": tpm if by_tokens >= by_requests else rpm,
+                    "limit": "tokens" if by_tokens_wins else "requests",
+                    "per_minute": tpm if by_tokens_wins else rpm,
+                    # setting: from .env; account: reported by the provider; default: the
+                    # table in rate_limiter.py
+                    "source": tpm_source if by_tokens_wins else rpm_source,
                     "reply_cap_counted": max_tokens,
                 }
         slowest_call = max(slowest_call, _call_seconds(provider, per_call.mid))
@@ -265,13 +272,13 @@ def estimate_screening(
             }
         )
 
-    concurrency = CONCURRENCY[stage]
+    parallel = concurrency(stage)
     if measured_seconds_per_paper and measured_seconds_per_paper > 0:
         work_minutes = len(papers) * measured_seconds_per_paper / 60
         time_basis = "measured"
     else:
         # The calls of one paper run at the same time: it takes as long as the slowest
-        work_minutes = len(papers) * slowest_call / concurrency / 60
+        work_minutes = len(papers) * slowest_call / parallel / 60
         time_basis = "typical"
     if rate_minutes > work_minutes:
         minutes = rate_minutes
@@ -295,7 +302,7 @@ def estimate_screening(
         "minutes": Range(minutes * 0.8, minutes, minutes * 1.5).as_dict(1),
         "time_basis": time_basis,
         "bottleneck": bottleneck,
-        "concurrency": concurrency,
+        "concurrency": parallel,
         "text_upper_bound": text_upper_bound,
         "prices_as_of": PRICES_AS_OF,
         "test_mode": bool(config.get("test_mode")),

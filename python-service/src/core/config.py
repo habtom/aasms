@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve .env against the service root so settings load regardless of the
@@ -52,6 +52,20 @@ class Settings(BaseSettings):
     # {"model-id": [input, output]} in USD per million tokens
     model_prices: str = ""
 
+    # Rate limits this service keeps to, per minute: requests (RPM) and tokens (TPM),
+    # where each call counts its prompt and its reply cap. Unset, a provider's limit is
+    # the one it reports for your account (OpenAI and Anthropic, with RATE_LIMITS_AUTO;
+    # 90% of it), else the default in src/core/rate_limiter.py.
+    openai_rpm: int | None = None
+    openai_tpm: int | None = None
+    anthropic_rpm: int | None = None
+    anthropic_tpm: int | None = None
+    gemini_rpm: int | None = None
+    gemini_tpm: int | None = None
+    rate_limits_auto: bool = True
+    # Papers the import screening screens at the same time; each sends all its calls at once
+    screening_concurrency: int = Field(default=5, ge=1, le=100)
+
     # Open-access PDF retrieval
     # Unpaywall requires a contact email; OpenAlex uses it for its polite pool.
     oa_contact_email: str = ""
@@ -85,6 +99,24 @@ class Settings(BaseSettings):
 
     # E2E test mode — uses FakeProvider instead of real LLM APIs
     e2e_test_mode: bool = False
+
+    @field_validator(
+        "openai_rpm",
+        "openai_tpm",
+        "anthropic_rpm",
+        "anthropic_tpm",
+        "gemini_rpm",
+        "gemini_tpm",
+        mode="before",
+    )
+    @classmethod
+    def _empty_limit_is_unset(cls, value):
+        """OPENAI_TPM= (empty) leaves the limit unset; zero or less is refused."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if int(value) <= 0:
+            raise ValueError("a rate limit must be a positive number")
+        return int(value)
 
 
 settings = Settings()

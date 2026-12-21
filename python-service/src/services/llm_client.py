@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 from typing import Any
@@ -22,7 +23,12 @@ from src.core.model_params import (
     gemini_legacy,
     gemini_thinking_level,
 )
-from src.core.rate_limiter import get_anthropic_limiter, get_gemini_limiter, get_openai_limiter
+from src.core.rate_limiter import (
+    get_anthropic_limiter,
+    get_gemini_limiter,
+    get_openai_limiter,
+    observe_limits,
+)
 from src.core.usage import record_usage
 
 logger = logging.getLogger(__name__)
@@ -92,6 +98,22 @@ def _get_google_client():
         raise RuntimeError("google-genai package not installed") from None
     _google_client = genai.Client(api_key=settings.google_api_key)
     return _google_client
+
+
+async def _create_with_headers(resource: Any, **kwargs: Any) -> tuple[Any, Any]:
+    """Calls resource.create(**kwargs) and returns the reply with its HTTP headers.
+
+    The SDKs give the headers, which carry the account's rate limits, only through
+    with_raw_response; a resource without it (a test double) is called directly.
+    """
+    raw_api = getattr(resource, "with_raw_response", None)
+    if raw_api is None:
+        return await resource.create(**kwargs), {}
+    raw = await raw_api.create(**kwargs)
+    parsed = raw.parse()
+    if inspect.isawaitable(parsed):
+        parsed = await parsed
+    return parsed, raw.headers
 
 
 def strip_json_fences(text: str) -> str:
@@ -296,12 +318,14 @@ async def _generate_json_claude(
     # six attempts allowed up to 36 requests for one call. The shared client keeps its
     # SDK retries for callers without tenacity, such as the PDF metadata extraction.
     client = _get_anthropic_client().with_options(max_retries=0)
-    msg = await client.messages.create(
+    msg, headers = await _create_with_headers(
+        client.messages,
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_tokens,
         temperature=temperature,
     )
+    observe_limits("anthropic", model_name, headers)
     usage = getattr(msg, "usage", None)
     record_usage(
         "claude",
@@ -363,7 +387,8 @@ async def _generate_json_openai(
     if effort and model_name.startswith(("gpt-5", "o1", "o3", "o4")):
         kwargs["reasoning"] = {"effort": effort}
 
-    resp = await client.responses.create(**kwargs)
+    resp, headers = await _create_with_headers(client.responses, **kwargs)
+    observe_limits("openai", model_name, headers)
 
     # Output tokens include the reasoning tokens, which are billed as output
     usage = getattr(resp, "usage", None)

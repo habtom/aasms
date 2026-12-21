@@ -49,9 +49,14 @@ describe("estimate notes", () => {
   it("names the limit that sets the pace and what each call counts", () => {
     const notes = estimateNotes(estimate());
     expect(notes[0]).toBe(
-      "OpenAI's limit sets the pace: 200,000 tokens a minute in the python service " +
-        "(src/core/rate_limiter.py), where every call counts its reply cap of 4,000 tokens.",
+      "OpenAI's limit sets the pace: 200,000 tokens a minute, the default in " +
+        "python-service/src/core/rate_limiter.py; your account may allow more, which the " +
+        "setup check's model test reads. Every call counts its reply cap of 4,000 tokens.",
     );
+    const fromAccount = estimateNotes(
+      estimate({ bottleneck: { ...estimate().bottleneck!, source: "account" } }),
+    );
+    expect(fromAccount[0]).toMatch(/90% of what the provider reports for your account\./);
     expect(notes).toContain("Output tokens as measured in earlier runs.");
     expect(notes.at(-1)).toBe("List prices of 2026-12-21, in US dollars.");
   });

@@ -52,12 +52,18 @@ export function estimateNotes(estimate: ScreeningEstimate): string[] {
 
   if (estimate.time_basis === "rate_limit" && estimate.bottleneck) {
     const b = estimate.bottleneck;
+    const source =
+      b.source === "setting"
+        ? "as set in python-service/.env"
+        : b.source === "account"
+          ? "90% of what the provider reports for your account"
+          : "the default in python-service/src/core/rate_limiter.py; your account may allow " +
+            "more, which the setup check's model test reads";
     notes.push(
       `${PROVIDER_NAME[b.provider] ?? b.provider}'s limit sets the pace: ` +
-        `${formatTokens(b.per_minute)} ${b.limit} a minute in the python service ` +
-        `(src/core/rate_limiter.py)` +
+        `${formatTokens(b.per_minute)} ${b.limit} a minute, ${source}` +
         (b.limit === "tokens"
-          ? `, where every call counts its reply cap of ${formatTokens(b.reply_cap_counted)} tokens.`
+          ? `. Every call counts its reply cap of ${formatTokens(b.reply_cap_counted)} tokens.`
           : "."),
     );
   } else if (estimate.time_basis === "measured") {
