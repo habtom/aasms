@@ -40,7 +40,11 @@ describe("run record helpers", () => {
       models: config.models,
       promptFingerprint: "0123456789ab",
       testMode: false,
+      pricesAsOf: null,
     });
+    expect(runConfig({ ...config, prices_as_of: "2026-12-21" })).toEqual(
+      expect.objectContaining({ pricesAsOf: "2026-12-21" }),
+    );
     expect(runConfig(null)).toBe(Prisma.DbNull);
   });
 
@@ -82,7 +86,24 @@ describe("run record", () => {
       localChanges: false,
       config: expect.objectContaining({ promptFingerprint: "0123456789ab" }),
       criteria: { researchQuestions: ["RQ1"], inclusionCriteria: ["IC1"], exclusionCriteria: [] },
+      // No estimate given
+      estimate: Prisma.DbNull,
     });
+  });
+
+  it("keeps the estimate it was given", async () => {
+    const estimate = { papers: 30, cost_usd: { low: 1, mid: 2, high: 3 } };
+    await startRunRecord({
+      studyId: "study-1",
+      stage: "SCREENING",
+      trigger: "import",
+      paperCount: 30,
+      importBatchId: null,
+      criteria: { researchQuestions: [], inclusionCriteria: [], exclusionCriteria: [] },
+      setup: { frontend: { commit: null, committedAt: null, localChanges: null }, config: null },
+      estimate: estimate as never,
+    });
+    expect(mockPrisma.screeningRun.create.mock.calls[0][0].data.estimate).toEqual(estimate);
   });
 
   it("counts each outcome in its own column", async () => {
@@ -90,6 +111,24 @@ describe("run record", () => {
     expect(mockPrisma.screeningRun.update).toHaveBeenCalledWith({
       where: { id: "run-1" },
       data: { needsReview: { increment: 1 } },
+    });
+  });
+
+  it("stores the usage so far with the outcome", async () => {
+    const usage = [
+      {
+        provider: "claude",
+        model: "claude-haiku-4-5",
+        calls: 3,
+        input_tokens: 900,
+        output_tokens: 300,
+        reasoning_tokens: 0,
+      },
+    ];
+    await countRunOutcome("run-1", "include", usage);
+    expect(mockPrisma.screeningRun.update).toHaveBeenCalledWith({
+      where: { id: "run-1" },
+      data: { included: { increment: 1 }, usage },
     });
   });
 

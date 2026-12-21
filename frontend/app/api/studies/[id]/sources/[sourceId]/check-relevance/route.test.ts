@@ -158,7 +158,8 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
         criteria: { researchQuestions: ["RQ1"], inclusionCriteria: ["IC1"], exclusionCriteria: [] },
       }),
     );
-    expect(mockRunRecord.countRunOutcome).toHaveBeenCalledWith("run-1", "include");
+    // The result carried no usage, so the run records none
+    expect(mockRunRecord.countRunOutcome).toHaveBeenCalledWith("run-1", "include", []);
     expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 1, 1);
   });
 });

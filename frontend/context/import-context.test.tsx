@@ -111,3 +111,159 @@ describe("resumeScreening", () => {
     });
   });
 });
+
+describe("the cost of a screening", () => {
+  let root: Root;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <ImportProvider>
+          <Probe
+            onValue={(value) => {
+              context = value;
+            }}
+          />
+        </ImportProvider>,
+      );
+    });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  const estimate = {
+    models: [{ model: "claude-haiku-4-5", price: { input: 1, output: 5 } }],
+    cost_usd: { low: 0.5, mid: 1, high: 2 },
+  };
+  const usage = [
+    {
+      provider: "claude",
+      model: "claude-haiku-4-5",
+      calls: 2,
+      input_tokens: 100_000,
+      output_tokens: 20_000,
+      reasoning_tokens: 0,
+    },
+  ];
+
+  it("adds up what the papers cost at the prices of the estimate", async () => {
+    const events = [
+      { type: "progress", index: 0, total: 2, result: { ...result(true), usage } },
+      { type: "progress", index: 1, total: 2, result: { ...result(false), usage } },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", { status: 200 }),
+        ),
+    );
+
+    await act(async () => {
+      await context.resumeScreening("study-1", ["a", "b"], estimate as never);
+    });
+
+    // Each paper: 0.1 + 0.1 dollars
+    expect(context.progress.costUsd).toBeCloseTo(0.4, 10);
+    expect(context.progress.expectedCostUsd).toBe(1);
+  });
+});
+
+describe("an import waits for the screening to be confirmed", () => {
+  let root: Root;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <ImportProvider>
+          <Probe
+            onValue={(value) => {
+              context = value;
+            }}
+          />
+        </ImportProvider>,
+      );
+    });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  const imported = () =>
+    new Response(JSON.stringify({ newSourceIds: ["a", "b"], batchId: "batch-1" }), {
+      status: 200,
+    });
+
+  it("screens nothing until it is confirmed, then screens the new papers", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(imported());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      await context.startImport("study-1", new FormData());
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(context.status).toBe("confirming");
+    expect(context.isImporting).toBe(false);
+    expect(context.pendingScreening).toEqual({
+      studyId: "study-1",
+      sourceIds: ["a", "b"],
+      fetchPdfs: false,
+    });
+
+    const events = [
+      { type: "progress", index: 0, total: 2, result: result(true) },
+      { type: "progress", index: 1, total: 2, result: result(false) },
+    ];
+    fetchMock.mockResolvedValueOnce(
+      new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", { status: 200 }),
+    );
+
+    await act(async () => {
+      await context.confirmScreening(null);
+    });
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/studies/study-1/import/stream",
+      expect.objectContaining({
+        body: JSON.stringify({ sourceIds: ["a", "b"], trigger: "import" }),
+      }),
+    );
+    expect(context.status).toBe("complete");
+    expect(context.pendingScreening).toBeNull();
+    expect(context.progress).toMatchObject({ processed: 2, included: 1, excluded: 1 });
+  });
+
+  it("leaves the papers unscreened when the screening is put off, but still fetches PDFs", async () => {
+    const pdfEvents =
+      `data: ${JSON.stringify({ type: "progress", status: "success" })}\n\n` +
+      `data: ${JSON.stringify({ type: "complete", summary: { total: 2, success: 1, errors: 1, skipped: 0 } })}\n\n`;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(imported())
+      .mockResolvedValueOnce(new Response(pdfEvents, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      await context.startImport("study-1", new FormData(), { fetchPdfs: true });
+    });
+    await act(async () => {
+      await context.postponeScreening();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/studies/study-1/sources/batch-fetch-pdfs");
+    expect(context.status).toBe("complete");
+    expect(context.progress).toMatchObject({ processed: 0, postponed: 2, pdfsRetrieved: 1 });
+  });
+});

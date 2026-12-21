@@ -47,6 +47,7 @@ import {
 import { BatchProgressModal } from "@/components/source/batch-progress-modal";
 import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
+import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
@@ -99,6 +100,8 @@ export default function SourcesPage() {
     isOpen: boolean;
     type: BatchActionType | null;
   }>({ isOpen: false, type: null });
+  // "Screen All Pending" asks first, with what the full-text screening should cost
+  const [confirmFullText, setConfirmFullText] = useState(false);
 
   const BATCH_ACTIONS: Record<BatchActionType, { title: string; url: string }> = {
     analyze: {
@@ -235,12 +238,7 @@ export default function SourcesPage() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
-                      onClick={() =>
-                        setBatchModalState({
-                          isOpen: true,
-                          type: "analyze",
-                        })
-                      }
+                      onClick={() => setConfirmFullText(true)}
                       disabled={counts.pending === 0}
                     >
                       <span>Screen All Pending ({counts.pending})</span>
@@ -559,6 +557,15 @@ export default function SourcesPage() {
         isPending={bulkDeleteMutation.isPending}
       />
 
+      <ConfirmScreeningDialog
+        open={confirmFullText}
+        onOpenChange={setConfirmFullText}
+        studyId={studyId}
+        stage="FULL_TEXT"
+        title={`Screen ${counts.pending} pending ${counts.pending === 1 ? "paper" : "papers"}`}
+        description="The full-text screening of every pending paper, with the models and criteria of now."
+        onConfirm={() => setBatchModalState({ isOpen: true, type: "analyze" })}
+      />
       <BatchProgressModal
         isOpen={batchModalState.isOpen}
         onOpenChange={(open) =>

@@ -29,6 +29,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useImport } from "@/context/import-context";
 import { screeningIssuesNote } from "@/lib/import-progress";
+import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
+import { formatUsd } from "@/lib/services/screening/usage";
 
 interface BulkUploadFormProps {
   studyId: string;
@@ -133,6 +135,8 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   // If global is importing, we override local view to show progress
   const effectivelyImporting = isImporting;
   const effectivelyComplete = !isImporting && step === "importing" && status === "complete";
+  // The papers are in; their screening waits for a yes or a "later"
+  const effectivelyConfirming = step === "importing" && status === "confirming";
 
   // Calculate stats for UI
   const percent =
@@ -160,6 +164,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
             step === "review" &&
             `Reviewing ${previewData.length} sources found in ${file?.name}`}
           {effectivelyImporting && "Processing your import..."}
+          {effectivelyConfirming && "The papers are imported"}
           {effectivelyComplete && "Import completed successfully"}
         </CardDescription>
       </CardHeader>
@@ -273,6 +278,13 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
           </div>
         )}
 
+        {/* VIEW 2b: CONFIRM THE SCREENING */}
+        {effectivelyConfirming && (
+          <div className="mx-auto max-w-xl py-4">
+            <ScreeningConfirmCard />
+          </div>
+        )}
+
         {/* VIEW 3: IMPORTING (ACTIVE) */}
         {effectivelyImporting && (
           <div className="flex flex-col w-full items-center justify-center space-y-6 py-8">
@@ -325,6 +337,14 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                 Total: {progress.processed} / {progress.total}
               </p>
               {issuesNote && <p className="text-xs text-orange-700">{issuesNote}</p>}
+              {status !== "fetching_pdfs" &&
+                (progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
+                  <p className="text-xs text-muted-foreground">
+                    Cost so far {formatUsd(progress.costUsd)}
+                    {progress.expectedCostUsd !== null &&
+                      `, expected about ${formatUsd(progress.expectedCostUsd)}`}
+                  </p>
+                )}
             </div>
           </div>
         )}
@@ -353,6 +373,21 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
               </div>
 
               {issuesNote && <p className="text-sm text-orange-700">{issuesNote}</p>}
+
+              {progress.postponed > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {progress.postponed} papers wait to be screened. The Sources page offers to
+                  screen them.
+                </p>
+              )}
+              {progress.costUsd > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  The screening cost {formatUsd(progress.costUsd)}
+                  {progress.expectedCostUsd !== null &&
+                    ` (expected about ${formatUsd(progress.expectedCostUsd)})`}
+                  .
+                </p>
+              )}
 
               {progress.pdfsTotal > 0 && (
                 <p className="text-sm text-muted-foreground">

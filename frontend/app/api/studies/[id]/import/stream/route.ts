@@ -11,6 +11,8 @@ import {
   finishRunRecord,
   startRunRecord,
 } from "@/lib/services/screening/run-record";
+import { estimateForRecord } from "@/lib/services/screening/estimate";
+import { addUsage, type ModelUsage } from "@/lib/services/screening/usage";
 import {
   endScreeningRun,
   liveScreeningRuns,
@@ -101,8 +103,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       };
     });
 
-    // The set-up the screening runs with, asked for just before it starts
-    const setup = await currentSetup();
+    // The set-up the screening runs with, and what it should cost, just before it starts
+    const [setup, estimate] = await Promise.all([
+      currentSetup(),
+      estimateForRecord(
+        studyId,
+        "SCREENING",
+        sources.map((s) => s.id),
+      ),
+    ]);
 
     // 2. Call Python Streaming Endpoint
     console.log(`[StreamProxy] Calling Python stream for ${sources.length} sources...`);
@@ -149,6 +158,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
       setup,
       startedBy: currentUser(request.headers)?.id ?? null,
+      estimate,
     });
     const run = startScreeningRun(
       studyId,
@@ -157,6 +167,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       record.id,
     );
     let handled = 0;
+    // Tokens per model so far, from the usage each paper's result reports
+    let usage: ModelUsage[] = [];
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -184,14 +196,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               const source = sourceMap[event.index];
               if (source) {
                 handled++;
+                usage = addUsage(usage, event.result.usage);
                 try {
                   const outcome = await saveScreeningResult(source, event.result, run.id);
-                  await countRunOutcome(run.id, outcome);
+                  await countRunOutcome(run.id, outcome, usage);
                 } catch (e) {
                   // Report it as an error so the browser does not count the paper as
                   // screened; the paper keeps its "analyzing" status.
                   console.error("[StreamProxy] could not save a screening result", e);
-                  await countRunOutcome(run.id, "failed").catch(() => {});
+                  await countRunOutcome(run.id, "failed", usage).catch(() => {});
                   forward({
                     type: "error",
                     index: event.index,
@@ -203,7 +216,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               }
             } else if (event.type === "error") {
               handled++;
-              await countRunOutcome(run.id, "failed").catch(() => {});
+              await countRunOutcome(run.id, "failed", usage).catch(() => {});
             }
 
             forward(event);

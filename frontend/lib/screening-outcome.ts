@@ -16,6 +16,8 @@ export interface ScreeningResult {
   /** Whether several models voted, and the summary of their votes. */
   voting_enabled?: boolean;
   voting_summary?: Prisma.InputJsonObject | null;
+  /** Calls and tokens per model this paper used (see lib/services/screening/usage.ts) */
+  usage?: unknown;
 }
 
 export type ScreeningOutcome = "include" | "exclude" | "review";

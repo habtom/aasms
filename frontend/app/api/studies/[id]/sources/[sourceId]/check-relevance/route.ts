@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { addUsage } from "@/lib/services/screening/usage";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
@@ -129,7 +130,7 @@ export async function POST(
     if (updated.analysis) {
       await saveScreeningVotes(updated.analysis.id, result, record.id);
     }
-    await countRunOutcome(record.id, outcome);
+    await countRunOutcome(record.id, outcome, addUsage([], result.usage));
     await finishRunRecord(record.id, 1, 1);
 
     // 5. Update Batch Stats. A paper to review counts as neither relevant nor irrelevant.

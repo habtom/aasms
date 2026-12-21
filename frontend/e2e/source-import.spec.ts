@@ -47,6 +47,13 @@ test.describe("Source Import", () => {
     // Start import
     await page.getByRole("button", { name: "Start Import" }).click();
 
+    // The screening waits for a yes, with its cost: nothing with the fake models
+    await expect(page.getByText(/Screen their titles and abstracts now/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/Test mode: fake models/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Screen now" }).click();
+
     // Wait for import to complete (should be fast with FakeProvider)
     await expect(page.getByText("Import Complete!")).toBeVisible({
       timeout: 30_000,

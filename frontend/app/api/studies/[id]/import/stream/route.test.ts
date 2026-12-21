@@ -28,6 +28,10 @@ vi.mock("@/lib/services/screening/run-record", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/screening/run-record")>()),
   ...mockRunRecord,
 }));
+const mockEstimate = vi.hoisted(() => ({
+  estimateForRecord: vi.fn(async () => ({ papers: 2, cost_usd: { low: 1, mid: 2, high: 3 } })),
+}));
+vi.mock("@/lib/services/screening/estimate", () => mockEstimate);
 
 import { POST } from "./route";
 
@@ -232,12 +236,22 @@ describe("POST /api/studies/[id]/import/stream", () => {
   it("keeps a record of the run: trigger, criteria, outcomes and its end", async () => {
     mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB]);
     mockPersistence.saveScreeningResult.mockResolvedValueOnce("include");
+    const usage = [
+      {
+        provider: "claude",
+        model: "haiku",
+        calls: 2,
+        input_tokens: 800,
+        output_tokens: 200,
+        reasoning_tokens: 0,
+      },
+    ];
     const lines = [
       JSON.stringify({
         type: "progress",
         index: 0,
         total: 2,
-        result: screeningResult(true, "fits"),
+        result: { ...screeningResult(true, "fits"), usage },
       }),
       JSON.stringify({ type: "error", index: 1, total: 2, error: "timeout" }),
     ];
@@ -253,11 +267,18 @@ describe("POST /api/studies/[id]/import/stream", () => {
         trigger: "resume",
         paperCount: 2,
         criteria: expect.objectContaining({ researchQuestions: expect.any(Array) }),
+        // The estimate worked out for these papers just before the start
+        estimate: expect.objectContaining({ papers: 2 }),
       }),
     );
+    expect(mockEstimate.estimateForRecord).toHaveBeenCalledWith("study-1", "SCREENING", [
+      "s1",
+      "s2",
+    ]);
+    // The usage so far goes with every count
     expect(mockRunRecord.countRunOutcome.mock.calls).toEqual([
-      ["run-1", "include"],
-      ["run-1", "failed"],
+      ["run-1", "include", usage],
+      ["run-1", "failed", usage],
     ]);
     expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 2, 2);
   });

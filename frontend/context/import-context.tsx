@@ -1,9 +1,18 @@
 "use client";
 
-import React, { createContext, useContext, useState, ReactNode, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  ReactNode,
+  useCallback,
+  useRef,
+} from "react";
 import { toast } from "sonner"; // Using sonner as seen in providers.tsx (layout uses Toaster from sonner)
 import { readNdjsonLines, readSseEvents } from "@/lib/sse-stream";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
+import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
+import { usageCost, type ModelPrice } from "@/lib/services/screening/usage";
 
 interface ImportProgress {
   total: number;
@@ -17,6 +26,19 @@ interface ImportProgress {
   pdfsTotal: number;
   pdfsProcessed: number;
   pdfsRetrieved: number;
+  /** What the screening has cost so far, at the prices of its estimate (US dollars) */
+  costUsd: number;
+  /** What the estimate expected it to cost; null without an estimate */
+  expectedCostUsd: number | null;
+  /** Papers imported but not screened, because their screening was put off */
+  postponed: number;
+}
+
+/** Papers an import created, waiting for the screening to be confirmed or put off */
+interface PendingScreening {
+  studyId: string;
+  sourceIds: string[];
+  fetchPdfs: boolean;
 }
 
 interface StartImportOptions {
@@ -43,6 +65,9 @@ const EMPTY_PROGRESS: ImportProgress = {
   pdfsTotal: 0,
   pdfsProcessed: 0,
   pdfsRetrieved: 0,
+  costUsd: 0,
+  expectedCostUsd: null,
+  postponed: 0,
 };
 
 type ImportStatus =
@@ -50,6 +75,8 @@ type ImportStatus =
   | "uploading"
   | "reviewing"
   | "importing"
+  // The import created the papers; their screening waits to be confirmed or put off
+  | "confirming"
   | "fetching_pdfs"
   | "complete"
   | "error";
@@ -62,8 +89,18 @@ interface ImportContextType {
   activeStudyId: string | null;
   batchId: string | null;
   startImport: (studyId: string, formData: FormData, options?: StartImportOptions) => Promise<void>;
+  /** The papers of the import whose screening waits for confirmation, while status is "confirming". */
+  pendingScreening: PendingScreening | null;
+  /** Starts the screening of the imported papers; the estimate prices the cost so far. */
+  confirmScreening: (estimate: ScreeningEstimate | null) => Promise<void>;
+  /** Leaves the imported papers unscreened; the Sources page offers to screen them. */
+  postponeScreening: () => Promise<void>;
   /** Screens papers that a stopped screening left behind, with the same progress display. */
-  resumeScreening: (studyId: string, sourceIds: string[]) => Promise<void>;
+  resumeScreening: (
+    studyId: string,
+    sourceIds: string[],
+    estimate?: ScreeningEstimate | null,
+  ) => Promise<void>;
   reset: () => void;
   minimize: () => void; // Allow user to "background" it explicitly if we add that UI
 }
@@ -75,33 +112,27 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ImportMode>("import");
   const [activeStudyId, setActiveStudyId] = useState<string | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ImportProgress>({
-    total: 0,
-    processed: 0,
-    included: 0,
-    excluded: 0,
-    needsReview: 0,
-    errors: 0,
-    pdfsTotal: 0,
-    pdfsProcessed: 0,
-    pdfsRetrieved: 0,
-  });
+  const [progress, setProgress] = useState<ImportProgress>(EMPTY_PROGRESS);
+  const [pendingScreening, setPendingScreening] = useState<PendingScreening | null>(null);
+  // The prices of the running screening's models, for its cost so far
+  const prices = useRef<{ model: string; price: ModelPrice | null }[]>([]);
 
   const reset = useCallback(() => {
     setStatus("idle");
     setActiveStudyId(null);
     setBatchId(null);
-    setProgress({
-      total: 0,
-      processed: 0,
-      included: 0,
-      excluded: 0,
-      needsReview: 0,
-      errors: 0,
-      pdfsTotal: 0,
-      pdfsProcessed: 0,
-      pdfsRetrieved: 0,
-    });
+    setPendingScreening(null);
+    setProgress(EMPTY_PROGRESS);
+  }, []);
+
+  /** Takes the prices and the expected cost of a screening that is about to start. */
+  const takeEstimate = useCallback((estimate: ScreeningEstimate | null | undefined) => {
+    prices.current = (estimate?.models ?? []).map((m) => ({ model: m.model, price: m.price }));
+    setProgress((prev) => ({
+      ...prev,
+      costUsd: 0,
+      expectedCostUsd: estimate?.cost_usd?.mid ?? null,
+    }));
   }, []);
 
   const minimize = useCallback(() => {
@@ -178,6 +209,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
 
         if (event.type === "progress" && event.result) {
           const outcome = screeningOutcome(event.result);
+          const cost = usageCost(event.result.usage, prices.current).usd;
 
           setProgress((prev) => ({
             ...prev,
@@ -185,6 +217,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
             included: outcome === "include" ? prev.included + 1 : prev.included,
             excluded: outcome === "exclude" ? prev.excluded + 1 : prev.excluded,
             needsReview: outcome === "review" ? prev.needsReview + 1 : prev.needsReview,
+            costUsd: prev.costUsd + cost,
           }));
         } else if (event.type === "error") {
           setProgress((prev) => ({
@@ -199,12 +232,13 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   );
 
   const resumeScreening = useCallback(
-    async (studyId: string, sourceIds: string[]) => {
+    async (studyId: string, sourceIds: string[], estimate?: ScreeningEstimate | null) => {
       setMode("resume");
       setActiveStudyId(studyId);
       setBatchId(null);
       setStatus("importing");
       setProgress({ ...EMPTY_PROGRESS, total: sourceIds.length });
+      takeEstimate(estimate);
 
       try {
         await screenSources(studyId, sourceIds, "resume");
@@ -220,7 +254,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [screenSources],
+    [screenSources, takeEstimate],
   );
 
   const startImport = useCallback(
@@ -228,17 +262,8 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       setMode("import");
       setActiveStudyId(studyId);
       setStatus("importing");
-      setProgress({
-        total: 0,
-        processed: 0,
-        included: 0,
-        excluded: 0,
-        needsReview: 0,
-        errors: 0,
-        pdfsTotal: 0,
-        pdfsProcessed: 0,
-        pdfsRetrieved: 0,
-      });
+      setPendingScreening(null);
+      setProgress(EMPTY_PROGRESS);
 
       try {
         // Step 1: Parse and Initialize Batch
@@ -270,33 +295,14 @@ export function ImportProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Step 2: Stream Analysis
-        await screenSources(studyId, newSourceIds);
-
-        toast.success("Import Complete", {
-          description: `Processed ${newSourceIds.length} sources.`,
+        // Step 2: the screening waits until someone has seen what it should cost and
+        // confirmed it (confirmScreening) or put it off (postponeScreening)
+        setPendingScreening({
+          studyId,
+          sourceIds: newSourceIds,
+          fetchPdfs: Boolean(options?.fetchPdfs),
         });
-
-        // Step 3: Open-access PDFs, if requested. A failure here must not
-        // invalidate the import that already succeeded.
-        if (options?.fetchPdfs) {
-          try {
-            const retrieved = await fetchPdfsForSources(studyId, newSourceIds);
-            toast.success("PDF retrieval complete", {
-              description: `Found ${retrieved} of ${newSourceIds.length} PDFs via open access.`,
-            });
-          } catch (pdfError) {
-            console.error("PDF retrieval failed:", pdfError);
-            toast.error("PDF Retrieval Failed", {
-              description:
-                pdfError instanceof Error
-                  ? pdfError.message
-                  : "Sources were imported without PDFs.",
-            });
-          }
-        }
-
-        setStatus("complete");
+        setStatus("confirming");
       } catch (error) {
         console.error("Global import failed:", error);
         setStatus("error");
@@ -305,8 +311,65 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [fetchPdfsForSources, screenSources],
+    [],
   );
+
+  /** Open-access PDFs, if the import asked for them. A failure leaves the import as it is. */
+  const fetchPdfsIfAsked = useCallback(
+    async (pending: PendingScreening) => {
+      if (!pending.fetchPdfs) return;
+      try {
+        const retrieved = await fetchPdfsForSources(pending.studyId, pending.sourceIds);
+        toast.success("PDF retrieval complete", {
+          description: `Found ${retrieved} of ${pending.sourceIds.length} PDFs via open access.`,
+        });
+      } catch (pdfError) {
+        console.error("PDF retrieval failed:", pdfError);
+        toast.error("PDF Retrieval Failed", {
+          description:
+            pdfError instanceof Error ? pdfError.message : "Sources were imported without PDFs.",
+        });
+      }
+    },
+    [fetchPdfsForSources],
+  );
+
+  const confirmScreening = useCallback(
+    async (estimate: ScreeningEstimate | null) => {
+      const pending = pendingScreening;
+      if (!pending) return;
+      setPendingScreening(null);
+      setStatus("importing");
+      takeEstimate(estimate);
+      try {
+        await screenSources(pending.studyId, pending.sourceIds);
+        toast.success("Import Complete", {
+          description: `Processed ${pending.sourceIds.length} sources.`,
+        });
+        await fetchPdfsIfAsked(pending);
+        setStatus("complete");
+      } catch (error) {
+        console.error("Screening failed:", error);
+        setStatus("error");
+        toast.error("Import Failed", {
+          description: error instanceof Error ? error.message : "An error occurred during import.",
+        });
+      }
+    },
+    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate],
+  );
+
+  const postponeScreening = useCallback(async () => {
+    const pending = pendingScreening;
+    if (!pending) return;
+    setPendingScreening(null);
+    setProgress((prev) => ({ ...prev, postponed: pending.sourceIds.length }));
+    toast.success("Imported without screening", {
+      description: `${pending.sourceIds.length} papers wait on the Sources page, which offers to screen them.`,
+    });
+    await fetchPdfsIfAsked(pending);
+    setStatus("complete");
+  }, [pendingScreening, fetchPdfsIfAsked]);
 
   const value = {
     isImporting: status === "importing" || status === "fetching_pdfs",
@@ -316,6 +379,9 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     activeStudyId,
     batchId,
     startImport,
+    pendingScreening,
+    confirmScreening,
+    postponeScreening,
     resumeScreening,
     reset,
     minimize,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { addUsage } from "@/lib/services/screening/usage";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";
@@ -152,6 +153,7 @@ export async function POST(
     await countRunOutcome(
       record.id,
       newStatus === "ANALYZING_CLASSIFICATION" ? "include" : "exclude",
+      addUsage([], analysisResult.usage),
     );
     await finishRunRecord(record.id, 1, 1);
 

@@ -10,6 +10,8 @@ import {
   type RunOutcome,
 } from "@/lib/services/screening/run-record";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";
+import { estimateForRecord } from "@/lib/services/screening/estimate";
+import { addUsage, type ModelUsage } from "@/lib/services/screening/usage";
 import {
   getChosenMetadata,
   buildSourceContent,
@@ -59,10 +61,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             },
             setup: await currentSetup(),
             startedBy: currentUser(request.headers)?.id ?? null,
+            estimate: await estimateForRecord(
+              studyId,
+              "FULL_TEXT",
+              pendingSources.map((s) => s.id),
+            ),
           })
         : null;
+    // Tokens per model so far, from the usage each paper's analysis reports
+    let usage: ModelUsage[] = [];
     const count = (outcome: RunOutcome) =>
-      record ? countRunOutcome(record.id, outcome).catch(() => {}) : Promise.resolve();
+      record ? countRunOutcome(record.id, outcome, usage).catch(() => {}) : Promise.resolve();
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -155,6 +164,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               }
 
               const analysisResult = await analyzeRes.json();
+              usage = addUsage(usage, analysisResult.usage);
 
               // Normalize, persist, and update status
               const normalized = normalizeInclusionResult(analysisResult);

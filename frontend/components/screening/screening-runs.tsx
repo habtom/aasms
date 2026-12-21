@@ -11,6 +11,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
+import {
+  formatMinutes,
+  formatTokens,
+  formatUsd,
+  parseUsage,
+  usageCost,
+  type ModelPrice,
+} from "@/lib/services/screening/usage";
 
 export interface RunRecord {
   id: string;
@@ -37,10 +46,16 @@ export interface RunRecord {
       model: string;
       temperature: number | null;
       reasoning_effort?: string;
+      price?: ModelPrice | null;
     }[];
     promptFingerprint: string;
     testMode: boolean;
+    pricesAsOf?: string | null;
   } | null;
+  /** Calls and tokens per model, as the providers reported them */
+  usage?: unknown;
+  /** What the run was expected to cost and take, when it started */
+  estimate?: ScreeningEstimate | null;
   criteria: {
     researchQuestions: string[];
     inclusionCriteria: string[];
@@ -84,6 +99,49 @@ function CriteriaList({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+/** What a run cost and took, next to what was expected when it started. */
+function RunCost({ run }: { run: RunRecord }) {
+  const usage = parseUsage(run.usage);
+  const cost = usageCost(usage, run.config?.models);
+  const minutes = run.finishedAt
+    ? (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 60_000
+    : null;
+  const expected = run.estimate;
+  return (
+    <>
+      {usage.length > 0 ? (
+        <div title={cost.unpriced.length ? `No price for ${cost.unpriced.join(", ")}` : undefined}>
+          {formatUsd(cost.usd)}
+          {cost.unpriced.length > 0 && " + unpriced"}
+        </div>
+      ) : (
+        <div className="text-muted-foreground">cost not recorded</div>
+      )}
+      {minutes !== null && <div>{formatMinutes(minutes)}</div>}
+      {expected && (
+        <div className="text-xs text-muted-foreground">
+          expected {expected.cost_usd ? formatUsd(expected.cost_usd.mid) : "cost unknown"},{" "}
+          {formatMinutes(expected.minutes.mid)}
+        </div>
+      )}
+      {usage.length > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground">Tokens</summary>
+          <div className="mt-1 space-y-0.5">
+            {usage.map((u) => (
+              <div key={`${u.provider}-${u.model}`} className="font-mono">
+                {u.model}: {formatTokens(u.calls)} calls, {formatTokens(u.input_tokens)} in,{" "}
+                {formatTokens(u.output_tokens)} out
+                {u.reasoning_tokens > 0 && ` (${formatTokens(u.reasoning_tokens)} reasoning)`}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
 /** Every screening run of the study, with what the protocol needs to report it. */
 export function ScreeningRuns({
   studyId,
@@ -103,7 +161,8 @@ export function ScreeningRuns({
             Each screening is recorded when it starts: the code version of both services, the models
             with their settings, a fingerprint of the prompt wording, and the research questions and
             criteria exactly as the models received them. Every vote points to its run, also in the
-            votes CSV (column run_id).
+            votes CSV (column run_id). Each run also counts the tokens every model used, priced at
+            the list prices of its start, next to the cost and time expected when it started.
           </p>
         </div>
         <Button variant="outline" size="sm" asChild>
@@ -126,6 +185,7 @@ export function ScreeningRuns({
               <TableHead>What</TableHead>
               <TableHead className="text-right">Papers</TableHead>
               <TableHead>Outcome</TableHead>
+              <TableHead>Cost and time</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Version</TableHead>
               <TableHead>Models</TableHead>
@@ -166,6 +226,9 @@ export function ScreeningRuns({
                   <div>{run.excluded} excluded</div>
                   {run.needsReview > 0 && <div>{run.needsReview} to review</div>}
                   {run.failed > 0 && <div className="text-red-700">{run.failed} failed</div>}
+                </TableCell>
+                <TableCell className="text-sm whitespace-nowrap">
+                  <RunCost run={run} />
                 </TableCell>
                 <TableCell>
                   <Badge variant="secondary" className={STATUS_STYLE[run.status]}>

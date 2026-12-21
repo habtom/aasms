@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { fetchScreeningConfig, frontendVersion, type ScreeningConfig } from "@/lib/app-version";
+import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
+import type { ModelUsage } from "@/lib/services/screening/usage";
 
 /**
  * The record of a screening run: which papers, with which code, models, prompt wording
@@ -43,6 +45,7 @@ export function runConfig(config: ScreeningConfig | null) {
     models: config.models,
     promptFingerprint: config.prompt_fingerprint,
     testMode: config.test_mode,
+    pricesAsOf: config.prices_as_of ?? null,
   };
 }
 
@@ -67,6 +70,8 @@ export async function startRunRecord(input: {
   setup: Awaited<ReturnType<typeof currentSetup>>;
   /** ORCID iD of who started it, on a server with sign-in */
   startedBy?: string | null;
+  /** The expected cost and time, worked out just before the start */
+  estimate?: ScreeningEstimate | null;
 }) {
   const { frontend, config } = input.setup;
   return prisma.screeningRun.create({
@@ -82,16 +87,25 @@ export async function startRunRecord(input: {
       localChanges: anyLocalChanges(frontend.localChanges, config?.version.localChanges),
       config: runConfig(config),
       criteria: { ...input.criteria },
+      estimate: input.estimate
+        ? (JSON.parse(JSON.stringify(input.estimate)) as Prisma.InputJsonObject)
+        : Prisma.DbNull,
     },
     select: { id: true },
   });
 }
 
-/** Counts one paper's outcome in its run. */
-export async function countRunOutcome(runId: string, outcome: RunOutcome) {
+/**
+ * Counts one paper's outcome in its run. `usage` is the run's usage so far, which
+ * the caller adds up from each paper's result (one caller per run, paper by paper).
+ */
+export async function countRunOutcome(runId: string, outcome: RunOutcome, usage?: ModelUsage[]) {
   await prisma.screeningRun.update({
     where: { id: runId },
-    data: { [OUTCOME_FIELD[outcome]]: { increment: 1 } },
+    data: {
+      [OUTCOME_FIELD[outcome]]: { increment: 1 },
+      ...(usage ? { usage: usage.map((entry) => ({ ...entry })) } : {}),
+    },
   });
 }
 

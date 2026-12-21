@@ -347,6 +347,8 @@ model ScreeningRun {
   localChanges   Boolean?      // either service ran code that differs from its commit
   config         Json?         // the python service's set-up: mode, voting, models, prompt fingerprint
   criteria       Json          // research questions and criteria as sent to the models
+  usage          Json?         // calls and tokens per model so far, as the providers reported them
+  estimate       Json?         // the expected cost and time, worked out when the run started
   study          Study         @relation(fields: [studyId], references: [id], onDelete: Cascade)
   importBatch    ImportBatch?  @relation(fields: [importBatchId], references: [id])
   votes          AnalysisVote[]

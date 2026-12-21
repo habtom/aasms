@@ -19,9 +19,13 @@ export interface ScreeningConfig {
     model: string;
     temperature: number | null;
     reasoning_effort?: string;
+    /** USD per million input and output tokens; null when the price is not known */
+    price?: { input: number; output: number } | null;
   }[];
   prompt_fingerprint: string;
   test_mode: boolean;
+  /** The date of the list prices */
+  prices_as_of?: string;
 }
 
 // Files whose local edits change what the frontend does

@@ -2,9 +2,18 @@
 
 import { useImport } from "@/context/import-context";
 import { screeningIssuesNote } from "@/lib/import-progress";
+import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
+import { formatUsd } from "@/lib/services/screening/usage";
 import { Progress } from "@/components/ui/progress";
 import { Card } from "@/components/ui/card";
-import { Loader2, CheckCircle2, XCircle, Minimize2, ExternalLink } from "lucide-react";
+import {
+  Loader2,
+  CheckCircle2,
+  CircleHelp,
+  XCircle,
+  Minimize2,
+  ExternalLink,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useRouter, usePathname, useParams } from "next/navigation";
 
@@ -38,6 +47,7 @@ export function GlobalProgressIndicator() {
 
   const isFetchingPdfs = status === "fetching_pdfs";
   const isResume = mode === "resume";
+  const isConfirming = status === "confirming";
 
   const percent = isFetchingPdfs
     ? progress.pdfsTotal > 0
@@ -68,6 +78,8 @@ export function GlobalProgressIndicator() {
           >
             {status === "complete" ? (
               <CheckCircle2 className="h-5 w-5 text-green-500" />
+            ) : isConfirming ? (
+              <CircleHelp className="h-5 w-5 text-primary" />
             ) : (
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
             )}
@@ -76,7 +88,11 @@ export function GlobalProgressIndicator() {
                 {isFetchingPdfs ? "Fetching PDFs" : isResume ? "Screening" : "Bulk Import"}
               </span>
               <span className="text-[10px] text-muted-foreground">
-                {status === "complete" ? "Done" : `${Math.round(percent)}%`}
+                {status === "complete"
+                  ? "Done"
+                  : isConfirming
+                    ? "Screen now?"
+                    : `${Math.round(percent)}%`}
               </span>
             </div>
           </div>
@@ -92,6 +108,7 @@ export function GlobalProgressIndicator() {
 
                 {status === "importing" &&
                   (isResume ? "Screening Sources..." : "Importing Sources...")}
+                {isConfirming && "Papers imported"}
                 {isFetchingPdfs && "Fetching PDFs..."}
                 {status === "complete" && (isResume ? "Screening Complete" : "Import Complete")}
                 {status === "error" && (isResume ? "Screening Failed" : "Import Failed")}
@@ -108,45 +125,64 @@ export function GlobalProgressIndicator() {
               </div>
             </div>
 
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Progress</span>
-                <span>
-                  {isFetchingPdfs
-                    ? `${progress.pdfsProcessed} / ${progress.pdfsTotal}`
-                    : `${progress.processed} / ${progress.total}`}
-                </span>
-              </div>
-              <Progress value={percent} className="h-2" />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 py-2">
-              {isFetchingPdfs ? (
-                <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                  <span className="text-xs text-muted-foreground">PDFs found</span>
-                  <span className="font-bold text-green-600">{progress.pdfsRetrieved}</span>
+            {isConfirming ? (
+              <ScreeningConfirmCard />
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Progress</span>
+                    <span>
+                      {isFetchingPdfs
+                        ? `${progress.pdfsProcessed} / ${progress.pdfsTotal}`
+                        : `${progress.processed} / ${progress.total}`}
+                    </span>
+                  </div>
+                  <Progress value={percent} className="h-2" />
                 </div>
-              ) : (
-                <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                  <span className="text-xs text-muted-foreground">Included</span>
-                  <span className="font-bold text-green-600 flex items-center gap-1">
-                    {progress.included}
-                  </span>
-                </div>
-              )}
-              <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                <span className="text-xs text-muted-foreground">Excluded</span>
-                <span className="font-bold text-muted-foreground flex items-center gap-1">
-                  {progress.excluded}
-                </span>
-              </div>
-              <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                <span className="text-xs text-muted-foreground">Remaining</span>
-                <span className="font-bold text-blue-500">{remaining}</span>
-              </div>
-            </div>
 
-            {issuesNote && <p className="text-xs text-orange-700 pb-2">{issuesNote}</p>}
+                <div className="grid grid-cols-3 gap-2 py-2">
+                  {isFetchingPdfs ? (
+                    <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
+                      <span className="text-xs text-muted-foreground">PDFs found</span>
+                      <span className="font-bold text-green-600">{progress.pdfsRetrieved}</span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
+                      <span className="text-xs text-muted-foreground">Included</span>
+                      <span className="font-bold text-green-600 flex items-center gap-1">
+                        {progress.included}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
+                    <span className="text-xs text-muted-foreground">Excluded</span>
+                    <span className="font-bold text-muted-foreground flex items-center gap-1">
+                      {progress.excluded}
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
+                    <span className="text-xs text-muted-foreground">Remaining</span>
+                    <span className="font-bold text-blue-500">{remaining}</span>
+                  </div>
+                </div>
+
+                {issuesNote && <p className="text-xs text-orange-700 pb-2">{issuesNote}</p>}
+                {!isFetchingPdfs && (progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
+                  <p className="text-xs text-muted-foreground">
+                    Cost so far {formatUsd(progress.costUsd)}
+                    {progress.expectedCostUsd !== null &&
+                      `, expected about ${formatUsd(progress.expectedCostUsd)}`}
+                  </p>
+                )}
+                {progress.postponed > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {progress.postponed} papers wait to be screened. The Sources page offers to
+                    screen them.
+                  </p>
+                )}
+              </>
+            )}
 
             <div className="flex gap-2 justify-end">
               {status === "complete" && (
