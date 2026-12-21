@@ -20,6 +20,7 @@ import {
   callPythonService,
 } from "@/lib/api-utils/source-preparation";
 import {
+  inclusionOutcome,
   normalizeInclusionResult,
   persistInclusionAnalysis,
   persistVotingData,
@@ -79,6 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         let errorCount = 0;
         const includedCount = { value: 0 };
         const excludedCount = { value: 0 };
+        const reviewCount = { value: 0 };
         const encoder = new TextEncoder();
 
         const sendEvent = (data: Record<string, any>) => {
@@ -117,8 +119,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               }
 
               // Build payloads
-              const sourceContent = buildSourceContent(source, chosen, { includePublicationDate: true });
-              const researchQuestions = source.study?.researchQuestions?.map((rq) => rq.question) || [];
+              const sourceContent = buildSourceContent(source, chosen, {
+                includePublicationDate: true,
+              });
+              const researchQuestions =
+                source.study?.researchQuestions?.map((rq) => rq.question) || [];
               const inclusionCriteriaList =
                 source.study?.parameters?.inclusionCriteria?.map((c) => c.criterion) || [];
               const exclusionCriteriaList =
@@ -185,19 +190,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                 );
               }
 
+              const outcome = inclusionOutcome(analysisResult, normalized);
               const newStatus = await updateSourceStatusAfterAnalysis(
                 source.id,
-                analysis,
+                outcome,
                 normalized.contextResponseId,
               );
 
-              if (newStatus === "ANALYZING_CLASSIFICATION") {
-                includedCount.value++;
-                await count("include");
-              } else {
-                excludedCount.value++;
-                await count("exclude");
-              }
+              if (outcome === "include") includedCount.value++;
+              else if (outcome === "exclude") excludedCount.value++;
+              else reviewCount.value++;
+              await count(outcome);
 
               successCount++;
               console.log(`[batch-analyze] completed ${current}/${total}`, {
@@ -251,6 +254,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               errors: errorCount,
               included: includedCount.value,
               excluded: excludedCount.value,
+              needsReview: reviewCount.value,
             },
           });
 

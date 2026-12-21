@@ -201,6 +201,7 @@ async def _run_inclusion_analysis(
             reasoning=c.get("reasoning", ""),
             confidence=c.get("confidence", 0.5),
             voting_details=voting_details,
+            undecided=bool(c.get("undecided", False)),
         )
 
     inclusion_criteria_transformed = [
@@ -229,6 +230,7 @@ async def _run_inclusion_analysis(
     response = InclusionAnalysisResponse(
         analysis_id=str(uuid4()),
         recommendation="include" if inclusion_results.get("recommendation") else "exclude",
+        needs_review=bool(inclusion_results.get("needs_review", False)),
         inclusion_reasoning=inclusion_results.get("inclusion_reasoning", ""),
         exclusion_reasoning=inclusion_results.get("exclusion_reasoning", ""),
         confidence=float(inclusion_results.get("overall_confidence", 0.5)),
@@ -511,6 +513,7 @@ async def analyze_existing_source_pdf(
 
     return FullAnalysisResponse(
         recommendation=inclusion_response.recommendation,
+        needs_review=inclusion_response.needs_review,
         inclusion_reasoning=inclusion_response.inclusion_reasoning,
         exclusion_reasoning=inclusion_response.exclusion_reasoning,
         confidence=inclusion_response.confidence,
@@ -519,6 +522,7 @@ async def analyze_existing_source_pdf(
         classifications=classifications if inclusion_response.recommendation == "include" else None,
         voting_enabled=inclusion_response.voting_enabled,
         voting_summary=inclusion_response.voting_summary,
+        usage=inclusion_response.usage,
     )
 
 

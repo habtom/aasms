@@ -70,6 +70,9 @@ class CriterionEvaluation(BaseModel):
     reasoning: str
     confidence: float
     voting_details: VotingDetails | None = Field(default=None, alias="votingDetails")
+    # True when the votes settled nothing (too few valid votes, or a tie); then
+    # decision says nothing either
+    undecided: bool = False
 
 
 class ClassificationResponse(BaseModel):
@@ -97,6 +100,9 @@ class InclusionAnalysisResponse(BaseModel):
 
     analysis_id: str
     recommendation: str  # "include" or "exclude"
+    # True when an undecided criterion settles the outcome: recommendation is
+    # "exclude" then, but the paper goes to a person, not out
+    needs_review: bool = Field(default=False, alias="needsReview")
     inclusion_reasoning: str = Field(alias="inclusionReasoning")
     exclusion_reasoning: str = Field(alias="exclusionReasoning")
     confidence: float
@@ -130,6 +136,7 @@ class FullAnalysisResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     recommendation: str
+    needs_review: bool = Field(default=False, alias="needsReview")
     inclusion_reasoning: str = Field(alias="inclusionReasoning")
     exclusion_reasoning: str = Field(alias="exclusionReasoning")
     confidence: float
@@ -139,6 +146,8 @@ class FullAnalysisResponse(BaseModel):
     # Voting-specific fields
     voting_enabled: bool = Field(default=False, alias="votingEnabled")
     voting_summary: VotingSummary | None = Field(default=None, alias="votingSummary")
+    # Calls and tokens per model of the inclusion analysis
+    usage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ============ RQ Summary Models ============

@@ -11,6 +11,7 @@ import {
   callPythonService,
 } from "@/lib/api-utils/source-preparation";
 import {
+  inclusionOutcome,
   normalizeInclusionResult,
   persistInclusionAnalysis,
   persistVotingData,
@@ -55,7 +56,9 @@ export async function POST(
 
     if (source.status !== "READY_FOR_ANALYSIS") {
       return NextResponse.json(
-        { error: `Analysis allowed only when status is READY_FOR_ANALYSIS. Current: ${source.status}` },
+        {
+          error: `Analysis allowed only when status is READY_FOR_ANALYSIS. Current: ${source.status}`,
+        },
         { status: 400 },
       );
     }
@@ -94,9 +97,7 @@ export async function POST(
       previous_response_id: source.classificationThreadId,
     };
 
-    const endpoint = pdfBuffer
-      ? "/api/analyze-inclusion/file"
-      : "/api/analyze-inclusion/text";
+    const endpoint = pdfBuffer ? "/api/analyze-inclusion/file" : "/api/analyze-inclusion/text";
     const setup = await currentSetup();
     const analyzeRes = await callPythonService(endpoint, analyzePayload, pdfBuffer);
 
@@ -145,16 +146,9 @@ export async function POST(
       );
     }
 
-    const newStatus = await updateSourceStatusAfterAnalysis(
-      sourceId,
-      analysis,
-      normalized.contextResponseId,
-    );
-    await countRunOutcome(
-      record.id,
-      newStatus === "ANALYZING_CLASSIFICATION" ? "include" : "exclude",
-      addUsage([], analysisResult.usage),
-    );
+    const outcome = inclusionOutcome(analysisResult, normalized);
+    await updateSourceStatusAfterAnalysis(sourceId, outcome, normalized.contextResponseId);
+    await countRunOutcome(record.id, outcome, addUsage([], analysisResult.usage));
     await finishRunRecord(record.id, 1, 1);
 
     return NextResponse.json({ data: analysis });

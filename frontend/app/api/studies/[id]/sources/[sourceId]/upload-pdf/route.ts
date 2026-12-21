@@ -1,10 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { uploadFile, generateStoragePath, initializeBucket } from "@/lib/file-store";
-import { SourceStatus } from "@prisma/client";
+import { Prisma, SourceStatus } from "@prisma/client";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { STUDY_WITH_CRITERIA_AND_FACETS_INCLUDE } from "@/lib/queries/study-includes";
+import { currentUser } from "@/lib/current-user";
+import {
+  inclusionOutcome,
+  normalizeInclusionResult,
+  persistVotingData,
+} from "@/lib/api-utils/analysis-persistence";
+import {
+  countRunOutcome,
+  currentSetup,
+  finishRunRecord,
+  startRunRecord,
+} from "@/lib/services/screening/run-record";
+import { addUsage } from "@/lib/services/screening/usage";
 
+const REVIEW_NOTE =
+  "Needs review: the full-text analysis reached no decision on at least one criterion " +
+  "(a vote failed or the votes were tied).";
 
 export async function POST(
   request: NextRequest,
@@ -121,10 +137,39 @@ export async function POST(
 
     const analysisResult = await pyResponse.json();
 
-    // 5. Update Source with Analysis Results
-    const isIncluded = analysisResult.recommendation === "include";
-    const newStatus = isIncluded ? SourceStatus.CLASSIFIED : SourceStatus.EXCLUDED;
-    const finalDecision = isIncluded ? "INCLUDE" : "EXCLUDE";
+    // 5. Update Source with Analysis Results. A criterion the votes left open sends
+    // the paper to a person, as in the screening: it is never excluded on a vote that
+    // did not happen.
+    const normalized = normalizeInclusionResult(analysisResult);
+    const outcome = inclusionOutcome(analysisResult, normalized);
+    const isIncluded = outcome === "include";
+    const newStatus = isIncluded
+      ? SourceStatus.CLASSIFIED
+      : outcome === "review"
+        ? SourceStatus.NEEDS_REVIEW
+        : SourceStatus.EXCLUDED;
+    const finalDecision = isIncluded ? "INCLUDE" : outcome === "review" ? null : "EXCLUDE";
+
+    // A full-text inclusion analysis is a screening run of one paper, as on the
+    // paper page's Analyze
+    const record = skipInclusion
+      ? null
+      : await startRunRecord({
+          studyId,
+          stage: "FULL_TEXT",
+          trigger: "full_text",
+          paperCount: 1,
+          importBatchId: source.importBatchId,
+          criteria: {
+            researchQuestions: source.study.researchQuestions.map((rq) => rq.question),
+            inclusionCriteria:
+              source.study.parameters?.inclusionCriteria.map((ic) => ic.criterion) || [],
+            exclusionCriteria:
+              source.study.parameters?.exclusionCriteria.map((ic) => ic.criterion) || [],
+          },
+          setup: await currentSetup(),
+          startedBy: currentUser(request.headers)?.id ?? null,
+        });
 
     // Build a map of facet name -> facet id for looking up
     const facetNameToId = new Map(source.study.facets.map((f) => [f.name, f.id]));
@@ -335,7 +380,15 @@ export async function POST(
       ? existingAnalysis?.exclusionCriteria || []
       : analysisResult.exclusionCriteria;
 
-    await prisma.sourceAnalysis.upsert({
+    // The votes of a new inclusion analysis; a skipped one keeps the stored votes
+    const voting = skipInclusion
+      ? {}
+      : {
+          votingEnabled: normalized.votingEnabled,
+          votingSummary: normalized.votingSummary ?? Prisma.DbNull,
+        };
+
+    const analysis = await prisma.sourceAnalysis.upsert({
       where: { sourceId },
       create: {
         sourceId,
@@ -347,6 +400,7 @@ export async function POST(
         classificationBasis: "FULL_TEXT",
         inclusionCriteria: inclusionCriteria,
         exclusionCriteria: exclusionCriteria,
+        ...voting,
         classifications: {
           create: classificationCreates,
         },
@@ -362,6 +416,7 @@ export async function POST(
         classificationBasis: "FULL_TEXT",
         inclusionCriteria: inclusionCriteria,
         exclusionCriteria: exclusionCriteria,
+        ...voting,
         classifications: {
           deleteMany: {},
           create: classificationCreates,
@@ -381,9 +436,25 @@ export async function POST(
         finalDecision: finalDecision,
         decisionRationale: isIncluded
           ? null
-          : analysisResult.exclusionReasoning || "Excluded by AI",
+          : outcome === "review"
+            ? REVIEW_NOTE
+            : analysisResult.exclusionReasoning || "Excluded by AI",
       },
     });
+
+    if (record) {
+      if (normalized.votingEnabled) {
+        await persistVotingData(
+          analysis.id,
+          normalized.inclusionCriteria,
+          normalized.exclusionCriteria,
+          "FULL_TEXT",
+          record.id,
+        );
+      }
+      await countRunOutcome(record.id, outcome, addUsage([], analysisResult.usage));
+      await finishRunRecord(record.id, 1, 1);
+    }
 
     return NextResponse.json({ success: true, analysis: analysisResult });
   } catch (error) {

@@ -28,6 +28,7 @@ interface BatchProgressEvent {
     errors: number;
     included?: number;
     excluded?: number;
+    needsReview?: number;
     skipped?: number;
   };
 }
@@ -318,6 +319,12 @@ export function BatchProgressModal({
                 {summary.excluded !== undefined && (
                   <div className="text-sm">
                     <span className="font-medium">{summary.excluded}</span> excluded
+                  </div>
+                )}
+                {!!summary.needsReview && (
+                  <div className="text-sm">
+                    <span className="font-medium">{summary.needsReview}</span> need review (a vote
+                    failed or the votes were tied)
                   </div>
                 )}
                 {summary.skipped !== undefined && summary.skipped > 0 && (

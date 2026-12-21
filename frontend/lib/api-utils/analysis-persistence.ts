@@ -1,5 +1,6 @@
 import type { AnalysisStage } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { analysisVerdict, type ScreeningOutcome } from "@/lib/screening-outcome";
 
 /**
  * Normalize a single criterion from the Python service response,
@@ -11,6 +12,8 @@ function normalizeCriterion(c: any) {
     fulfilled: c.decision ?? c.fulfilled ?? false,
     reasoning: c.reasoning || "",
     confidence: c.confidence ?? 0.5,
+    // The votes settled nothing on this criterion (too few valid votes, or a tie)
+    undecided: Boolean(c.undecided),
     // Preserve voting details if present
     ...(c.votingDetails || c.voting_details
       ? { votingDetails: c.votingDetails || c.voting_details }
@@ -45,6 +48,7 @@ export function normalizeInclusionResult(analysisResult: any) {
     relevanceScore: analysisResult.relevanceScore ?? analysisResult.relevance_score ?? null,
     qualityNotes: analysisResult.qualityNotes || analysisResult.quality_notes || null,
     votingEnabled: analysisResult.votingEnabled || analysisResult.voting_enabled || false,
+    needsReview: Boolean(analysisResult.needsReview ?? analysisResult.needs_review),
     votingSummary: analysisResult.votingSummary || analysisResult.voting_summary || null,
     contextResponseId:
       analysisResult.contextResponseId || analysisResult.context_response_id || null,
@@ -141,15 +145,41 @@ export async function persistVotingData(
 }
 
 /**
- * Update source status after inclusion analysis.
- * If included -> ANALYZING_CLASSIFICATION, if excluded -> EXCLUDED.
+ * What a full-text inclusion analysis decided. An undecided criterion that settles the
+ * outcome (its votes failed or were tied) leaves the paper to a person: the service
+ * says so with needs_review, and older replies are read from their criteria.
+ */
+export function inclusionOutcome(
+  analysisResult: { recommendation?: string },
+  normalized: Pick<
+    ReturnType<typeof normalizeInclusionResult>,
+    "needsReview" | "inclusionCriteria" | "exclusionCriteria"
+  >,
+): ScreeningOutcome {
+  if (analysisResult.recommendation === "include") return "include";
+  if (normalized.needsReview) return "review";
+  return analysisVerdict(false, normalized.inclusionCriteria, normalized.exclusionCriteria);
+}
+
+const STATUS_AFTER: Record<
+  ScreeningOutcome,
+  "ANALYZING_CLASSIFICATION" | "EXCLUDED" | "NEEDS_REVIEW"
+> = {
+  include: "ANALYZING_CLASSIFICATION",
+  exclude: "EXCLUDED",
+  review: "NEEDS_REVIEW",
+};
+
+/**
+ * Update source status after inclusion analysis: included papers go on to the
+ * classification, excluded ones out, and those the votes left open to Needs review.
  */
 export async function updateSourceStatusAfterAnalysis(
   sourceId: string,
-  analysis: { inclusionRecommendation: boolean },
+  outcome: ScreeningOutcome,
   contextResponseId: string | null,
 ) {
-  const newStatus = analysis.inclusionRecommendation ? "ANALYZING_CLASSIFICATION" : "EXCLUDED";
+  const newStatus = STATUS_AFTER[outcome];
   await prisma.source.update({
     where: { id: sourceId },
     data: {

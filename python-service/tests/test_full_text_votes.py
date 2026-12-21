@@ -47,3 +47,51 @@ def test_full_text_analysis_reports_the_model_of_each_vote():
     assert summary["modelsUsed"] == ["model-a-2025", "model-b-2025", "model-c-preview"]
     assert summary["failedVotes"] == 1
     assert summary["undecidedCriteria"] == 0
+
+
+def test_full_text_analysis_sends_a_tied_criterion_to_review():
+    """A tie on the only criterion rules nothing out: the paper goes to a person."""
+    providers = [_provider("model-a", decision=True), _provider("model-b", decision=False)]
+    request = {
+        "studyParameters": {"research_questions": ["RQ1"], "inclusion_criteria": ["IC1"]},
+        "sourceContent": {"title": "A paper", "abstract": "Text"},
+    }
+
+    with (
+        patch("src.api.routers.analysis.get_llm_provider", return_value=providers[0]),
+        patch("src.services.inclusion_evaluation_service.voting_available", return_value=True),
+        patch(
+            "src.services.inclusion_evaluation_service.get_voting_providers",
+            return_value=providers,
+        ),
+    ):
+        response = client.post("/api/analyze-inclusion/text", json=request)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["recommendation"] == "exclude"
+    assert body["needsReview"] is True
+    assert body["inclusionCriteria"][0]["undecided"] is True
+
+
+def test_full_text_analysis_of_a_clear_paper_needs_no_review():
+    providers = [_provider("model-a", decision=True), _provider("model-b", decision=True)]
+    request = {
+        "studyParameters": {"research_questions": ["RQ1"], "inclusion_criteria": ["IC1"]},
+        "sourceContent": {"title": "A paper", "abstract": "Text"},
+    }
+
+    with (
+        patch("src.api.routers.analysis.get_llm_provider", return_value=providers[0]),
+        patch("src.services.inclusion_evaluation_service.voting_available", return_value=True),
+        patch(
+            "src.services.inclusion_evaluation_service.get_voting_providers",
+            return_value=providers,
+        ),
+    ):
+        response = client.post("/api/analyze-inclusion/text", json=request)
+
+    body = response.json()
+    assert body["recommendation"] == "include"
+    assert body["needsReview"] is False
+    assert body["inclusionCriteria"][0]["undecided"] is False
