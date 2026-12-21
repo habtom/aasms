@@ -27,6 +27,7 @@ model Study {
   auditDraws              AuditDraw[]
   screeningRuns           ScreeningRun[]
   referenceDecisions      ReferenceDecision[]
+  knownPapers             KnownPaper[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -311,6 +312,22 @@ model ReferenceDecision {
 
   @@unique([sourceId, rater])
   @@index([studyId, rater])
+}
+
+// A paper known to be relevant before the search (a quasi-gold standard, e.g. from
+// earlier reviews or experts). The search check looks for it among the study's papers
+// by DOI or title, to see whether the search found it and the screening kept it.
+model KnownPaper {
+  id        String   @id @default(uuid())
+  studyId   String
+  title     String
+  doi       String?
+  year      Int?
+  note      String?
+  createdAt DateTime @default(now())
+  study     Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
+
+  @@index([studyId])
 }
 
 model PersonDecision {

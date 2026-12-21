@@ -43,6 +43,7 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "FacetKeywordMapping", where: byFacet },
   { model: "PersonDecision", where: bySource },
   { model: "ReferenceDecision", where: byStudy },
+  { model: "KnownPaper", where: byStudy },
 ];
 
 export type DmmfModel = Prisma.DMMF.Model;

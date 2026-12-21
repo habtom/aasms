@@ -175,6 +175,14 @@ jobs:
           curl -fsS -X POST "$app/api/studies/$study/sources/add" \
             --form-string 'metadata={"sourceType":"pdf","title":"A paper","authors":["A. Author"],"sourceCategory":"FORMAL"}' \
             -F "file=@paper.pdf;type=application/pdf" > /dev/null
+          # The search check: one known paper is in the study, one is not
+          printf 'Title,DOI\nA paper,\nNot in the study,10.1000/none\n' > known.csv
+          curl -fsS -X POST "$app/api/studies/$study/known-papers" -F "file=@known.csv;type=text/csv" > /dev/null
+          curl -fsS "$app/api/studies/$study/known-papers" | python3 -c '
+          import json, sys
+          summary = json.load(sys.stdin)["summary"]
+          assert summary["known"] == 2 and summary["found"] == 1, summary
+          print("Search check:", summary["found"], "of", summary["known"], "found")'
           curl -fsS "$app/api/studies/$study/export-study" -o study.zip
           unzip -l study.zip
           # As a copy: a second study, with new ids
@@ -192,6 +200,7 @@ jobs:
           assert copy["studyId"] != study and copy["title"] == "Transfer check (copy)", copy
           assert back["studyId"] == study and back["title"] == "Transfer check", back
           assert copy["tables"]["Source"] == back["tables"]["Source"] == 1, (copy, back)
+          assert copy["tables"]["KnownPaper"] == back["tables"]["KnownPaper"] == 2, (copy, back)
           assert back["files"] >= 1 and copy["files"] == back["files"], (copy, back)
           assert back["warnings"] == [] and copy["warnings"] == [], (copy, back)
           print("Round trip:", back["files"], "files,", {k: v for k, v in back["tables"].items() if v})

@@ -5,13 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { ScreeningRuns, type RunRecord } from "@/components/screening/screening-runs";
 import { ScreeningEvaluation } from "@/components/screening/screening-evaluation";
+import { SearchCheck } from "@/components/screening/search-check";
 
 interface RunsResponse {
   study: { id: string; title: string; status: string };
   runs: RunRecord[];
 }
 
-/** The record of the screening: every run and, below it, how it compares with people. */
+/**
+ * The record of the screening: every run and, below it, how it compares with people
+ * and whether the search found the papers known to be relevant.
+ */
 export default function ScreeningPage() {
   const params = useParams();
   const studyId = params.id as string;
@@ -36,11 +40,13 @@ export default function ScreeningPage() {
         <div>
           <h1 className="text-2xl font-bold">Screening</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            What each screening ran with, and how it compares with a person&apos;s decisions
+            What each screening ran with, how it compares with a person&apos;s decisions, and
+            whether the search found the papers known to be relevant
           </p>
         </div>
         <ScreeningRuns studyId={studyId} runs={data?.runs} isLoading={isLoading} />
         <ScreeningEvaluation studyId={studyId} />
+        <SearchCheck studyId={studyId} />
       </div>
     </StudyLayout>
   );
