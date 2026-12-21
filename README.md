@@ -49,7 +49,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Supports **Claude** (Anthropic), **OpenAI GPT**, and **Google Gemini** models.
 
 ### 📊 Analysis & Visualization
-- **Overview Dashboard**: Summary statistics, progress indicators and a PRISMA flow diagram
+- **Overview Dashboard**: Summary statistics, progress indicators and a PRISMA flow diagram whose excluded box lists the reasons: each excluded paper counts once, under the first criterion that excluded it (I1, I2, ..., E1, E2, ... in its stored analysis), or as excluded by a person; a table under the diagram also gives how many papers each criterion excluded at all
 - **Distribution Charts**: Bar charts, pie charts for facet frequencies
 - **Trend Analysis**: Publication trends over time
 - **Bubble Matrices**: Multi-dimensional facet analysis
@@ -567,7 +567,8 @@ Known issues:
 ### Running Tests
 
 ```bash
-# Frontend: unit tests (Vitest) and type check
+# Frontend: unit tests (Vitest) and type check. Tests named *.db.test.ts run only when
+# TEST_DATABASE_URL points to a migrated test database (they write to it and clean up).
 cd frontend && npm test && npx tsc --noEmit
 
 # Python service. Needs DATABASE_URL (from .env) but does not connect to it; three
@@ -579,7 +580,7 @@ cd python-service && uv run pytest
 cd frontend && npx playwright install chromium && npm run test:e2e
 ```
 
-GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema; and the whole app built and started in its containers, checked end to end, with the sign-in gate in front turning away anyone not signed in.
+GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema, and the tests that need a database run against it; and the whole app built and started in its containers, checked end to end, with the sign-in gate in front turning away anyone not signed in.
 
 ### Changing the Database Schema
 

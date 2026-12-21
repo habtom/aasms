@@ -9,6 +9,8 @@ const mockPrisma = vi.hoisted(() => ({
   },
   facet: { findMany: vi.fn() },
   importBatch: { aggregate: vi.fn() },
+  studyParameters: { findUnique: vi.fn() },
+  $queryRaw: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -33,7 +35,8 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
   }
   if (where.status !== undefined && row.status !== where.status) return false;
   if (where.finalDecision !== undefined && row.finalDecision !== where.finalDecision) return false;
-  if (where.sourceCategory !== undefined && row.sourceCategory !== where.sourceCategory) return false;
+  if (where.sourceCategory !== undefined && row.sourceCategory !== where.sourceCategory)
+    return false;
   if (where.importBatchId !== undefined && row.importBatchId !== where.importBatchId) return false;
   return true;
 }
@@ -54,6 +57,8 @@ function setupCorpus(corpus: Row[]) {
   mockPrisma.importBatch.aggregate.mockResolvedValue({
     _sum: { totalRecords: 1908, duplicates: 720 },
   });
+  mockPrisma.studyParameters.findUnique.mockResolvedValue(null);
+  mockPrisma.$queryRaw.mockResolvedValue([]);
 }
 
 const included = (over: Partial<Row> = {}): Row => ({
@@ -72,9 +77,24 @@ describe("getSummaryStats", () => {
     setupCorpus([
       included(),
       included(),
-      { status: "EXCLUDED", finalDecision: null, sourceCategory: "FORMAL", importBatchId: "batch-1" },
-      { status: "EXCLUDED", finalDecision: null, sourceCategory: "FORMAL", importBatchId: "batch-1" },
-      { status: "EXCLUDED", finalDecision: null, sourceCategory: "FORMAL", importBatchId: "batch-1" },
+      {
+        status: "EXCLUDED",
+        finalDecision: null,
+        sourceCategory: "FORMAL",
+        importBatchId: "batch-1",
+      },
+      {
+        status: "EXCLUDED",
+        finalDecision: null,
+        sourceCategory: "FORMAL",
+        importBatchId: "batch-1",
+      },
+      {
+        status: "EXCLUDED",
+        finalDecision: null,
+        sourceCategory: "FORMAL",
+        importBatchId: "batch-1",
+      },
     ]);
 
     const stats = await getSummaryStats("study-1");
@@ -88,8 +108,18 @@ describe("getSummaryStats", () => {
   it("does not double-count exclusions marked by both fields", async () => {
     setupCorpus([
       included(),
-      { status: "EXCLUDED", finalDecision: "EXCLUDE", sourceCategory: "FORMAL", importBatchId: "batch-1" },
-      { status: "ANALYZED", finalDecision: "EXCLUDE", sourceCategory: "FORMAL", importBatchId: "batch-1" },
+      {
+        status: "EXCLUDED",
+        finalDecision: "EXCLUDE",
+        sourceCategory: "FORMAL",
+        importBatchId: "batch-1",
+      },
+      {
+        status: "ANALYZED",
+        finalDecision: "EXCLUDE",
+        sourceCategory: "FORMAL",
+        importBatchId: "batch-1",
+      },
     ]);
 
     const stats = await getSummaryStats("study-1");
@@ -110,7 +140,41 @@ describe("getSummaryStats", () => {
       totalRecordsIdentified: 1908,
       duplicatesRemoved: 720,
       otherSourcesIdentified: 2,
+      exclusionReasons: [],
     });
+  });
+
+  it("lists the excluded papers by their first reason", async () => {
+    setupCorpus([
+      included({ status: "EXCLUDED", finalDecision: null }),
+      included({ status: "EXCLUDED", finalDecision: null }),
+    ]);
+    mockPrisma.studyParameters.findUnique.mockResolvedValue({
+      inclusionCriteria: [{ criterion: "Long-horizon planning" }],
+      exclusionCriteria: [],
+    });
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { sourceId: "a", kind: "I", ord: 1, text: "Long-horizon planning", personStatus: null },
+      { sourceId: "b", kind: null, ord: null, text: null, personStatus: "EXCLUDED" },
+    ]);
+
+    const stats = await getSummaryStats("study-1");
+
+    expect(stats.prismaFlow.exclusionReasons?.map((r) => [r.key, r.papers])).toEqual([
+      ["I1", 1],
+      ["person", 1],
+    ]);
+  });
+
+  it("shows the counts without reasons when the reasons cannot be read", async () => {
+    setupCorpus([included({ status: "EXCLUDED", finalDecision: null })]);
+    mockPrisma.$queryRaw.mockRejectedValue(new Error("no such column"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const stats = await getSummaryStats("study-1");
+
+    expect(stats.excludedSources).toBe(1);
+    expect(stats.prismaFlow.exclusionReasons).toBeNull();
   });
 
   it("falls back to the source count when no import batches exist", async () => {

@@ -182,11 +182,29 @@ export interface VenueCount {
   count: number;
 }
 
+/** Why excluded papers were excluded (see lib/services/analysis/exclusion-reasons.ts) */
+export interface ExclusionReason {
+  /** "I2", "E1", ... for a criterion; "person" or "none" otherwise */
+  key: string;
+  /** The criterion's label ("I2"), empty for the other reasons */
+  label: string;
+  /** Full text of the criterion, or what the reason means */
+  text: string;
+  /** Papers counted under this reason (their first) */
+  papers: number;
+  /** Papers this criterion excluded at all, first reason or not */
+  excludedBy: number;
+  /** The criterion's wording is not among the study's current criteria */
+  earlierWording?: boolean;
+}
+
 export interface PrismaFlowData {
   totalRecordsIdentified: number;
   duplicatesRemoved: number;
   /** Sources added outside a database import (seeds, snowballing, manual entry) */
   otherSourcesIdentified: number;
+  /** Excluded papers by their first reason; null when they could not be read */
+  exclusionReasons?: ExclusionReason[] | null;
 }
 
 export interface SummaryStats {

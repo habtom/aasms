@@ -38,6 +38,7 @@ export function OverviewTab({ stats, isLoading, facets, onFacetClick }: Overview
               includedSources={stats.includedSources}
               excludedSources={stats.excludedSources}
               classifiedSources={stats.classifiedSources}
+              exclusionReasons={stats.prismaFlow.exclusionReasons}
             />
           </CardContent>
         </Card>

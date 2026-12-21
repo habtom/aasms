@@ -4,6 +4,7 @@ import { useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { exportSvgAsPng } from "./svg-export";
+import type { ExclusionReason } from "@/types/analysis";
 
 export interface PrismaFlowDiagramProps {
   totalRecordsIdentified: number;
@@ -13,20 +14,20 @@ export interface PrismaFlowDiagramProps {
   includedSources: number;
   excludedSources: number;
   classifiedSources: number;
+  /** Excluded papers by their first reason, listed in the excluded box */
+  exclusionReasons?: ExclusionReason[] | null;
 }
 
 // Layout constants
 const BOX_W = 280;
 const BOX_H = 52;
-const SIDE_BOX_W = 200;
 const SIDE_BOX_H = 52;
 const GAP_Y = 28;
 const BRANCH_GAP = 40;
+const REASON_LINE_H = 15;
+const REASON_TEXT_MAX = 34;
 
-// Computed positions
 const CENTER_X = 320;
-const SIDE_X = CENTER_X + BOX_W / 2 + BRANCH_GAP + SIDE_BOX_W / 2;
-const VIEW_W = SIDE_X + SIDE_BOX_W / 2 + 20;
 
 // Stage label config
 const STAGE_COLORS = {
@@ -42,6 +43,16 @@ interface BoxConfig {
   w: number;
   h: number;
   lines: string[];
+  /** Smaller, left-aligned lines under the title (the exclusion reasons) */
+  items?: string[];
+}
+
+/** One line of the excluded box: "I2 Long-horizon planning (n = 120)" */
+export function reasonLine(reason: ExclusionReason): string {
+  const flat = reason.text.replace(/\s+/g, " ").trim();
+  const text =
+    flat.length <= REASON_TEXT_MAX ? flat : `${flat.slice(0, REASON_TEXT_MAX - 1).trimEnd()}…`;
+  return `${reason.label ? `${reason.label} ` : ""}${text} (n = ${reason.papers})`;
 }
 
 export function PrismaFlowDiagram({
@@ -52,8 +63,17 @@ export function PrismaFlowDiagram({
   includedSources,
   excludedSources,
   classifiedSources,
+  exclusionReasons,
 }: PrismaFlowDiagramProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+
+  const allReasons = exclusionReasons ?? [];
+  // The box lists the first reasons; the table under the diagram has them all
+  const reasons = allReasons.filter((r) => r.papers > 0);
+  // The side column widens to hold the reasons
+  const SIDE_BOX_W = reasons.length > 0 ? 270 : 200;
+  const SIDE_X = CENTER_X + BOX_W / 2 + BRANCH_GAP + SIDE_BOX_W / 2;
+  const VIEW_W = SIDE_X + SIDE_BOX_W / 2 + 20;
 
   const hasOtherSources = otherSourcesIdentified > 0;
   const screened = includedSources + excludedSources;
@@ -83,10 +103,7 @@ export function PrismaFlowDiagram({
     y,
     w: SIDE_BOX_W,
     h: SIDE_BOX_H,
-    lines: [
-      "Identified via other sources",
-      `(n = ${otherSourcesIdentified})`,
-    ],
+    lines: ["Identified via other sources", `(n = ${otherSourcesIdentified})`],
   };
 
   y += BOX_H + GAP_Y;
@@ -95,10 +112,7 @@ export function PrismaFlowDiagram({
     y,
     w: BOX_W,
     h: BOX_H,
-    lines: [
-      "After duplicates removed",
-      `(n = ${totalSources})`,
-    ],
+    lines: ["After duplicates removed", `(n = ${totalSources})`],
   };
 
   y += BOX_H + GAP_Y;
@@ -107,42 +121,31 @@ export function PrismaFlowDiagram({
     y,
     w: BOX_W,
     h: BOX_H,
-    lines: [
-      "Records screened",
-      `(n = ${screened})`,
-    ],
+    lines: ["Records screened", `(n = ${screened})`],
   };
   const box3side: BoxConfig = {
     x: SIDE_X,
     y: box3.y,
     w: SIDE_BOX_W,
-    h: SIDE_BOX_H,
-    lines: [
-      "Records excluded",
-      `(n = ${excludedSources})`,
-    ],
+    h: SIDE_BOX_H + (reasons.length > 0 ? reasons.length * REASON_LINE_H + 8 : 0),
+    lines: ["Records excluded", `(n = ${excludedSources})`],
+    items: reasons.map(reasonLine),
   };
 
-  y += BOX_H + GAP_Y;
+  y += Math.max(BOX_H, box3side.h) + GAP_Y;
   const box4: BoxConfig = {
     x: CENTER_X,
     y,
     w: BOX_W,
     h: BOX_H,
-    lines: [
-      "Records included",
-      `(n = ${includedSources})`,
-    ],
+    lines: ["Records included", `(n = ${includedSources})`],
   };
   const box4side: BoxConfig = {
     x: SIDE_X,
     y: box4.y,
     w: SIDE_BOX_W,
     h: SIDE_BOX_H,
-    lines: [
-      "Awaiting classification",
-      `(n = ${awaitingClassification})`,
-    ],
+    lines: ["Awaiting classification", `(n = ${awaitingClassification})`],
   };
 
   y += BOX_H + GAP_Y;
@@ -151,19 +154,31 @@ export function PrismaFlowDiagram({
     y,
     w: BOX_W,
     h: BOX_H,
-    lines: [
-      "Studies with classifications",
-      `(n = ${classifiedSources})`,
-    ],
+    lines: ["Studies with classifications", `(n = ${classifiedSources})`],
   };
 
   const viewH = y + BOX_H + 20;
 
   // Stage label positions (left side)
   const stageLabels = [
-    { label: "Identification", color: STAGE_COLORS.identification, y1: box1.y - 6, y2: box2.y + BOX_H + 6 },
-    { label: "Screening", color: STAGE_COLORS.screening, y1: box3.y - 6, y2: box3.y + BOX_H + 6 },
-    { label: "Classification", color: STAGE_COLORS.classification, y1: box4.y - 6, y2: box4.y + BOX_H + 6 },
+    {
+      label: "Identification",
+      color: STAGE_COLORS.identification,
+      y1: box1.y - 6,
+      y2: box2.y + BOX_H + 6,
+    },
+    {
+      label: "Screening",
+      color: STAGE_COLORS.screening,
+      y1: box3.y - 6,
+      y2: box3.y + Math.max(BOX_H, box3side.h) + 6,
+    },
+    {
+      label: "Classification",
+      color: STAGE_COLORS.classification,
+      y1: box4.y - 6,
+      y2: box4.y + BOX_H + 6,
+    },
     { label: "Included", color: STAGE_COLORS.included, y1: box5.y - 6, y2: box5.y + BOX_H + 6 },
   ];
 
@@ -188,14 +203,7 @@ export function PrismaFlowDiagram({
         aria-label="PRISMA flow diagram showing source screening stages"
       >
         <defs>
-          <marker
-            id="arrowhead"
-            markerWidth="8"
-            markerHeight="6"
-            refX="8"
-            refY="3"
-            orient="auto"
-          >
+          <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
             <path d="M0,0 L8,3 L0,6 Z" fill="#94a3b8" />
           </marker>
         </defs>
@@ -203,14 +211,7 @@ export function PrismaFlowDiagram({
         {/* Stage labels on the left */}
         {stageLabels.map((s) => (
           <g key={s.label}>
-            <rect
-              x={16}
-              y={s.y1}
-              width={4}
-              height={s.y2 - s.y1}
-              rx={2}
-              fill={s.color}
-            />
+            <rect x={16} y={s.y1} width={4} height={s.y2 - s.y1} rx={2} fill={s.color} />
             <text
               x={26}
               y={(s.y1 + s.y2) / 2}
@@ -261,6 +262,53 @@ export function PrismaFlowDiagram({
         <FlowBox config={box4side} variant="muted" />
         <FlowBox config={box5} variant="success" />
       </svg>
+      {reasons.length > 0 && (
+        <ExclusionReasonsTable reasons={allReasons} excluded={excludedSources} />
+      )}
+    </div>
+  );
+}
+
+/** The reasons in full, with how many papers each criterion excluded at all. */
+function ExclusionReasonsTable({
+  reasons,
+  excluded,
+}: {
+  reasons: ExclusionReason[];
+  excluded: number;
+}) {
+  return (
+    <div className="mt-4 text-sm">
+      <table className="w-full">
+        <thead>
+          <tr className="text-left text-muted-foreground border-b">
+            <th className="py-1 pr-2 font-medium">Reason for exclusion</th>
+            <th className="py-1 px-2 font-medium text-right whitespace-nowrap">First reason</th>
+            <th className="py-1 pl-2 font-medium text-right whitespace-nowrap">Excluded by it</th>
+          </tr>
+        </thead>
+        <tbody>
+          {reasons.map((reason) => (
+            <tr key={reason.key} className="border-b last:border-0 align-top">
+              <td className="py-1 pr-2">
+                {reason.label && <span className="font-medium mr-1">{reason.label}</span>}
+                {reason.text}
+                {reason.earlierWording && (
+                  <span className="text-muted-foreground"> (an earlier wording)</span>
+                )}
+              </td>
+              <td className="py-1 px-2 text-right tabular-nums">{reason.papers}</td>
+              <td className="py-1 pl-2 text-right tabular-nums">{reason.excludedBy}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted-foreground mt-2">
+        Each of the {excluded} excluded papers counts once, under the first criterion that excluded
+        it in the order I1, I2, ..., E1, E2, ... in its stored analysis (the full-text one where it
+        ran). &quot;Excluded by it&quot; counts every paper the criterion excluded, so a paper
+        failing several criteria counts under each. Undecided criteria exclude nothing.
+      </p>
     </div>
   );
 }
@@ -298,7 +346,11 @@ function FlowBox({
         <text
           key={i}
           x={config.x}
-          y={config.y + config.h / 2 + (i - (config.lines.length - 1) / 2) * 16}
+          y={
+            config.items?.length
+              ? config.y + 18 + i * 16
+              : config.y + config.h / 2 + (i - (config.lines.length - 1) / 2) * 16
+          }
           textAnchor="middle"
           dominantBaseline="central"
           fontSize={12}
@@ -306,6 +358,19 @@ function FlowBox({
           fill={text}
         >
           {line}
+        </text>
+      ))}
+      {config.items?.map((item, i) => (
+        <text
+          key={`item-${i}`}
+          x={config.x - config.w / 2 + 10}
+          y={config.y + SIDE_BOX_H + 4 + i * REASON_LINE_H}
+          textAnchor="start"
+          dominantBaseline="central"
+          fontSize={10.5}
+          fill={text}
+        >
+          {item}
         </text>
       ))}
     </g>

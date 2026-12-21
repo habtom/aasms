@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { SummaryStats, FacetCoverage, VenueCount } from "@/types/analysis";
 import { SourceStatus, Decision, SourceCategory } from "@prisma/client";
+import { getExclusionReasons } from "./exclusion-reasons";
 
 /**
  * Get summary statistics for a study
@@ -26,10 +27,7 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     prisma.source.count({
       where: {
         studyId,
-        OR: [
-          { finalDecision: Decision.EXCLUDE },
-          { status: SourceStatus.EXCLUDED },
-        ],
+        OR: [{ finalDecision: Decision.EXCLUDE }, { status: SourceStatus.EXCLUDED }],
       },
     }),
     prisma.source.count({
@@ -145,6 +143,14 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     }),
   );
 
+  // The diagram shows its counts without reasons rather than fail on them
+  const exclusionReasons = await getExclusionReasons(studyId)
+    .then((r) => r.reasons)
+    .catch((error) => {
+      console.error("[summary] exclusion reasons could not be read", error);
+      return null;
+    });
+
   const totalRecordsIdentified = importBatchAgg._sum.totalRecords ?? totalSources;
   const duplicatesRemoved = importBatchAgg._sum.duplicates ?? 0;
 
@@ -163,6 +169,7 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
       totalRecordsIdentified,
       duplicatesRemoved,
       otherSourcesIdentified,
+      exclusionReasons,
     },
   };
 }

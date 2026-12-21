@@ -101,6 +101,12 @@ jobs:
             --to-schema-datamodel prisma/schema.prisma \
             --shadow-database-url "$SHADOW_DATABASE_URL" \
             --exit-code
+      - name: Run the tests that need a database
+        # Files named *.db.test.ts are skipped elsewhere; here they run against the
+        # migrated database
+        run: |
+          npx prisma generate
+          TEST_DATABASE_URL="$DATABASE_URL" npx vitest run .db.test.
 
   containers:
     name: Whole app in containers
