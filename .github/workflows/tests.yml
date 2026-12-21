@@ -148,6 +148,17 @@ jobs:
             -H "Content-Type: application/json" -d '{"title": "Container check"}'
           curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
           curl -fsS http://localhost:3000/ -o /dev/null
+          # The setup check finds the database, the file store and the python service
+          curl -fsS http://localhost:3000/api/setup-check -o setup.json
+          python3 - <<'PY'
+          import json
+          checks = {c["id"]: c for c in json.load(open("setup.json"))["checks"]}
+          for part in ("database", "files"):
+              assert checks[part]["status"] == "ok", checks[part]
+          assert "service" not in checks, checks.get("service")
+          print("Setup check:", {k: c["status"] for k, c in checks.items()})
+          PY
+          curl -fsS -X POST http://localhost:3000/api/setup-check/models > /dev/null
       - name: Export a study and import it again
         run: |
           set -euo pipefail

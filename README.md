@@ -21,6 +21,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Configure classification schemas with facets and categories
 - **Search Protocol**: record each database search (query string, date, publication date range, number of hits, notes) and link it to its import
 - Track study progress and status
+- **Setup check** (header, and the foot of the sidebar): database, file store, python service, code versions, API keys, each model with its settings, price and rate limits, and open-access PDF settings, with what to do where something is off. "Test the models" makes one small call to each model, shows which model version answered and reads your account's rate limits
 - **Export and import a whole study** as one ZIP file, for example to move it from your computer to a team server (see [Moving a Study](#moving-a-study-export-and-import))
 
 ### 📥 Source Management

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from src.core.llm_provider import available_providers, get_llm_provider, resolve_provider_name
 from src.core.version import code_version, screening_config
 from src.services.screening_estimate import estimate_screening
+from src.services.setup_check import setup_report, test_models
 
 router = APIRouter()
 
@@ -68,6 +69,21 @@ async def post_screening_estimate(request: ScreeningEstimateRequest):
         measured=[m.model_dump() for m in request.measured],
         measured_seconds_per_paper=request.measured_seconds_per_paper,
     )
+
+
+@router.get("/setup-check")
+async def get_setup_check():
+    """Keys present, models with their prices and rate limits, PDF retrieval keys.
+
+    Calls no model and returns no key, only whether one is set.
+    """
+    return setup_report()
+
+
+@router.post("/setup-check/models")
+async def post_setup_check_models():
+    """One small call to each model of the screening, with its answer, time and tokens."""
+    return await test_models()
 
 
 @router.get("/test-llm")

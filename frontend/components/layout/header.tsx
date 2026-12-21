@@ -15,8 +15,13 @@ export function Header({ rightContent }: HeaderProps) {
           SMS Assistant
         </Link>
 
-        {/* Right: Study title + badge or other content */}
-        {rightContent && <div className="flex items-center">{rightContent}</div>}
+        {/* Right: Study title + badge or other content, and the setup check */}
+        <div className="flex items-center gap-4">
+          {rightContent && <div className="flex items-center">{rightContent}</div>}
+          <Link href="/setup" className="text-sm text-muted-foreground hover:text-foreground">
+            Setup check
+          </Link>
+        </div>
       </div>
     </header>
   );

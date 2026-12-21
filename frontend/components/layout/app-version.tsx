@@ -45,7 +45,10 @@ export function AppVersion() {
       )}
       <p title="The code commit this installation runs. It is stored with every screening run.">
         Version {frontend.commit ?? "unknown"}
-        {date && ` (${date})`}
+        {date && ` (${date})`} ·{" "}
+        <a href="/setup" className="underline">
+          Setup check
+        </a>
       </p>
       {warnings.map((warning) => (
         <p key={warning} className="flex gap-1 text-amber-700 dark:text-amber-400">

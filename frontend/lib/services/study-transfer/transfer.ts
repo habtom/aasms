@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { frontendVersion } from "@/lib/app-version";
+import { appliedMigrations } from "@/lib/db-migrations";
 import {
   getFileMetadata,
   listFiles,
@@ -70,18 +71,7 @@ type Delegate = any;
 const delegate = (client: unknown, model: string): Delegate =>
   (client as Record<string, Delegate>)[delegateName(model)];
 
-/** The migrations applied to this database, in order; null when they cannot be read. */
-export async function appliedMigrations(): Promise<string[] | null> {
-  try {
-    const rows = await prisma.$queryRaw<{ migration_name: string }[]>`
-      SELECT migration_name FROM "_prisma_migrations"
-      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-      ORDER BY migration_name`;
-    return rows.map((r) => r.migration_name);
-  } catch {
-    return null;
-  }
-}
+export { appliedMigrations };
 
 /** Every row of a study in every table, read as one consistent snapshot. */
 export async function readStudyRows(studyId: string): Promise<Map<string, Row[]>> {
