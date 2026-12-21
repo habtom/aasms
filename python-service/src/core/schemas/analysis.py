@@ -108,6 +108,9 @@ class InclusionAnalysisResponse(BaseModel):
     # Voting-specific fields
     voting_enabled: bool = Field(default=False, alias="votingEnabled")
     voting_summary: VotingSummary | None = Field(default=None, alias="votingSummary")
+    # Calls and tokens per model: provider, model, calls, input_tokens, output_tokens,
+    # reasoning_tokens
+    usage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class InclusionAnalysisTextRequest(BaseModel):

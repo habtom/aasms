@@ -18,6 +18,7 @@ from tenacity import (
 
 from src.core.config import settings
 from src.core.rate_limiter import get_anthropic_limiter, get_gemini_limiter, get_openai_limiter
+from src.core.usage import record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +297,13 @@ async def _generate_json_claude(
         max_tokens=max_tokens,
         temperature=temperature,
     )
+    usage = getattr(msg, "usage", None)
+    record_usage(
+        "claude",
+        model_name,
+        getattr(usage, "input_tokens", 0),
+        getattr(usage, "output_tokens", 0),
+    )
     content = msg.content[0].text if msg.content else "{}"
     logger.info(f"raw_llm_response_preview: {content[:500]}...")
     try:
@@ -350,6 +358,16 @@ async def _generate_json_openai(
         kwargs["reasoning"] = {"effort": effort}
 
     resp = await client.responses.create(**kwargs)
+
+    # Output tokens include the reasoning tokens, which are billed as output
+    usage = getattr(resp, "usage", None)
+    record_usage(
+        "openai",
+        model_name,
+        getattr(usage, "input_tokens", 0),
+        getattr(usage, "output_tokens", 0),
+        getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", 0),
+    )
 
     if getattr(resp, "error", None):
         logger.error(f"OpenAI Response API returned error: {resp.error}")
@@ -451,6 +469,15 @@ async def _generate_json_gemini(
         response = await asyncio.to_thread(_sync_generate)
         text = response.text if hasattr(response, "text") else ""
         usage = getattr(response, "usage_metadata", None)
+        # Thinking tokens are billed as output but reported apart from the reply
+        thoughts = getattr(usage, "thoughts_token_count", None) or 0
+        record_usage(
+            "gemini",
+            model_name,
+            getattr(usage, "prompt_token_count", 0),
+            (getattr(usage, "candidates_token_count", None) or 0) + thoughts,
+            thoughts,
+        )
         if usage:
             logger.info(
                 f"gemini usage: model={model_name} "

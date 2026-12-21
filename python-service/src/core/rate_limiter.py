@@ -36,6 +36,12 @@ PROVIDER_RATE_LIMITS: dict[str, dict[str, tuple[int, int]]] = {
 }
 
 
+def rate_limits(provider: str, model_name: str) -> tuple[int, int]:
+    """Requests and tokens per minute allowed for a model ("openai", "anthropic", "gemini")."""
+    provider_limits = PROVIDER_RATE_LIMITS.get(provider, PROVIDER_RATE_LIMITS["openai"])
+    return provider_limits.get(model_name, provider_limits["default"])
+
+
 class ProviderRateLimiter:
     """Rate limiter for a single provider."""
 
@@ -44,8 +50,7 @@ class ProviderRateLimiter:
         self.model_name = model_name
 
         # Get limits for this provider
-        provider_limits = PROVIDER_RATE_LIMITS.get(provider, PROVIDER_RATE_LIMITS["openai"])
-        rpm, tpm = provider_limits.get(model_name, provider_limits["default"])
+        rpm, tpm = rate_limits(provider, model_name)
 
         logger.info(
             f"RateLimiter[{provider}]: Configured for '{model_name}' -> {rpm} RPM, {tpm} TPM"

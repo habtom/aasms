@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # one call, so the document is sent once per provider instead of once per criterion.
     # Off by default until its decisions have been compared with per-criterion screening.
     screening_batch_criteria: bool = False
+    # Corrections and additions to the list prices in src/core/pricing.py, as JSON:
+    # {"model-id": [input, output]} in USD per million tokens
+    model_prices: str = ""
 
     # Open-access PDF retrieval
     # Unpaywall requires a contact email; OpenAlex uses it for its polite pool.

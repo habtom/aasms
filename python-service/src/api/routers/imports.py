@@ -59,6 +59,8 @@ class RelevanceCheckResult(BaseModel):
     exclusion_criteria: list[dict[str, Any]] = []
     voting_enabled: bool = False
     voting_summary: dict[str, Any] | None = None
+    # Calls and tokens per model
+    usage: list[dict[str, Any]] = []
 
 
 class ProcessBatchStreamRequest(BaseModel):

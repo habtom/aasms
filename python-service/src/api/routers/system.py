@@ -1,9 +1,44 @@
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from src.core.llm_provider import available_providers, get_llm_provider, resolve_provider_name
 from src.core.version import code_version, screening_config
+from src.services.screening_estimate import estimate_screening
 
 router = APIRouter()
+
+
+class EstimatePaper(BaseModel):
+    """A paper as the screening would send it."""
+
+    title: str = ""
+    abstract: str | None = None
+    venue: str | None = None
+    publication_date: str | None = None
+    # Full text: characters of text the analysis will read, when they are known
+    text_chars: int | None = None
+    has_pdf: bool = False
+
+
+class MeasuredUsage(BaseModel):
+    """One model's usage in earlier runs of the same kind."""
+
+    model: str
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class ScreeningEstimateRequest(BaseModel):
+    stage: Literal["screening", "full_text"] = "screening"
+    papers: list[EstimatePaper] = []
+    research_questions: list[str] = []
+    inclusion_criteria: list[str] = []
+    exclusion_criteria: list[str] = []
+    measured: list[MeasuredUsage] = []
+    measured_seconds_per_paper: float | None = None
 
 
 @router.get("/version")
@@ -16,6 +51,23 @@ async def version():
 async def get_screening_config():
     """The code version, models, mode and prompt fingerprint a screening would use now."""
     return {"version": code_version(), **screening_config()}
+
+
+@router.post("/screening-estimate")
+async def post_screening_estimate(request: ScreeningEstimateRequest):
+    """What screening these papers should cost and take with the set-up of now.
+
+    Renders the prompts and counts them; no model is called.
+    """
+    return estimate_screening(
+        papers=[paper.model_dump() for paper in request.papers],
+        research_questions=request.research_questions,
+        inclusion_criteria=request.inclusion_criteria,
+        exclusion_criteria=request.exclusion_criteria,
+        stage=request.stage,
+        measured=[m.model_dump() for m in request.measured],
+        measured_seconds_per_paper=request.measured_seconds_per_paper,
+    )
 
 
 @router.get("/test-llm")

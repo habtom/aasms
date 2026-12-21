@@ -12,6 +12,7 @@ from pathlib import Path
 
 from src.core.config import settings
 from src.core.llm_provider import resolve_provider_name, voting_available
+from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +95,8 @@ def _model_entry(provider: str, model: str) -> dict:
         "provider": provider,
         "model": model,
         "temperature": 0.1 if takes_temperature else None,
+        # USD per million input and output tokens; None when the price is not known
+        "price": model_price(model),
     }
     effort = settings.openai_reasoning_effort.strip()
     if provider == "openai" and effort and model.startswith(("gpt-5", "o1", "o3", "o4")):
@@ -130,4 +133,5 @@ def screening_config() -> dict:
         "models": models,
         "prompt_fingerprint": prompt_fingerprint(),
         "test_mode": settings.e2e_test_mode,
+        "prices_as_of": PRICES_AS_OF,
     }

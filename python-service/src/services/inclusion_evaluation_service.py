@@ -14,6 +14,7 @@ from src.core.config import settings
 from src.core.context_cache import initialize_context, normalize_criteria
 from src.core.llm_provider import LLMProvider, get_voting_providers, voting_available
 from src.core.prompts import build_per_criterion_prompt
+from src.core.usage import measure_usage
 from src.services.multi_llm_voting_service import (
     AggregatedVote,
     MultiLLMVotingService,
@@ -64,6 +65,8 @@ def screening_result(evaluation: dict[str, Any]) -> dict[str, Any]:
         # Kept with the paper, so that split votes and failed votes stay visible
         "voting_enabled": evaluation.get("voting_enabled", False),
         "voting_summary": evaluation.get("voting_summary"),
+        # Calls and tokens per model, for the cost of the run
+        "usage": evaluation.get("usage") or [],
     }
 
 
@@ -217,23 +220,27 @@ class InclusionEvaluationService:
 
         Returns:
             Dictionary containing recommendation, reasoning, per-criterion results,
-            and voting details if voting was used.
+            voting details if voting was used, and "usage": the calls and tokens of
+            each model this evaluation used.
         """
-        if self.use_voting and self.voting_service:
-            return await self._evaluate_with_voting(
-                source_content=source_content,
-                inclusion_criteria=inclusion_criteria,
-                exclusion_criteria=exclusion_criteria,
-                research_questions=research_questions,
-            )
-        else:
-            return await self._evaluate_single_llm(
-                source_content=source_content,
-                inclusion_criteria=inclusion_criteria,
-                exclusion_criteria=exclusion_criteria,
-                research_questions=research_questions,
-                previous_response_id=previous_response_id,
-            )
+        with measure_usage() as meter:
+            if self.use_voting and self.voting_service:
+                result = await self._evaluate_with_voting(
+                    source_content=source_content,
+                    inclusion_criteria=inclusion_criteria,
+                    exclusion_criteria=exclusion_criteria,
+                    research_questions=research_questions,
+                )
+            else:
+                result = await self._evaluate_single_llm(
+                    source_content=source_content,
+                    inclusion_criteria=inclusion_criteria,
+                    exclusion_criteria=exclusion_criteria,
+                    research_questions=research_questions,
+                    previous_response_id=previous_response_id,
+                )
+        result["usage"] = meter.as_list()
+        return result
 
     async def _evaluate_with_voting(
         self,

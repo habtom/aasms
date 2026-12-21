@@ -3,6 +3,7 @@
 import re
 
 from src.core.llm_provider import LLMProvider
+from src.core.usage import record_usage
 
 # Criterion lines of the batched screening prompt: "I1. ...", "E2. ..."
 _CRITERION_ID_LINE = re.compile(r"^([IE]\d+)\. ", re.MULTILINE)
@@ -47,6 +48,8 @@ class FakeProvider(LLMProvider):
         self.call_count += 1
         if self._should_raise:
             raise self._should_raise
+        # Made-up usage, so that runs in test mode record tokens as real ones do
+        record_usage("fake", "fake", len(prompt or "") // 4, 40)
         if self._responses:
             return self._responses.pop(0)
 

@@ -239,6 +239,7 @@ async def _run_inclusion_analysis(
         context_response_id=inclusion_results.get("context_response_id"),
         voting_enabled=inclusion_results.get("voting_enabled", False),
         voting_summary=voting_summary,
+        usage=inclusion_results.get("usage") or [],
     )
 
     logger.info(

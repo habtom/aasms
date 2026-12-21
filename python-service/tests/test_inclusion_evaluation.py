@@ -387,6 +387,7 @@ async def test_result_contains_expected_keys(fake_provider):
         "voting_enabled",
         "voting_summary",
         "needs_review",
+        "usage",
     }
     assert set(result.keys()) == expected_keys
 
@@ -440,6 +441,7 @@ def test_screening_result_carries_the_review_flag():
         "exclusion_criteria": [],
         "voting_enabled": False,
         "voting_summary": None,
+        "usage": [],
     }
 
 
