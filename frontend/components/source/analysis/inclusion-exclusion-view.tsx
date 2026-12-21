@@ -18,6 +18,7 @@ import {
 import { AnalysisData, CriterionEval, VoteDetail, VotingDetails, VotingSummary } from "./types";
 import { cn } from "@/lib/utils";
 import { analysisVerdict, criterionAgreementLabel } from "@/lib/screening-outcome";
+import { plainVerdict } from "@/lib/plain-verdict";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // ============ Data Normalization ============
@@ -568,6 +569,13 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
   }, [votingSummary]);
 
   const verdict = analysisVerdict(inclusionRecommendation, inclusionCriteria, exclusionCriteria);
+  const plain = loading
+    ? null
+    : plainVerdict(
+        inclusionRecommendation,
+        inclusionCriteria.map((c) => ({ ...c, votingDetails: c.normalizedVotingDetails })),
+        exclusionCriteria.map((c) => ({ ...c, votingDetails: c.normalizedVotingDetails })),
+      );
 
   return (
     <CardContent className="space-y-6 pt-6">
@@ -607,6 +615,11 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
               Confidence: {(confidenceScore * 100).toFixed(0)}%
             </span>
           </div>
+          {plain && (
+            <p className="text-sm leading-relaxed max-w-prose pt-1" data-testid="plain-verdict">
+              {plain}
+            </p>
+          )}
         </div>
 
         {/* Confidence Bar (Visual) */}
