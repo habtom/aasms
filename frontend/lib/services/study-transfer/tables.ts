@@ -18,6 +18,7 @@ const byParameters = (studyId: string) => ({ parameters: { studyId } });
 const byFacet = (studyId: string) => ({ facet: { studyId } });
 const bySource = (studyId: string) => ({ source: { studyId } });
 const byAnalysis = (studyId: string) => ({ analysis: { source: { studyId } } });
+const byCheck = (studyId: string) => ({ check: { studyId } });
 
 export const STUDY_TABLES: StudyTable[] = [
   { model: "Study", where: (studyId) => ({ id: studyId }) },
@@ -44,6 +45,8 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "PersonDecision", where: bySource },
   { model: "ReferenceDecision", where: byStudy },
   { model: "KnownPaper", where: byStudy },
+  { model: "StabilityCheck", where: byStudy },
+  { model: "StabilityPaper", where: byCheck },
 ];
 
 export type DmmfModel = Prisma.DMMF.Model;

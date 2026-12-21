@@ -6,6 +6,7 @@ import { StudyLayout } from "@/components/layout/study-layout";
 import { ScreeningRuns, type RunRecord } from "@/components/screening/screening-runs";
 import { ScreeningEvaluation } from "@/components/screening/screening-evaluation";
 import { SearchCheck } from "@/components/screening/search-check";
+import { StabilityCheck } from "@/components/screening/stability-check";
 
 interface RunsResponse {
   study: { id: string; title: string; status: string };
@@ -13,8 +14,9 @@ interface RunsResponse {
 }
 
 /**
- * The record of the screening: every run and, below it, how it compares with people
- * and whether the search found the papers known to be relevant.
+ * The record of the screening: every run and, below it, how it compares with people,
+ * how stable its verdicts are, and whether the search found the papers known to be
+ * relevant.
  */
 export default function ScreeningPage() {
   const params = useParams();
@@ -40,12 +42,13 @@ export default function ScreeningPage() {
         <div>
           <h1 className="text-2xl font-bold">Screening</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            What each screening ran with, how it compares with a person&apos;s decisions, and
-            whether the search found the papers known to be relevant
+            What each screening ran with, how it compares with a person&apos;s decisions, how stable
+            its verdicts are, and whether the search found the papers known to be relevant
           </p>
         </div>
         <ScreeningRuns studyId={studyId} runs={data?.runs} isLoading={isLoading} />
         <ScreeningEvaluation studyId={studyId} />
+        <StabilityCheck studyId={studyId} />
         <SearchCheck studyId={studyId} />
       </div>
     </StudyLayout>

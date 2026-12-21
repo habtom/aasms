@@ -70,6 +70,7 @@ const TRIGGER_LABEL: Record<string, string> = {
   resume: "Resumed",
   single: "One paper",
   full_text: "Full text",
+  stability: "Stability check",
 };
 
 const STATUS_STYLE: Record<RunRecord["status"], string> = {

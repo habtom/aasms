@@ -28,6 +28,7 @@ model Study {
   screeningRuns           ScreeningRun[]
   referenceDecisions      ReferenceDecision[]
   knownPapers             KnownPaper[]
+  stabilityChecks         StabilityCheck[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -221,6 +222,7 @@ model Source {
   auditNote              String?
   auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
   referenceDecisions     ReferenceDecision[]
+  stabilityPapers        StabilityPaper[]
 
   @@index([studyId])
   @@index([status])
@@ -330,6 +332,47 @@ model KnownPaper {
   @@index([studyId])
 }
 
+// A stability check: a random sample of screened papers screened once more with the
+// set-up of the day, to see how often the verdicts and the votes change. The papers
+// are not changed: the second results are kept here, next to a copy of the first.
+model StabilityCheck {
+  id                 String           @id @default(uuid())
+  studyId            String
+  seed               Int
+  sampleSize         Int
+  // The screened papers it was drawn from: those the screening passed on (kept or
+  // left for review) and those it excluded. Half the sample comes from each.
+  passedOnPopulation Int
+  excludedPopulation Int
+  runId              String?          // the screening run of the second screening
+  status             String           @default("DRAWN") // DRAWN, RUNNING, FINISHED, STOPPED
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  startedBy          String?          // ORCID iD of who drew it, on a server with sign-in
+  study              Study            @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  papers             StabilityPaper[]
+
+  @@index([studyId])
+}
+
+// One paper of a stability check: the screening's stored result and the second one
+model StabilityPaper {
+  id            String            @id @default(uuid())
+  checkId       String
+  sourceId      String
+  firstVerdict  ScreeningVerdict  // the stored verdict of the title and abstract screening
+  firstResult   Json?             // its criteria, compact: met, not met or undecided, and each vote
+  secondVerdict ScreeningVerdict?
+  secondResult  Json?
+  error         String?           // why the second screening of this paper failed
+  screenedAt    DateTime?
+  check         StabilityCheck    @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  source        Source            @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([checkId, sourceId])
+  @@index([sourceId])
+}
+
 model PersonDecision {
   id         String        @id @default(uuid())
   sourceId   String
@@ -349,7 +392,7 @@ model ScreeningRun {
   studyId        String
   importBatchId  String?
   stage          AnalysisStage
-  trigger        String        // import, resume, single (one paper), full_text
+  trigger        String        // import, resume, single (one paper), full_text, stability
   startedBy      String?       // ORCID iD of who started it, on a server with sign-in
   status         RunStatus     @default(RUNNING)
   startedAt      DateTime      @default(now())
