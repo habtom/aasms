@@ -32,7 +32,7 @@ test.describe("Source Import", () => {
 
     // Verify preview shows parsed sources
     await expect(
-      page.getByText(/Succesfully parsed 3 sources/),
+      page.getByText(/Successfully parsed 3 sources/),
     ).toBeVisible();
     await expect(
       page.getByText("A Systematic Mapping Study on Microservice"),

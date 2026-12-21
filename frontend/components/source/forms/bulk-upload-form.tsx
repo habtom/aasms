@@ -218,7 +218,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
           <div className="space-y-4">
             <Alert>
               <CheckCircle2 className="h-4 w-4 text-green-600" />
-              <AlertTitle>Succesfully parsed {previewData.length} sources</AlertTitle>
+              <AlertTitle>Successfully parsed {previewData.length} sources</AlertTitle>
               <AlertDescription>
                 Please review the list below. If everything looks correct, click &quot;Start
                 Import&quot;.
