@@ -102,6 +102,8 @@ test.describe("Screening", () => {
       abstract: "Abstract.",
     });
 
+    // The table leaves the authors out where there is no room for them
+    await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto(`/studies/${study.id}/sources`);
 
     // Verify column headers are present
