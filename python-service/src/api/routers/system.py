@@ -7,6 +7,7 @@ from src.core.llm_provider import available_providers, get_llm_provider, resolve
 from src.core.prompt_texts import prompt_texts
 from src.core.version import classification_config, code_version, screening_config
 from src.services.classification_estimate import estimate_classification
+from src.services.model_offers import switched_off
 from src.services.screening_estimate import estimate_screening
 from src.services.setup_check import setup_report, test_models
 
@@ -32,6 +33,13 @@ class MeasuredUsage(BaseModel):
     calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+
+
+async def with_models_there(estimate: dict[str, Any]) -> dict[str, Any]:
+    """The estimate, unless one of its models is no longer offered."""
+    if not estimate["test_mode"] and (gone := await switched_off(estimate["models"])):
+        raise HTTPException(status_code=409, detail=gone)
+    return estimate
 
 
 class ScreeningEstimateRequest(BaseModel):
@@ -66,9 +74,10 @@ async def get_prompts():
 async def post_screening_estimate(request: ScreeningEstimateRequest):
     """What screening these papers should cost and take with the set-up of now.
 
-    Renders the prompts and counts them; no model is called.
+    Renders the prompts and counts them; no model is called. Refuses (409) when a provider
+    has switched one of the models off.
     """
-    return estimate_screening(
+    estimate = estimate_screening(
         papers=[paper.model_dump() for paper in request.papers],
         research_questions=request.research_questions,
         inclusion_criteria=request.inclusion_criteria,
@@ -77,6 +86,7 @@ async def post_screening_estimate(request: ScreeningEstimateRequest):
         measured=[m.model_dump() for m in request.measured],
         measured_seconds_per_paper=request.measured_seconds_per_paper,
     )
+    return await with_models_there(estimate)
 
 
 class ClassificationEstimateRequest(BaseModel):
@@ -97,9 +107,9 @@ async def get_classification_config(voting: bool = False):
 
 @router.post("/classification-estimate")
 async def post_classification_estimate(request: ClassificationEstimateRequest):
-    """What classifying these papers should cost and take. No model is called."""
+    """What classifying these papers should cost and take. As for a screening."""
     try:
-        return estimate_classification(
+        estimate = estimate_classification(
             papers=[paper.model_dump() for paper in request.papers],
             facets=request.facets,
             research_questions=request.research_questions,
@@ -110,15 +120,17 @@ async def post_classification_estimate(request: ClassificationEstimateRequest):
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    return await with_models_there(estimate)
 
 
 @router.get("/setup-check")
 async def get_setup_check():
     """Keys present, models with their prices and rate limits, PDF retrieval keys.
 
-    Calls no model and returns no key, only whether one is set.
+    Asks the providers whether they still offer the models, but calls none. Returns no key,
+    only whether one is set.
     """
-    return setup_report()
+    return await setup_report()
 
 
 @router.post("/setup-check/models")

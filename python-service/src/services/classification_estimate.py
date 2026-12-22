@@ -26,14 +26,13 @@ from src.services.reading_depth import (
     depths_for,
 )
 from src.services.screening_estimate import (
-    CHARS_PER_TOKEN,
-    DEFAULT_REASONING,
     FULL_TEXT_MAX_CHARS,
     LIMITER_KEYS,
-    REASONING_TOKENS,
     ZERO,
     Range,
     _call_seconds,
+    chars_per_token,
+    thinking_per_call,
 )
 
 # Tokens of the answer to one question, without a model's hidden reasoning
@@ -104,7 +103,7 @@ def estimate_classification(
     for entry in models:
         provider, model = entry.get("provider", ""), entry.get("model", "")
         price = entry.get("price", model_price(model))
-        per_token = CHARS_PER_TOKEN.get(provider, 4.0)
+        per_token = chars_per_token(provider, model)
         input_tokens = Range(
             *(
                 sum(chars * likely[i] for chars, _, likely in calls) / per_token * factor
@@ -119,9 +118,7 @@ def estimate_classification(
         elif provider == "fake":
             per_call, basis = [Range(40, 40, 40)] * len(calls), "default"
         else:
-            thinking = Range(*REASONING_TOKENS.get(provider, DEFAULT_REASONING)).scaled(
-                REASONING_FACTOR
-            )
+            thinking = thinking_per_call(provider, model).scaled(REASONING_FACTOR)
             per_call = [Range(*ANSWER_TOKENS).scaled(n).plus(thinking) for _, n, _ in calls]
             basis = "default"
         output_tokens = Range(

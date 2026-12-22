@@ -101,7 +101,7 @@ async def _call_openai(monkeypatch, effort: str):
     monkeypatch.setattr(llm_client.settings, "openai_reasoning_effort", effort)
 
     result = await llm_client._generate_json_openai(
-        model_name="gpt-5.4-mini-2026-03-17",
+        model_name="gpt-6.1-terra",
         prompt="screen this paper",
         temperature=0.1,
         max_tokens=200,
@@ -119,7 +119,7 @@ async def test_openai_reasoning_effort_is_sent_when_configured(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_openai_reasoning_effort_is_left_to_the_model_by_default(monkeypatch):
-    """Defaults differ by model (gpt-5.2 uses "none", gpt-5-pro only accepts "high")."""
+    """Defaults and accepted values differ by model."""
     fake = await _call_openai(monkeypatch, effort="")
     assert "reasoning" not in fake.request
 
@@ -157,16 +157,3 @@ async def test_generate_json_calls_leave_retries_to_tenacity(monkeypatch):
 
     assert result == {"ok": True}
     assert anthropic_options == {"max_retries": 0, "timeout": limit}
-
-
-def test_shared_sdk_clients_keep_their_own_retries(monkeypatch):
-    """pdf_service calls the shared clients without tenacity, so they keep SDK retries."""
-    import src.services.llm_client as llm_client
-
-    monkeypatch.setattr(llm_client.settings, "anthropic_api_key", "test-key")
-    monkeypatch.setattr(llm_client.settings, "openai_api_key", "test-key")
-    monkeypatch.setattr(llm_client, "_anthropic_client", None)
-    monkeypatch.setattr(llm_client, "_openai_client", None)
-
-    assert llm_client._get_anthropic_client().max_retries == 5
-    assert llm_client._get_openai_client().max_retries > 0

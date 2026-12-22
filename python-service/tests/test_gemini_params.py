@@ -95,7 +95,7 @@ def test_the_screening_set_up_records_what_gemini_is_sent(monkeypatch):
         "provider": "gemini",
         "model": "gemini-2.5-flash",
         "temperature": 0.1,
-        "price": {"input": 0.3, "output": 2.5},
+        "price": None,
         "thinking_budget": 512,
     }
 

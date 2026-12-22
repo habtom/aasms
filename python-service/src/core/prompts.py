@@ -92,7 +92,7 @@ HOW_TO_ANSWER = """How to answer:
 - "unclear": the text leaves it open, for example because the abstract does not say it or is missing. Do not guess: a person then looks at the paper.
 - If the criterion itself says what to answer when the text leaves it open, do that ("true" means yes, "false" means no).
 - quote: the words of the paper your answer rests on, copied exactly, from one place, at most 40 words. Leave it empty when no words settle the question.
-- reasoning: one or two sentences on why these words meet the criterion or not.
+- explanation: one or two sentences for the readers of the study on why the paper meets the criterion or not, or on what the text leaves open.
 - confidence: how sure you are of your answer, from 0.0 to 1.0."""
 
 
@@ -125,8 +125,8 @@ Paper:
 Reply with this JSON and nothing else:
 {{
   "quote": "the exact words, or empty",
-  "reasoning": "one or two sentences",
   "answer": "yes", "no" or "unclear",
+  "explanation": "one or two sentences",
   "confidence": 0.0 to 1.0
 }}
 """
@@ -180,8 +180,8 @@ Reply with JSON and nothing else, with exactly {total} evaluations, one per crit
     {{
       "id": "I1",
       "quote": "the exact words, or empty",
-      "reasoning": "one or two sentences",
       "answer": "yes", "no" or "unclear",
+      "explanation": "one or two sentences",
       "confidence": 0.0 to 1.0
     }}
   ]
@@ -193,7 +193,7 @@ Reply with JSON and nothing else, with exactly {total} evaluations, one per crit
 HOW_TO_CLASSIFY = """How to answer, for each id:
 - Judge only from the text of the paper above, not from anything else you know about it.
 - quote: the words of the paper your answer rests on, copied exactly, from one place, at most 40 words. Leave it empty when no words settle the question.
-- reasoning: one or two sentences on why these words lead to your answer.
+- explanation: one or two sentences for the readers of the study on why this is the answer, or on what the text leaves open.
 - confidence: how sure you are of your answer, from 0.0 to 1.0.
 - answer, for a facet with categories:
   "assigned": the paper fits at least one category by its definition. Give the ids in categories.
@@ -267,11 +267,11 @@ Reply with JSON and nothing else, with exactly {len(questions)} answers, one per
     {{
       "id": "{questions[0][0]}",
       "quote": "the exact words, or empty",
-      "reasoning": "one or two sentences",
       "answer": "one of the answers above",
       "categories": ["ids of the categories"],
       "keywords": [{{"keyword": "a concept", "quote": "the exact words"}}],
       "suggestion": "a missing category, or empty",
+      "explanation": "one or two sentences",
       "confidence": 0.0 to 1.0
     }}
   ]

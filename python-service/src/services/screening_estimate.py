@@ -18,6 +18,7 @@ from typing import Any
 
 from src.core.config import settings
 from src.core.llm_provider import resolve_provider_name
+from src.core.model_params import claude_legacy
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
 from src.core.rate_limiter import limits_with_sources
@@ -35,23 +36,26 @@ def concurrency(stage: str) -> int:
     return max(1, settings.full_text_concurrency)
 
 
-# Characters per token, roughly, for English text
-CHARS_PER_TOKEN = {"claude": 3.5, "openai": 4.0, "gemini": 4.0}
+def chars_per_token(provider: str, model: str) -> float:
+    """Characters per token, roughly, for English text."""
+    if provider == "claude":
+        return 3.5 if claude_legacy(model) else 2.7
+    return 4.0
+
 
 # Output tokens per call when no earlier run measured them, as (low, mid, high).
-# The reply to one criterion (JSON with a short reasoning) ...
+# The reply to one criterion (JSON with a short explanation) ...
 REPLY_TOKENS = {
     "claude": (120, 220, 400),
     "openai": (100, 200, 400),
     "gemini": (100, 200, 400),
 }
-# ... and the reasoning or thinking the model adds per call, billed as output.
-# Gemini's thinking budget is 512 tokens (llm_client); OpenAI's GPT-5 models reason
-# at their default effort unless OPENAI_REASONING_EFFORT is set.
+# ... and the thinking the model adds per call, billed as output. Claude and OpenAI think at
+# their default effort (OPENAI_REASONING_EFFORT sets another), Gemini at a low level.
 REASONING_TOKENS = {
-    "claude": (0, 0, 0),
+    "claude": (50, 350, 1200),
     "openai": (200, 700, 1600),
-    "gemini": (150, 350, 520),
+    "gemini": (150, 350, 700),
 }
 DEFAULT_REPLY = (100, 200, 400)
 DEFAULT_REASONING = (0, 300, 1500)
@@ -131,12 +135,17 @@ def _prompt_lengths(
     return lengths
 
 
-def _default_output_per_call(provider: str, batched: bool, criteria: int) -> Range:
+def thinking_per_call(provider: str, model: str) -> Range:
+    if provider == "claude" and claude_legacy(model):
+        return ZERO
+    return Range(*REASONING_TOKENS.get(provider, DEFAULT_REASONING))
+
+
+def _default_output_per_call(provider: str, model: str, batched: bool, criteria: int) -> Range:
     if provider == "fake":
         return Range(40, 40, 40)
     reply = Range(*REPLY_TOKENS.get(provider, DEFAULT_REPLY))
-    reasoning = Range(*REASONING_TOKENS.get(provider, DEFAULT_REASONING))
-    return (reply.scaled(criteria) if batched else reply).plus(reasoning)
+    return (reply.scaled(criteria) if batched else reply).plus(thinking_per_call(provider, model))
 
 
 def _measured_output_per_call(measured: list[dict[str, Any]], model: str) -> Range | None:
@@ -216,12 +225,12 @@ def estimate_screening(
         model = model_entry.get("model", "")
         price = model_entry.get("price", model_price(model))
 
-        input_mid = total_chars / CHARS_PER_TOKEN.get(provider, 4.0)
+        input_mid = total_chars / chars_per_token(provider, model)
         input_tokens = Range(input_mid * 0.85, input_mid, input_mid * 1.15)
         per_call = _measured_output_per_call(measured, model)
         basis = "measured" if per_call else "default"
         if per_call is None:
-            per_call = _default_output_per_call(provider, batched, criteria)
+            per_call = _default_output_per_call(provider, model, batched, criteria)
         output_tokens = per_call.scaled(calls)
 
         cost = None

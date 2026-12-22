@@ -18,9 +18,8 @@ def prices(monkeypatch):
 
 def test_a_model_with_a_date_suffix_takes_the_price_of_its_base_id(prices):
     assert pricing.model_price("claude-haiku-4-5-20251001") == {"input": 1.0, "output": 5.0}
-    assert pricing.model_price("gpt-5-mini-2025-08-07") == {"input": 0.25, "output": 2.0}
     assert pricing.model_price("gpt-5.2-2025-12-11") == {"input": 1.75, "output": 14.0}
-    assert pricing.model_price("gemini-3-flash-preview") == {"input": 0.5, "output": 3.0}
+    assert pricing.model_price("gpt-6.1-terra") == {"input": 1.0, "output": 5.0}
 
 
 def test_the_default_models_of_the_service_have_a_price(prices):
@@ -42,13 +41,13 @@ def test_an_unknown_model_has_no_price(prices):
     assert pricing.model_price("some-new-model") is None
     assert pricing.model_price(None) is None
     # Only a date is cut off, never more of the name
-    assert pricing.model_price("gpt-5-mini-extra") is None
+    assert pricing.model_price("gpt-6.1-terra-extra") is None
 
 
 def test_model_prices_corrects_and_adds_prices(prices):
-    prices('{"gpt-5-mini": [0.2, 1.6], "my-model": {"input": 0.1, "output": 0.4}}')
+    prices('{"gpt-5.2": [0.2, 1.6], "my-model": {"input": 0.1, "output": 0.4}}')
 
-    assert pricing.model_price("gpt-5-mini-2025-08-07") == {"input": 0.2, "output": 1.6}
+    assert pricing.model_price("gpt-5.2-2025-12-11") == {"input": 0.2, "output": 1.6}
     assert pricing.model_price("my-model") == {"input": 0.1, "output": 0.4}
     # The others keep their list price
     assert pricing.model_price("claude-haiku-4-5") == {"input": 1.0, "output": 5.0}
@@ -56,13 +55,13 @@ def test_model_prices_corrects_and_adds_prices(prices):
 
 def test_unusable_model_prices_are_ignored(prices):
     prices("not json")
-    assert pricing.model_price("gpt-5-mini") == {"input": 0.25, "output": 2.0}
+    assert pricing.model_price("gpt-6-luna") == {"input": 0.1, "output": 0.5}
 
     prices('["a list"]')
-    assert pricing.model_price("gpt-5-mini") == {"input": 0.25, "output": 2.0}
+    assert pricing.model_price("gpt-6-luna") == {"input": 0.1, "output": 0.5}
 
-    prices('{"gpt-5-mini": [-1, 2], "x": "free", "y": [1]}')
-    assert pricing.model_price("gpt-5-mini") == {"input": 0.25, "output": 2.0}
+    prices('{"gpt-6-luna": [-1, 2], "x": "free", "y": [1]}')
+    assert pricing.model_price("gpt-6-luna") == {"input": 0.1, "output": 0.5}
     assert pricing.model_price("x") is None
     assert pricing.model_price("y") is None
 

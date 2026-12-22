@@ -25,19 +25,20 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     google_api_key: str = ""
 
-    # Model configurations (big/small per provider)
-    claude_model: str = "claude-sonnet-4-5-20250929"
-    claude_small_model: str = "claude-haiku-4-5-20251001"
-    openai_model: str = "gpt-5.2-2025-12-11"
-    openai_small_model: str = "gpt-5-mini-2025-08-07"
-    # Gemini 3.6 Flash: stable (GA), Google's named replacement for gemini-3-flash-preview
-    gemini_model: str = "gemini-3.6-flash"
-    gemini_small_model: str = "gemini-3.6-flash"
-    # Thinking level of Gemini 3 and later models: minimal, low, medium or high. Low keeps
-    # the deliberation before the answer short, as the 512-token budget did for older
-    # models; empty leaves the model's own default (medium)
+    # The models: the small ones screen, the others classify. All are names of one fixed
+    # version. Chosen on 22 December 2026 for how long they stay: no provider had announced
+    # an end for any of them (Claude Haiku 5.5: not before October 2027, Claude Sonnet 5.5:
+    # not before September 2027). A run asks first whether a model is still offered.
+    claude_model: str = "claude-sonnet-5-5"
+    claude_small_model: str = "claude-haiku-5-5"
+    openai_model: str = "gpt-6.2-sol"
+    openai_small_model: str = "gpt-6.1-terra"
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_small_model: str = "gemini-3.8-flash"
+    # Thinking level of Gemini 3 and later models: low, medium or high (some also minimal).
+    # Low keeps the deliberation before the answer short; empty leaves the model's default
     gemini_thinking_level: str = "low"
-    # Reasoning effort for GPT-5 and o-series models (e.g. "low"); empty keeps each
+    # Reasoning effort for OpenAI's reasoning models (e.g. "low"); empty keeps each
     # model's default. Accepted values differ by model, so check before setting it.
     openai_reasoning_effort: str = ""
 

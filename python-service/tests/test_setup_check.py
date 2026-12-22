@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from src.core import rate_limiter
 from src.core.usage import record_usage
 from src.main import app
-from src.services import setup_check
+from src.services import model_offers, setup_check
 from src.services.screening_answers import ANSWER_SCHEMA
 
 client = TestClient(app)
@@ -23,17 +23,22 @@ CONFIG = {
 }
 
 
+LARGER = {"provider": "claude", "model": "claude-large", "temperature": None, "price": None}
+
+
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.setattr(rate_limiter, "_reported", {})
     monkeypatch.setattr(setup_check, "screening_config", lambda: CONFIG)
+    monkeypatch.setattr(setup_check, "classification_config", lambda voting: {"models": [LARGER]})
 
 
-def test_the_report_names_keys_but_never_shows_them(monkeypatch):
+@pytest.mark.asyncio
+async def test_the_report_names_keys_but_never_shows_them(monkeypatch):
     monkeypatch.setattr(setup_check.settings, "openai_api_key", "sk-secret")
     monkeypatch.setattr(setup_check.settings, "google_api_key", "")
 
-    report = setup_check.setup_report()
+    report = await setup_check.setup_report()
 
     assert report["keys"]["openai"] is True
     assert report["keys"]["google"] is False
@@ -43,10 +48,26 @@ def test_the_report_names_keys_but_never_shows_them(monkeypatch):
     assert report["models"][0]["limits"]["tokens"]["source"] in ("default", "setting")
 
 
+@pytest.mark.asyncio
+async def test_the_report_says_which_model_is_switched_off(monkeypatch):
+    async def ask(provider, model):
+        return {"gpt-5-mini": False, "claude-large": None}.get(model, True)
+
+    monkeypatch.setattr(model_offers, "_ask", ask)
+    monkeypatch.setattr(setup_check.settings, "openai_small_model", "gpt-5-mini")
+
+    report = await setup_check.setup_report()
+
+    openai, gemini = report["models"]
+    assert (openai["offered"], openai["setting"]) == (False, "OPENAI_SMALL_MODEL")
+    assert gemini["offered"] is True
+    assert report["classification_models"] == [{**LARGER, "offered": None, "setting": None}]
+
+
 GOOD = {
     "quote": "We present a planner that breaks a task into steps",
-    "reasoning": "It presents a planner for household robots.",
     "answer": "yes",
+    "explanation": "It presents a planner for household robots.",
     "confidence": 0.98,
 }
 

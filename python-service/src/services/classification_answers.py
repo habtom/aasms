@@ -21,13 +21,12 @@ FAILED = "failed"
 FACET_ANSWERS = (ASSIGNED, NONE_FITS, NOT_APPLICABLE, UNCLEAR)
 CONDITION_ANSWERS = ("yes", "no", UNCLEAR)
 
-# Evidence first, then the reasoning, then the answer: see ANSWER_SCHEMA of the screening
+# Evidence first, then the answer, then why: see ANSWER_SCHEMA of the screening
 CLASSIFICATION_SCHEMA: dict[str, Any] = {
     "answers": [
         {
             "id": "string",
             "quote": "string",
-            "reasoning": "string",
             "answer": {
                 "type": "string",
                 "enum": [*FACET_ANSWERS, "yes", "no"],
@@ -35,6 +34,7 @@ CLASSIFICATION_SCHEMA: dict[str, Any] = {
             "categories": ["string"],
             "keywords": [{"keyword": "string", "quote": "string"}],
             "suggestion": "string",
+            "explanation": "string",
             "confidence": "number",
         }
     ]
@@ -134,7 +134,7 @@ def read_facet_answer(
         answer=word,
         quote=quote,
         quote_found=quote_found(quote, source_content),
-        reasoning=_plain(reply.get("reasoning")),
+        reasoning=_plain(reply.get("explanation")),
         confidence=_confidence(reply.get("confidence", 0.5)),
     )
     if question["kind"] == "condition":

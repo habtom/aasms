@@ -59,9 +59,9 @@ async def test_stream_integration_real_service():
 @pytest.mark.parametrize(
     "reply, is_relevant, needs_review",
     [
-        ({"answer": "yes", "confidence": 0.9, "reasoning": "fits"}, True, False),
-        ({"answer": "no", "confidence": 0.9, "reasoning": "off topic"}, False, False),
-        ({"answer": "unclear", "confidence": 0.5, "reasoning": "not said"}, False, True),
+        ({"answer": "yes", "confidence": 0.9, "explanation": "fits"}, True, False),
+        ({"answer": "no", "confidence": 0.9, "explanation": "off topic"}, False, False),
+        ({"answer": "unclear", "confidence": 0.5, "explanation": "not said"}, False, True),
         # An unusable reply decides nothing: the paper goes to review, not out
         ({}, False, True),
     ],

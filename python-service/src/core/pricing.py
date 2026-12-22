@@ -1,14 +1,14 @@
 """List prices of the models, for the cost of screening runs.
 
-USD per million tokens, input and output, at the providers' standard (not batch)
-rates for prompts under 200,000 tokens. Output prices cover reasoning and thinking
-tokens, which the providers bill as output. Prices change: set MODEL_PRICES in .env
-to correct one or to add a model, as JSON, e.g.
+USD per million tokens, input and output, at the providers' standard (not batch) rates for
+short prompts; this service sends at most some 40,000 tokens at a time. Output prices cover
+reasoning and thinking tokens, which the providers bill as output. Prices change: set
+MODEL_PRICES in .env to correct one or to add a model, as JSON, e.g.
 
-    MODEL_PRICES={"claude-haiku-4-5": [1.0, 5.0], "my-model": {"input": 0.2, "output": 0.8}}
+    MODEL_PRICES={"claude-haiku-5-5": [0.1, 0.5], "my-model": {"input": 0.2, "output": 0.8}}
 
-A model id with a date suffix (claude-haiku-4-5-20251001, gpt-5-mini-2025-08-07)
-takes the price of the id without it.
+A model id with a date suffix (claude-haiku-4-5-20251001) takes the price of the id
+without it.
 """
 
 from __future__ import annotations
@@ -21,36 +21,41 @@ from src.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-PRICES_AS_OF = "2026-12-21"
+PRICES_AS_OF = "2026-12-22"
 
 # Sources: platform.claude.com/docs/en/about-claude/pricing,
 # developers.openai.com/api/docs/pricing, ai.google.dev/gemini-api/docs/pricing
 DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     # Anthropic
+    "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.00, 5.00),
-    "claude-sonnet-4-5": (3.00, 15.00),
+    "claude-sonnet-5-6": (2.00, 10.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5": (2.00, 10.00),
     "claude-sonnet-4-6": (3.00, 15.00),
-    "claude-opus-4-5": (5.00, 25.00),
-    "claude-opus-4-6": (5.00, 25.00),
+    "claude-opus-5-6": (4.00, 20.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-4-8": (5.00, 25.00),
     # OpenAI
-    "gpt-5-mini": (0.25, 2.00),
+    "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6.1-sol": (2.00, 10.00),
+    "gpt-6.1-terra": (1.00, 5.00),
+    "gpt-6-luna": (0.10, 0.50),
+    "gpt-5.6-terra": (2.00, 12.00),
+    "gpt-5.6-luna": (0.20, 1.20),
+    "gpt-5.4-mini": (0.75, 4.50),
     "gpt-5.2": (1.75, 14.00),
-    # Google. Gemini 3.8 Flash has an introductory price of 0.75 and 3.75 until the
-    # end of 2026; this is the price from 1 January 2027
-    "gemini-3.6-flash": (1.50, 7.50),
+    # Google. Gemini 3.8 and 3.6 Flash cost half of this until the end of 2026; these are
+    # the prices from 1 January 2027
     "gemini-3.8-flash": (1.50, 7.50),
-    "gemini-3-flash-preview": (0.50, 3.00),
-    "gemini-3.5-flash": (1.50, 9.00),
-    "gemini-3.1-pro-preview": (2.00, 12.00),
-    "gemini-3.1-flash-lite": (0.25, 1.50),
-    "gemini-2.5-pro": (1.25, 10.00),
-    "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-3.6-flash": (1.50, 7.50),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     # The fake model of the test mode costs nothing
     "fake": (0.0, 0.0),
 }
 
-# A date at the end of a model id: -20251001 or -2025-08-07
+# A date at the end of a model id: -20251001 or -2025-12-11
 _DATE_SUFFIX = re.compile(r"-(\d{8}|\d{4}-\d{2}-\d{2})$")
 
 

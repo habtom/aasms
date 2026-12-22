@@ -104,7 +104,7 @@ def test_an_unusable_reply_is_an_error_not_an_empty_answer(text):
 async def test_claude_answers_through_the_reply_schema(monkeypatch):
     bodies = _claude(monkeypatch, lambda body, n: _message(GOOD))
 
-    result = await generate_json("claude", "claude-x", "prompt", response_schema=SCHEMA)
+    result = await generate_json("claude", "claude-haiku-4-5", "prompt", response_schema=SCHEMA)
 
     assert result == {"reasoning": "r", "decision": True}
     fmt = bodies[0]["output_config"]["format"]
@@ -137,8 +137,69 @@ async def test_a_claude_model_that_takes_no_temperature_is_asked_without_one(mon
         return _message(GOOD)
 
     bodies = _claude(monkeypatch, answer)
-    assert (await generate_json("claude", "new", "p", response_schema=SCHEMA))["decision"] is True
-    assert "output_config" in bodies[-1] and "temperature" not in bodies[-1]
+    # Known to take none: not even tried
+    new = await generate_json("claude", "claude-haiku-5-5", "p", response_schema=SCHEMA)
+    assert new["decision"] is True
+    assert len(bodies) == 1 and "output_config" in bodies[0]
+    # One that is taken for an older model learns it from the refusal
+    odd = await generate_json("claude", "claude-3-odd", "p", response_schema=SCHEMA)
+    assert odd["decision"] is True
+    assert ["temperature" in b for b in bodies] == [False, True, False]
+
+
+@pytest.mark.asyncio
+async def test_a_claude_reply_that_starts_with_thinking_is_read_from_its_last_text(monkeypatch):
+    def answer(body, n):
+        reply = json.loads(_message(GOOD).content)
+        thought = {"type": "thinking", "thinking": "", "signature": "s"}
+        reply["content"] = [thought, {"type": "text", "text": "{"}, *reply["content"]]
+        return httpx.Response(200, json=reply)
+
+    _claude(monkeypatch, answer)
+    result = await generate_json("claude", "claude-sonnet-5-5", "p", response_schema=SCHEMA)
+    assert result["decision"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_claude_declines_is_not_repeated_and_says_why(monkeypatch):
+    def answer(body, n):
+        reply = json.loads(_message("").content)
+        details = {"type": "refusal", "category": "frontier_llm", "explanation": "..."}
+        reply.update(content=[], stop_reason="refusal", stop_details=details)
+        return httpx.Response(200, json=reply)
+
+    bodies = _claude(monkeypatch, answer)
+    with pytest.raises(UnusableReply, match=r"declined to answer \(frontier_llm\)"):
+        await generate_json("claude", "claude-haiku-5-5", "p", response_schema=SCHEMA)
+    assert len(bodies) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_claude_reply_that_missed_the_form_is_asked_again(monkeypatch):
+    bodies = _claude(
+        monkeypatch,
+        lambda body, n: _message('{"dec', "schema_enforcement_failed")
+        if n == 1
+        else _message(GOOD),
+    )
+    result = await generate_json("claude", "claude-sonnet-5-6", "p", response_schema=SCHEMA)
+    assert result["decision"] is True
+    assert len(bodies) == 2
+
+
+@pytest.mark.asyncio
+async def test_claude_gets_a_pdf_before_the_prompt(monkeypatch):
+    bodies = _claude(monkeypatch, lambda body, n: _message(GOOD))
+    await generate_json(
+        "claude", "claude-haiku-5-5", "Read it", response_schema=SCHEMA, pdf=b"%PDF"
+    )
+    document, text = bodies[0]["messages"][0]["content"]
+    assert document["source"] == {
+        "type": "base64",
+        "media_type": "application/pdf",
+        "data": "JVBERg==",
+    }
+    assert text == {"type": "text", "text": "Read it"}
 
 
 @pytest.mark.asyncio
@@ -171,6 +232,35 @@ async def test_after_two_unusable_replies_the_reason_is_reported(monkeypatch):
 
 
 # --- OpenAI ---
+
+
+def _openai(monkeypatch, handler):
+    """The real OpenAI SDK over a made-up connection."""
+    client = openai.AsyncOpenAI(
+        api_key="k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr(llm_client, "_get_openai_client", lambda: client)
+
+
+def _response(content):
+    message = {"type": "message", "id": "m", "status": "completed", "role": "assistant"}
+    return httpx.Response(
+        200,
+        json={
+            "id": "resp_1",
+            "object": "response",
+            "created_at": 0,
+            "status": "completed",
+            "model": "gpt-6.1-terra",
+            "output": [
+                {"type": "reasoning", "id": "r", "summary": []},
+                {**message, "content": content},
+            ],
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+        },
+    )
 
 
 @pytest.mark.asyncio
@@ -207,14 +297,48 @@ async def test_openai_reasoning_that_used_up_the_room_is_asked_again(monkeypatch
             },
         )
 
-    client = openai.AsyncOpenAI(
-        api_key="k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    )
-    monkeypatch.setattr(llm_client, "_get_openai_client", lambda: client)
+    _openai(monkeypatch, handler)
 
     result = await generate_json("openai", "gpt-5-mini", "p", max_tokens=4000)
     assert result["decision"] is True
     assert caps == [4000, 8000]
+
+
+@pytest.mark.asyncio
+async def test_openai_is_sent_what_its_newer_models_take(monkeypatch):
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return _response([{"type": "output_text", "text": GOOD, "annotations": []}])
+
+    _openai(monkeypatch, handler)
+    await generate_json("openai", "gpt-6.1-terra", "Read it", response_schema=SCHEMA, pdf=b"%PDF")
+    await generate_json("openai", "gpt-4.1", "p", response_schema=SCHEMA)
+
+    assert "temperature" not in bodies[0]
+    assert bodies[1]["temperature"] == 0.1
+    file, text = bodies[0]["input"][0]["content"]
+    assert file == {
+        "type": "input_file",
+        "filename": "paper.pdf",
+        "file_data": "data:application/pdf;base64,JVBERg==",
+    }
+    assert text == {"type": "input_text", "text": "Read it"}
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_openai_declines_is_not_repeated(monkeypatch):
+    asked = []
+
+    def handler(request):
+        asked.append(request)
+        return _response([{"type": "refusal", "refusal": "I can't help with that."}])
+
+    _openai(monkeypatch, handler)
+    with pytest.raises(UnusableReply, match="declined to answer: I can't help"):
+        await generate_json("openai", "gpt-6.1-terra", "p", response_schema=SCHEMA)
+    assert len(asked) == 1
 
 
 # --- Gemini ---
@@ -246,7 +370,7 @@ async def test_a_busy_gemini_is_asked_again(monkeypatch, code):
     cls = google_errors.ClientError if code < 500 else google_errors.ServerError
     calls = _gemini(monkeypatch, _google_error(cls, code), _google_error(cls, code), _reply())
 
-    result = await generate_json("gemini", "gemini-3.6-flash", "p", response_schema=SCHEMA)
+    result = await generate_json("gemini", "gemini-3.8-flash", "p", response_schema=SCHEMA)
 
     assert result["decision"] is True
     assert calls.call_count == 3
@@ -257,7 +381,7 @@ async def test_a_gemini_error_that_stays_is_reported_after_six_attempts(monkeypa
     busy = [_google_error(google_errors.ServerError, 503) for _ in range(6)]
     calls = _gemini(monkeypatch, *busy)
     with pytest.raises(google_errors.ServerError, match="503"):
-        await generate_json("gemini", "gemini-3.6-flash", "p")
+        await generate_json("gemini", "gemini-3.8-flash", "p")
     assert calls.call_count == 6
 
 
@@ -265,14 +389,14 @@ async def test_a_gemini_error_that_stays_is_reported_after_six_attempts(monkeypa
 async def test_a_wrong_gemini_key_is_not_tried_again(monkeypatch):
     calls = _gemini(monkeypatch, _google_error(google_errors.ClientError, 400))
     with pytest.raises(google_errors.ClientError):
-        await generate_json("gemini", "gemini-3.6-flash", "p")
+        await generate_json("gemini", "gemini-3.8-flash", "p")
     assert calls.call_count == 1
 
 
 @pytest.mark.asyncio
 async def test_a_lost_connection_is_tried_again(monkeypatch):
     calls = _gemini(monkeypatch, httpx.RemoteProtocolError("server disconnected"), _reply())
-    assert (await generate_json("gemini", "gemini-3.6-flash", "p"))["decision"] is True
+    assert (await generate_json("gemini", "gemini-3.8-flash", "p"))["decision"] is True
     assert calls.call_count == 2
 
 
@@ -290,7 +414,7 @@ async def test_a_gemini_call_that_hangs_is_given_up_and_tried_again(monkeypatch)
     client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
     monkeypatch.setattr(llm_client, "_get_google_client", lambda: client)
 
-    assert (await generate_json("gemini", "gemini-3.6-flash", "p"))["decision"] is True
+    assert (await generate_json("gemini", "gemini-3.8-flash", "p"))["decision"] is True
     # The request itself carries the limit too, in milliseconds
     assert calls == [50, 50]
 
@@ -298,7 +422,7 @@ async def test_a_gemini_call_that_hangs_is_given_up_and_tried_again(monkeypatch)
 @pytest.mark.asyncio
 async def test_a_gemini_reply_cut_off_by_its_thinking_is_asked_again(monkeypatch):
     calls = _gemini(monkeypatch, _reply(text=None, finish="MAX_TOKENS"), _reply())
-    assert (await generate_json("gemini", "gemini-3.6-flash", "p", max_tokens=400))["decision"]
+    assert (await generate_json("gemini", "gemini-3.8-flash", "p", max_tokens=400))["decision"]
     assert [c.kwargs["config"].max_output_tokens for c in calls.call_args_list] == [400, 800]
 
 
@@ -306,4 +430,15 @@ async def test_a_gemini_reply_cut_off_by_its_thinking_is_asked_again(monkeypatch
 async def test_a_blocked_gemini_reply_says_why(monkeypatch):
     _gemini(monkeypatch, _reply(text=None, finish="SAFETY"), _reply(text=None, finish="SAFETY"))
     with pytest.raises(UnusableReply, match="SAFETY"):
-        await generate_json("gemini", "gemini-3.6-flash", "p")
+        await generate_json("gemini", "gemini-3.8-flash", "p")
+
+
+@pytest.mark.asyncio
+async def test_gemini_gets_a_pdf_before_the_prompt(monkeypatch):
+    calls = _gemini(monkeypatch, _reply())
+    await generate_json(
+        "gemini", "gemini-3.8-flash", "Read it", response_schema=SCHEMA, pdf=b"%PDF"
+    )
+    pdf, text = calls.call_args.kwargs["contents"]
+    assert (pdf.inline_data.mime_type, pdf.inline_data.data) == ("application/pdf", b"%PDF")
+    assert text == "Read it"

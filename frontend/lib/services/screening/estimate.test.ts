@@ -107,9 +107,7 @@ describe("papers for the estimate", () => {
     expect(mockPrisma.source.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { studyId: "study-1", id: { in: ["s1"] } } }),
     );
-    expect(papers).toEqual([
-      { title: "T", abstract: "A", venue: "V", publication_date: "2024" },
-    ]);
+    expect(papers).toEqual([{ title: "T", abstract: "A", venue: "V", publication_date: "2024" }]);
   });
 
   it("takes the papers whose text is there for the full text, with the PDF still unread", async () => {
@@ -189,5 +187,20 @@ describe("estimateScreening", () => {
       status: 502,
     });
     expect(service).not.toHaveBeenCalled();
+  });
+
+  it("passes on that a provider has switched a model off, so that no run starts", async () => {
+    mockPrisma.study.findUnique.mockResolvedValue(criteria("It plans"));
+    const detail = "OpenAI does not offer gpt-5-mini to your account, or no longer.";
+    service.mockResolvedValueOnce(Response.json({ detail }, { status: 409 }));
+    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toMatchObject({
+      status: 409,
+      message: detail,
+    });
+    // Anything else is no reason not to start
+    service.mockResolvedValueOnce(Response.json({ detail: "x" }, { status: 500 }));
+    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toMatchObject({
+      status: 502,
+    });
   });
 });

@@ -1,4 +1,4 @@
-"""LLM Provider abstraction layer supporting Claude and OpenAI."""
+"""The providers of language models behind one interface: Claude, OpenAI and Gemini."""
 
 from abc import ABC, abstractmethod
 from typing import Any
@@ -27,7 +27,7 @@ class LLMProvider(ABC):
 class ClaudeProvider(LLMProvider):
     """Anthropic Claude LLM provider."""
 
-    def __init__(self, model: str = "claude-3-5-sonnet-20241022"):
+    def __init__(self, model: str):
         self.model = model
 
     async def generate_structured_output(
@@ -53,7 +53,7 @@ class ClaudeProvider(LLMProvider):
 class OpenAIProvider(LLMProvider):
     """OpenAI GPT LLM provider."""
 
-    def __init__(self, model: str = "gpt-4o"):
+    def __init__(self, model: str):
         self.model = model
 
     async def generate_structured_output(
@@ -79,7 +79,7 @@ class OpenAIProvider(LLMProvider):
 class GeminiProvider(LLMProvider):
     """Google Gemini LLM provider."""
 
-    def __init__(self, model: str = "gemini-3-flash-preview"):
+    def __init__(self, model: str):
         self.model = model
 
     async def generate_structured_output(

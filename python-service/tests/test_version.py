@@ -115,7 +115,7 @@ def test_screening_config_lists_the_voting_models(monkeypatch):
     # Made-up model names have no list price
     assert config["models"] == [
         {"provider": "openai", "model": "gpt-5-mini-test", "temperature": None, "price": None},
-        {"provider": "claude", "model": "claude-haiku-test", "temperature": 0.1, "price": None},
+        {"provider": "claude", "model": "claude-haiku-test", "temperature": None, "price": None},
         # Gemini 3 and later: no temperature, a thinking level
         {
             "provider": "gemini",
@@ -136,7 +136,7 @@ def test_screening_config_with_one_key_and_batch_mode(monkeypatch):
     assert config["mode"] == "all_criteria"
     assert config["voting"] is False
     assert config["models"] == [
-        {"provider": "claude", "model": "claude-haiku-test", "temperature": 0.1, "price": None}
+        {"provider": "claude", "model": "claude-haiku-test", "temperature": None, "price": None}
     ]
 
 

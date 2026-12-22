@@ -55,7 +55,7 @@ def reply(question: str, answer: str = "assigned", **more) -> dict:
     return {
         "id": question,
         "quote": "combine a language model with PDDL",
-        "reasoning": "It says so.",
+        "explanation": "It says so.",
         "answer": answer,
         "categories": [],
         "keywords": [],
@@ -267,7 +267,7 @@ async def test_of_the_research_type_only_the_open_conditions_are_asked_again():
 
 @pytest.mark.asyncio
 async def test_a_failure_on_the_longer_text_keeps_the_first_answer():
-    model = Script([reply("F1", "unclear", reasoning="Not said.")], RuntimeError("too long"), [])
+    model = Script([reply("F1", "unclear", explanation="Not said.")], RuntimeError("too long"), [])
     (result,) = await classify([MECHANISM], model, depth="adaptive", paper=PAPER)
     assert (result["outcome"], result["reasoning"]) == ("UNCLEAR", "Not said.")
 

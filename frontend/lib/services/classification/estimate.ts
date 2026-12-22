@@ -5,6 +5,7 @@ import type { DepthId } from "@/lib/classification";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import {
   historyFromRuns,
+  refusal,
   type EstimateRange,
   type ScreeningEstimate,
 } from "@/lib/services/screening/estimate";
@@ -111,12 +112,7 @@ export async function estimateClassification(
           measured_seconds_per_paper: history.secondsPerPaper,
         }),
       });
-      if (!response.ok) {
-        throw new ClassificationError(
-          `The python service could not estimate (${response.status})`,
-          502,
-        );
-      }
+      if (!response.ok) throw new ClassificationError(...(await refusal(response)));
       return (await response.json()) as ScreeningEstimate;
     }),
   );

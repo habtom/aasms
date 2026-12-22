@@ -196,7 +196,7 @@ async def test_the_reason_of_an_open_criterion_counts_the_answers(fake_provider_
 async def test_quotes_are_checked_against_the_paper(fake_provider_factory):
     """A quote that is not in the title or abstract is flagged; the vote still counts."""
     right, wrong, none = (fake_provider_factory() for _ in range(3))
-    base = {"reasoning": "r", "answer": "yes", "confidence": 0.9}
+    base = {"explanation": "r", "answer": "yes", "confidence": 0.9}
     right.set_responses([{**base, "quote": "We present a hybrid planner"}])
     wrong.set_responses([{**base, "quote": "The planner was used in a factory"}])
     none.set_responses([{**base, "quote": ""}])
@@ -326,7 +326,7 @@ async def test_empty_reply_does_not_fake_a_conflicted_vote(fake_provider_factory
 @pytest.mark.parametrize("answer", ["false", "maybe", None, 1, ""])
 async def test_another_answer_is_a_failed_vote(fake_provider_factory, answer):
     odd = fake_provider_factory()
-    odd.set_responses([{"answer": answer, "confidence": 0.9, "reasoning": "x"}])
+    odd.set_responses([{"answer": answer, "confidence": 0.9, "explanation": "x"}])
     service = MultiLLMVotingService([fake_provider_factory(), fake_provider_factory(), odd])
 
     result = await service.vote_on_criterion(prompt="test", criterion="C1")
@@ -382,7 +382,7 @@ SOURCE = {"title": "A study", "abstract": "Something relevant"}
 
 def _evaluation(criterion_id: str, met: bool | None, reasoning: str = "because") -> dict:
     answer = "unclear" if met is None else "yes" if met else "no"
-    return {"id": criterion_id, "reasoning": reasoning, "answer": answer, "confidence": 0.8}
+    return {"id": criterion_id, "explanation": reasoning, "answer": answer, "confidence": 0.8}
 
 
 def _batch_reply(**decisions: bool | None) -> dict:
@@ -438,7 +438,7 @@ async def test_batch_entry_without_id_is_not_matched_to_any_criterion(fake_provi
     """A reply entry that names no criterion must not be read as the answer to every one."""
     unlabeled = fake_provider_factory()
     unlabeled.set_responses(
-        [{"evaluations": [{"reasoning": "?", "answer": "yes", "confidence": 0.9}]}]
+        [{"evaluations": [{"explanation": "?", "answer": "yes", "confidence": 0.9}]}]
     )
     providers = [fake_provider_factory(decision=False), fake_provider_factory(decision=False)]
     service = MultiLLMVotingService([*providers, unlabeled])
@@ -457,7 +457,7 @@ async def test_batch_entry_without_id_is_not_matched_to_any_criterion(fake_provi
 @pytest.mark.parametrize(
     "broken_i1, expected_error",
     [
-        ({"id": "I1", "reasoning": "cut off"}, "answer"),
+        ({"id": "I1", "explanation": "cut off"}, "answer"),
         ({"id": "I1", "answer": "true", "confidence": 0.9}, "answer"),
         ({"id": "I1", "answer": None, "confidence": 0.9}, "answer"),
         ({"id": "I1", "answer": "yes", "confidence": "high"}, "confidence"),
@@ -520,8 +520,8 @@ async def test_batch_reply_without_ids_is_not_read_by_position(fake_provider_fac
         [
             {
                 "evaluations": [
-                    {"criterion": "E1", "reasoning": "a", "answer": "yes", "confidence": 0.9},
-                    {"criterion": "I1", "reasoning": "b", "answer": "no", "confidence": 0.9},
+                    {"criterion": "E1", "explanation": "a", "answer": "yes", "confidence": 0.9},
+                    {"criterion": "I1", "explanation": "b", "answer": "no", "confidence": 0.9},
                 ]
             }
         ]

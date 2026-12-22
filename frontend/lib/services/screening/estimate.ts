@@ -125,13 +125,18 @@ export function historyFromRuns(runs: RunForHistory[], config: ScreeningConfig) 
       measured.set(entry.model, sum);
     }
 
-    const runModels = (
-      (run.config as { models?: { model: string }[] } | null)?.models ?? []
-    ).map((m) => m.model);
+    const runModels = ((run.config as { models?: { model: string }[] } | null)?.models ?? []).map(
+      (m) => m.model,
+    );
     const handled = run.included + run.excluded + run.needsReview + run.failed;
     const sameModels =
       runModels.length === models.size && runModels.every((model) => models.has(model));
-    if (sameModels && run.trigger !== "single" && run.finishedAt && handled >= MIN_PAPERS_FOR_TIME) {
+    if (
+      sameModels &&
+      run.trigger !== "single" &&
+      run.finishedAt &&
+      handled >= MIN_PAPERS_FOR_TIME
+    ) {
       seconds += (run.finishedAt.getTime() - run.startedAt.getTime()) / 1000;
       papers += handled;
     }
@@ -227,9 +232,20 @@ export async function estimateScreening(
     }),
   });
   if (!response.ok) {
-    throw new ScreeningError(`The python service could not estimate (${response.status})`, 502);
+    throw new ScreeningError(...(await refusal(response)));
   }
   return (await response.json()) as ScreeningEstimate;
+}
+
+/**
+ * Why the python service gave no estimate, and the status to pass on. A 409 is meant for
+ * the person: a provider has switched off a model, and no run may start with it.
+ */
+export async function refusal(response: Response): Promise<[message: string, status: number]> {
+  const said = response.status === 409 && (await response.json().catch(() => null))?.detail;
+  return typeof said === "string"
+    ? [said, 409]
+    : [`The python service could not estimate (${response.status})`, 502];
 }
 
 /** The estimate for a run's record, or null when it cannot be worked out. */

@@ -148,12 +148,11 @@ async def parse_pdf(
             },
         )
 
-        service = PdfMetadataService(provider_name)
+        service = PdfMetadataService(provider_name, model_name)
         llm_result = await service.extract_metadata(
             text_excerpt=text_excerpt,
             pdf_bytes=pdf_excerpt_bytes,
             metadata_hint=metadata,
-            model_name=model_name,
         )
         logger.info(
             "parse-pdf: llm_result title=%s authors=%s abstract_len=%s venue=%s doi=%s",

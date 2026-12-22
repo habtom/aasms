@@ -15,6 +15,8 @@ from src.core.model_params import (
     GEMINI_LEGACY_THINKING_BUDGET,
     gemini_legacy,
     gemini_thinking_level,
+    openai_effort,
+    takes_temperature,
 )
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompt_texts import classification_prompts, fingerprint, screening_prompts
@@ -92,22 +94,15 @@ def classification_fingerprint() -> str:
 
 
 def _model_entry(provider: str, model: str) -> dict:
-    # GPT-5 and o1 models take no custom temperature, nor do Gemini 3 and later (they
-    # ignore it); the others get 0.1
-    if provider == "gemini":
-        takes_temperature = gemini_legacy(model)
-    else:
-        takes_temperature = not model.startswith(("o1-", "gpt-5"))
     entry = {
         "provider": provider,
         "model": model,
-        "temperature": 0.1 if takes_temperature else None,
+        "temperature": 0.1 if takes_temperature(provider, model) else None,
         # USD per million input and output tokens; None when the price is not known
         "price": model_price(model),
     }
-    effort = settings.openai_reasoning_effort.strip()
-    if provider == "openai" and effort and model.startswith(("gpt-5", "o1", "o3", "o4")):
-        entry["reasoning_effort"] = effort
+    if provider == "openai" and openai_effort(model):
+        entry["reasoning_effort"] = openai_effort(model)
     if provider == "gemini":
         if gemini_legacy(model):
             entry["thinking_budget"] = GEMINI_LEGACY_THINKING_BUDGET

@@ -159,6 +159,7 @@ The first build takes a few minutes. Then open **http://localhost:3000** and the
 |--------------|------------|
 | "Something on this page could not be loaded", or "This page may be out of date" | The notice names the reason and stays until everything is there. "Try again" asks once more. An empty list without the notice means that there is nothing yet |
 | "The app does not answer" | `./scripts/up.sh` starts it again. On a team server, reload the page: you may have to sign in again |
+| "OpenAI does not offer ... to your account, or no longer" before a run | The provider has switched the model off, or your key may not use it. Choose another one, see [Models for a study](#models-for-a-study) |
 | Papers in Needs review because of failed votes | **Setup check** > "Test the models" shows which model fails and why (no key, no credit, a limit). Then screen those papers again |
 | A screening that stopped half-way (the computer slept, a restart) | The Sources page says how many papers are left and offers "Screen them now"; what was screened is stored |
 | "This page stopped on an error" | "Try again"; if it stays, report the text shown there, with the file that `./scripts/up.sh logs` writes: what every part of the app said last, without the API keys |
@@ -357,16 +358,16 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `OPENAI_API_KEY` | OpenAI API key for GPT models | - |
 | `GOOGLE_API_KEY` | Google API key for Gemini models | - |
 | `LLM_PROVIDER` | Provider for one-model tasks (classification, coding, RQ answers, and screening when only one key is set): `claude`, `openai`, `gemini`, or `auto` (the first with a key, in the order Claude, OpenAI, Gemini). With two or more keys, screening always votes with all configured providers | `auto` |
-| `CLAUDE_MODEL` | Claude model for classification, coding and single-model full-text analysis | `claude-sonnet-4-5-20250929` |
-| `CLAUDE_SMALL_MODEL` | Claude model for screening at import and for every inclusion vote | `claude-haiku-4-5-20251001` |
-| `OPENAI_MODEL` | OpenAI model for classification, coding and single-model full-text analysis | `gpt-5.2-2025-12-11` |
-| `OPENAI_SMALL_MODEL` | OpenAI model for screening at import and for every inclusion vote | `gpt-5-mini-2025-08-07` |
-| `GEMINI_MODEL` | Gemini model for classification, coding and single-model full-text analysis | `gemini-3.6-flash` |
-| `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3.6-flash` |
-| `GEMINI_THINKING_LEVEL` | Thinking level of Gemini 3 and later models: `minimal`, `low`, `medium` or `high`; empty leaves the model's default (`medium`). Older Gemini models get a thinking budget of 512 tokens instead | `low` |
+| `CLAUDE_MODEL` | Claude model for classification, coding and single-model full-text analysis | `claude-sonnet-5-5` |
+| `CLAUDE_SMALL_MODEL` | Claude model for screening at import and for every inclusion vote | `claude-haiku-5-5` |
+| `OPENAI_MODEL` | OpenAI model for classification, coding and single-model full-text analysis | `gpt-6.2-sol` |
+| `OPENAI_SMALL_MODEL` | OpenAI model for screening at import and for every inclusion vote | `gpt-6.1-terra` |
+| `GEMINI_MODEL` | Gemini model for classification, coding and single-model full-text analysis | `gemini-3.8-flash` |
+| `GEMINI_SMALL_MODEL` | Gemini model for screening at import and for every inclusion vote | `gemini-3.8-flash` |
+| `GEMINI_THINKING_LEVEL` | Thinking level of Gemini 3 and later models: `low`, `medium` or `high`, for some also `minimal`; empty leaves the model's default (`medium`). Older Gemini models get a thinking budget of 512 tokens instead | `low` |
 | `SCREENING_BATCH_CRITERIA` | With multi-LLM voting, evaluate all criteria of a source in one call per provider instead of one call per criterion and provider (the document is sent once, not once per criterion). Off until its decisions have been compared with per-criterion screening | `false` |
-| `OPENAI_REASONING_EFFORT` | Reasoning effort for GPT-5 and o-series models, e.g. `low` for cheaper, faster calls. Empty keeps each model's default; accepted values differ by model | - |
-| `MODEL_PRICES` | Corrections and additions to the list prices (USD per million input and output tokens) the cost estimates and run costs use, as JSON: `{"gpt-5-mini": [0.25, 2.0], "my-model": {"input": 0.1, "output": 0.4}}`. A model id with a date suffix takes the price of the id without it | - |
+| `OPENAI_REASONING_EFFORT` | Reasoning effort for OpenAI's models since GPT-5, e.g. `low` for cheaper, faster calls. Empty keeps each model's default; accepted values differ by model | - |
+| `MODEL_PRICES` | Corrections and additions to the list prices (USD per million input and output tokens) the cost estimates and run costs use, as JSON: `{"gpt-6.1-terra": [1.0, 5.0], "my-model": {"input": 0.1, "output": 0.4}}`. A model id with a date suffix takes the price of the id without it | - |
 | `OPENAI_RPM`, `OPENAI_TPM`, `ANTHROPIC_RPM`, `ANTHROPIC_TPM`, `GEMINI_RPM`, `GEMINI_TPM` | Rate limits the service keeps to, per minute: requests, and tokens, where every call counts its prompt and its reply cap (4,000 tokens; OpenAI counts it the same way). Unset: 90% of what OpenAI and Anthropic report for your account in their answers (with `RATE_LIMITS_AUTO`), else the defaults in `src/core/rate_limiter.py`. Only the speed depends on them: set too high, the provider refuses some calls, which are retried up to six times before the vote counts as failed | - |
 | `RATE_LIMITS_AUTO` | Read the account's limits from OpenAI's and Anthropic's answers and keep to 90% of them. Google reports none, so Gemini keeps its setting or default | `true` |
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
@@ -386,7 +387,17 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `E2E_TEST_MODE` | For the automatic tests, and for trying the app out without API keys. Replaces every model with a fake one that answers "yes" to everything, so screening results become meaningless. Never set it in the `.env` of a real study | `false` |
 | `E2E_TEST_ANSWERS` | With `E2E_TEST_MODE`: `varied` makes the three fake models give made-up answers that differ by paper, criterion and model, with quotes, unclear answers and a few failures | `yes` |
 
-Every vote records the model it came from (shown with each vote, and stored with it). For a study, use model names with a fixed version, such as the dated Claude and OpenAI defaults above, and keep the same models for every screening run, including the calibration. The Gemini default is `gemini-3.6-flash`, a stable (GA) model and the replacement Google names for `gemini-3-flash-preview`, which earlier versions used. Gemini 3 and later models ignore a temperature, so none is sent; they get a thinking level instead (`GEMINI_THINKING_LEVEL`). Google retires Flash versions by routing their id to a newer model, so a run also records the model version each provider's answers named (`served` in its usage), and the Screening page warns when a model answered under another name than the one asked for.
+#### Models for a study
+
+Every vote records the model it came from. Keep the same models for every screening run, from the calibration on: with other models, the agreement you measured no longer holds.
+
+**The defaults** were chosen on 22 December 2026 for how long they stay. All six ids name one fixed version (Claude models since 4.6 and GPT-6 have no date in their id), and no provider had announced an end for any of them; Anthropic keeps Claude Haiku 5.5 at least until October 2027 and Claude Sonnet 5.5 until September 2027.
+
+**When a provider switches a model off**, every vote of it would fail. OpenAI did so with `gpt-5-mini` on 11 December 2026 and Anthropic with `claude-sonnet-4-5` on 30 November, both defaults of earlier versions of this tool. Before every run the app therefore asks each provider whether it still offers the model, which costs nothing, and does not start with one that is gone; the Setup check shows the same. Google routes the id of an older model to a newer one instead. A run records the version that each provider's answers named (`served` in its usage), and the Screening page warns when a model answered under another name than the one asked for.
+
+**No temperature.** Models that think before they answer, as all six defaults do, refuse a request that sets a temperature, so none is sent, and a run records that. The same question can get another answer the next time; the stability check measures how often.
+
+**When a model declines to answer.** The newer Claude models run safety checks, which can also stop harmless requests about AI research, for example. Such a vote counts as failed and says why, as in "the model declined to answer (frontier_llm)"; the other models then decide, or the paper goes to Needs review. If the pilot shows more than a few of them, set `CLAUDE_SMALL_MODEL` to `claude-sonnet-5` or `claude-haiku-4-5-20251001` and run the pilot again: Anthropic does not list these two among the models with such checks. (Claude Haiku 4.5 may be switched off with 60 days' notice.)
 
 ### Publisher API keys for PDF retrieval
 

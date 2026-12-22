@@ -26,9 +26,9 @@ function report(overrides: Partial<ServiceReport> = {}): ServiceReport {
     models: [
       {
         provider: "openai",
-        model: "gpt-5-mini-2025-08-07",
+        model: "gpt-6.1-terra",
         temperature: null,
-        price: { input: 0.25, output: 2 },
+        price: { input: 1, output: 5 },
         limits: {
           requests: { per_minute: 500, source: "default" },
           tokens: { per_minute: 1_800_000, source: "account" },
@@ -61,11 +61,38 @@ describe("checks from the python service", () => {
     const checks = serviceChecks(report());
     expect(checks.every((c) => c.status === "ok")).toBe(true);
     const model = byId(checks, "model-openai");
-    expect(model.title).toBe("OpenAI: gpt-5-mini-2025-08-07");
+    expect(model.title).toBe("OpenAI: gpt-6.1-terra");
     expect(model.detail).toContain(
       "500 calls (default) and 1,800,000 tokens (90% of the account's limit) a minute",
     );
     expect(byId(checks, "keys").detail).toMatch(/majority decides/);
+  });
+
+  it("fails when a provider has switched a model off, and names the setting to change", () => {
+    const gone = { ...report().models[0], offered: false, setting: "OPENAI_SMALL_MODEL" };
+    const larger = [
+      { provider: "claude", model: "claude-large", offered: true, setting: "CLAUDE_MODEL" },
+      { provider: "openai", model: "gpt-large", offered: false, setting: "OPENAI_MODEL" },
+    ];
+    const checks = serviceChecks(report({ models: [gone], classification_models: larger }));
+    expect(byId(checks, "model-openai")).toMatchObject({
+      status: "error",
+      detail: expect.stringContaining("does not offer this model to your account"),
+      fix: "Name another model as OPENAI_SMALL_MODEL in python-service/.env, then start the app again.",
+    });
+    expect(byId(checks, "classification-models")).toMatchObject({
+      status: "error",
+      detail: "Not offered to your account, or no longer: gpt-large.",
+      fix: expect.stringContaining("OPENAI_MODEL"),
+    });
+    // All there, or not to be told: nothing to do
+    const there = larger.map((m) => ({ ...m, offered: m.offered || null }));
+    const fine = serviceChecks(report({ classification_models: there }));
+    expect(byId(fine, "classification-models")).toMatchObject({
+      status: "ok",
+      detail: "claude-large, gpt-large.",
+      fix: undefined,
+    });
   });
 
   it("warns about preview models, unknown prices, one key and no contact email", () => {

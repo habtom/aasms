@@ -1,8 +1,9 @@
-"""Centralized LLM client utilities for Anthropic/OpenAI (text + metadata extraction)."""
+"""The one place that calls language models: Claude, OpenAI and Gemini, always for JSON."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import logging
@@ -24,6 +25,8 @@ from src.core.model_params import (
     GEMINI_LEGACY_THINKING_BUDGET,
     gemini_legacy,
     gemini_thinking_level,
+    openai_effort,
+    takes_temperature,
 )
 from src.core.rate_limiter import (
     get_anthropic_limiter,
@@ -78,11 +81,13 @@ _with_retries = retry(
 
 
 class UnusableReply(Exception):
-    """A model answered, but not with usable JSON: cut off, refused or malformed."""
+    """A model answered, but not with usable JSON: cut off, declined or malformed."""
 
-    def __init__(self, reason: str, cut_off: bool = False):
+    def __init__(self, reason: str, cut_off: bool = False, declined: bool = False):
         super().__init__(reason)
         self.cut_off = cut_off
+        # A safety check of the provider stopped it, which it does again when asked again
+        self.declined = declined
 
 
 _anthropic_client = None
@@ -92,7 +97,7 @@ _gemini_pool: ThreadPoolExecutor | None = None
 
 
 def _get_anthropic_client():
-    """Return cached Anthropic client with built-in retry support."""
+    """Return cached Anthropic client."""
     global _anthropic_client
     if _anthropic_client:
         return _anthropic_client
@@ -100,12 +105,7 @@ def _get_anthropic_client():
         from anthropic import AsyncAnthropic
     except ImportError:
         raise RuntimeError("anthropic package not installed") from None
-    # Anthropic SDK has built-in retry support for 429 errors
-    # Configure max_retries for automatic exponential backoff
-    _anthropic_client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key,
-        max_retries=5,  # SDK handles 429s automatically with exponential backoff
-    )
+    _anthropic_client = AsyncAnthropic(api_key=settings.anthropic_api_key)
     return _anthropic_client
 
 
@@ -297,13 +297,14 @@ async def generate_json(
     max_tokens: int = 800,
     response_schema: dict[str, Any] | None = None,
     previous_response_id: str | None = None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
-    """One structured reply of a model.
+    """One structured reply of a model, to a prompt or to a PDF with a prompt.
 
     A reply that was cut off at max_tokens (reasoning models spend part of it before they
-    answer), refused or malformed is asked for once more, after a cut with twice the
-    room. Raises UnusableReply when the second one cannot be used either, and the
-    provider's own error when the calls keep failing.
+    answer) or malformed is asked for once more, after a cut with twice the room. Raises
+    UnusableReply when the second one cannot be used either or the model declines to
+    answer, and the provider's own error when the calls keep failing.
     """
     room = max_tokens
     for attempt in (1, 2):
@@ -316,10 +317,11 @@ async def generate_json(
                 room,
                 response_schema,
                 previous_response_id,
+                pdf,
             )
         except UnusableReply as e:
             logger.warning(f"{model_name}: {e} (attempt {attempt} of 2)")
-            if attempt == 2:
+            if attempt == 2 or e.declined:
                 raise
             if e.cut_off:
                 room = max_tokens * 2
@@ -334,10 +336,11 @@ async def _generate_json_once(
     max_tokens: int,
     response_schema: dict[str, Any] | None,
     previous_response_id: str | None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     if provider_name == "claude":
         return await _generate_json_claude_with_retry(
-            model_name, prompt, temperature, max_tokens, response_schema
+            model_name, prompt, temperature, max_tokens, response_schema, pdf
         )
 
     if provider_name == "openai":
@@ -348,6 +351,7 @@ async def _generate_json_once(
             max_tokens,
             response_schema,
             previous_response_id,
+            pdf,
         )
 
     if provider_name == "gemini":
@@ -357,6 +361,7 @@ async def _generate_json_once(
             temperature,
             max_tokens,
             response_schema,
+            pdf,
         )
 
     raise RuntimeError(f"Unsupported provider: {provider_name}")
@@ -369,13 +374,16 @@ async def _generate_json_claude_with_retry(
     temperature: float,
     max_tokens: int,
     response_schema: dict[str, Any] | None = None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # 1. Proactive Rate Limiting (Anthropic-specific)
     # Estimate tokens: prompt + max_tokens (conservative)
     estimated = (len(prompt) // 4) + max_tokens
     await get_anthropic_limiter(model_name).acquire_permission(estimated)
 
-    return await _generate_json_claude(model_name, prompt, temperature, max_tokens, response_schema)
+    return await _generate_json_claude(
+        model_name, prompt, temperature, max_tokens, response_schema, pdf
+    )
 
 
 @_with_retries
@@ -386,6 +394,7 @@ async def _generate_json_openai_with_retry(
     max_tokens: int,
     response_schema: dict[str, Any] | None,
     previous_response_id: str | None = None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # 1. Proactive Rate Limiting (OpenAI-specific)
     estimated = (len(prompt) // 4) + max_tokens
@@ -398,11 +407,13 @@ async def _generate_json_openai_with_retry(
         max_tokens,
         response_schema,
         previous_response_id,
+        pdf,
     )
 
 
 # What a Claude model has refused with "400 Bad Request" since the service started, and is
-# not sent again: older models take no reply schema, some newer ones no temperature
+# not sent again: older models take no reply schema, and model_params may be wrong about
+# the temperature of a model it does not know
 _claude_refuses: dict[str, set[str]] = {}
 
 
@@ -434,26 +445,34 @@ async def _claude_message(client: Any, model_name: str, schema: dict | None, **k
             logger.warning(f"{model_name} refused a request option, trying without it: {e}")
 
 
+def _pdf_as_base64(pdf: bytes) -> str:
+    return base64.b64encode(pdf).decode("ascii")
+
+
 async def _generate_json_claude(
     model_name: str,
     prompt: str,
     temperature: float,
     max_tokens: int,
     response_schema: dict[str, Any] | None = None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # Tenacity (the wrapper above) is the only retry layer here: SDK retries inside its
-    # six attempts allowed up to 36 requests for one call. The shared client keeps its
-    # SDK retries for callers without tenacity, such as the PDF metadata extraction.
+    # six attempts allowed up to 36 requests for one call.
     client = _get_anthropic_client().with_options(
         max_retries=0, timeout=settings.llm_timeout_seconds
     )
+    content: Any = prompt
+    if pdf:
+        source = {"type": "base64", "media_type": "application/pdf", "data": _pdf_as_base64(pdf)}
+        content = [{"type": "document", "source": source}, {"type": "text", "text": prompt}]
     msg, headers = await _claude_message(
         client,
         model_name,
         _to_json_schema(response_schema) if response_schema else None,
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": content}],
         max_tokens=max_tokens,
-        temperature=temperature,
+        **({"temperature": temperature} if takes_temperature("claude", model_name) else {}),
     )
     observe_limits("anthropic", model_name, headers)
     usage = getattr(msg, "usage", None)
@@ -464,14 +483,27 @@ async def _generate_json_claude(
         getattr(usage, "output_tokens", 0),
         served=getattr(msg, "model", None),
     )
-    content = "".join(getattr(block, "text", None) or "" for block in msg.content or [])
-    logger.info(f"raw_llm_response_preview: {content[:500]}...")
+    # A model that thinks first replies with thinking blocks before the text; the last text
+    # is the answer
+    texts = [text for block in msg.content or [] if (text := getattr(block, "text", None))]
+    reply = texts[-1] if texts else ""
+    logger.info(f"raw_llm_response_preview: {reply[:500]}...")
     stop_reason = getattr(msg, "stop_reason", None)
     if stop_reason == "max_tokens":
         raise UnusableReply(f"the reply was cut off at {max_tokens} tokens", cut_off=True)
     if stop_reason == "refusal":
-        raise UnusableReply("the model refused to answer")
-    return parse_json_reply(content)
+        details = getattr(msg, "stop_details", None)
+        category = (
+            details.get("category")
+            if isinstance(details, dict)
+            else getattr(details, "category", "")
+        )
+        raise UnusableReply(
+            "the model declined to answer" + (f" ({category})" if category else ""), declined=True
+        )
+    if stop_reason == "schema_enforcement_failed":
+        raise UnusableReply("the model did not keep to the form of the reply")
+    return parse_json_reply(reply)
 
 
 async def _generate_json_openai(
@@ -481,13 +513,18 @@ async def _generate_json_openai(
     max_tokens: int,
     response_schema: dict[str, Any] | None,
     previous_response_id: str | None = None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # As for Claude: tenacity retries this call, so no SDK retries inside it.
     client = _get_openai_client().with_options(max_retries=0, timeout=settings.llm_timeout_seconds)
     json_schema = _to_json_schema(response_schema)
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": prompt}]
+    if pdf:
+        data = f"data:application/pdf;base64,{_pdf_as_base64(pdf)}"
+        content.insert(0, {"type": "input_file", "filename": "paper.pdf", "file_data": data})
     kwargs = {
         "model": model_name,
-        "input": [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+        "input": [{"role": "user", "content": content}],
         "max_output_tokens": max_tokens,
         "text": {
             "format": {
@@ -500,22 +537,11 @@ async def _generate_json_openai(
     }
 
     if previous_response_id:
-        # Use existing conversation context
-        kwargs["input"] = [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}]
+        # Goes on from an earlier reply, which has the paper
         kwargs["previous_response_id"] = previous_response_id
-    else:
-        # Start new conversation
-        kwargs["input"] = [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}]
-
-    # O1 and GPT-5 models often reject custom temperature
-    if not (model_name.startswith("o1-") or model_name.startswith("gpt-5")):
+    if takes_temperature("openai", model_name):
         kwargs["temperature"] = temperature
-
-    # Optional reasoning effort for GPT-5 and o-series models (OPENAI_REASONING_EFFORT,
-    # e.g. "low"). Unset keeps each model's own default; the accepted values differ by
-    # model (gpt-5-pro accepts only "high"), so it is opt-in.
-    effort = settings.openai_reasoning_effort.strip()
-    if effort and model_name.startswith(("gpt-5", "o1", "o3", "o4")):
+    if effort := openai_effort(model_name):
         kwargs["reasoning"] = {"effort": effort}
 
     resp, headers = await _create_with_headers(client.responses, **kwargs)
@@ -540,6 +566,11 @@ async def _generate_json_openai(
         if reason == "max_output_tokens":
             raise UnusableReply(f"the reply was cut off at {max_tokens} tokens", cut_off=True)
         raise UnusableReply(f"the reply is incomplete: {reason}")
+    for item in getattr(resp, "output", None) or []:
+        for part in getattr(item, "content", None) or []:
+            if getattr(part, "type", None) == "refusal":
+                said = str(getattr(part, "refusal", ""))[:200]
+                raise UnusableReply(f"the model declined to answer: {said}", declined=True)
 
     data = parse_json_reply(getattr(resp, "output_text", ""))
     # The id of the reply, for calls that go on from it
@@ -555,6 +586,7 @@ async def _generate_json_gemini_with_retry(
     temperature: float,
     max_tokens: int,
     response_schema: dict[str, Any] | None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # 1. Proactive Rate Limiting (Gemini-specific)
     estimated = (len(prompt) // 4) + max_tokens
@@ -566,6 +598,7 @@ async def _generate_json_gemini_with_retry(
         temperature,
         max_tokens,
         response_schema,
+        pdf,
     )
 
 
@@ -575,6 +608,7 @@ async def _generate_json_gemini(
     temperature: float,
     max_tokens: int,
     response_schema: dict[str, Any] | None,
+    pdf: bytes | None = None,
 ) -> dict[str, Any]:
     """Generate structured JSON using Google Gemini."""
     client = _get_google_client()
@@ -623,12 +657,10 @@ async def _generate_json_gemini(
                 "max_output_tokens": max_tokens,
                 **({"temperature": temperature} if legacy else {}),
             }
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=config,
-        )
-        return response
+        contents: Any = prompt
+        if pdf:
+            contents = [types.Part.from_bytes(data=pdf, mime_type="application/pdf"), prompt]
+        return client.models.generate_content(model=model_name, contents=contents, config=config)
 
     # The request has its own time limit; this one is for a thread that hangs all the same
     response = await asyncio.wait_for(

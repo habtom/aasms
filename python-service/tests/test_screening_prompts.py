@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.core.prompt_texts import prompt_texts
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
 
 PAPER = {
@@ -21,11 +22,19 @@ def _prompts(paper=PAPER, criterion='Uses a "hybrid" planner\nof any kind'):
     ]
 
 
-def test_the_evidence_and_the_reasoning_come_before_the_answer():
+def test_the_evidence_comes_before_the_answer_and_the_explanation_after_it():
     """Models write the fields in the order they are asked for them."""
     for prompt in _prompts():
         reply = prompt[prompt.index("{") :]
-        assert reply.index('"quote"') < reply.index('"reasoning"') < reply.index('"answer"')
+        assert reply.index('"quote"') < reply.index('"answer"') < reply.index('"explanation"')
+
+
+def test_no_prompt_asks_a_model_to_write_its_reasoning_down():
+    """The newer Claude models decline such a request ("reasoning_extraction")."""
+    for step in prompt_texts():
+        for prompt in step["prompts"]:
+            for word in ("reasoning", "thinking", "step by step"):
+                assert word not in prompt["text"].lower(), (prompt["name"], word)
 
 
 def test_a_model_may_answer_unclear():

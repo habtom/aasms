@@ -27,7 +27,7 @@ PAPER = {
     "answer, decision", [("yes", True), ("no", False), ("unclear", None), (" Yes. ", True)]
 )
 def test_reads_the_three_answers(answer, decision):
-    read = read_answer({"answer": answer, "confidence": 0.8, "reasoning": "r", "quote": ""})
+    read = read_answer({"answer": answer, "confidence": 0.8, "explanation": "r", "quote": ""})
     assert read.error is None
     assert read.decision is decision
 
@@ -102,7 +102,7 @@ def test_the_answer_schema_fits_every_provider():
     assert strict["additionalProperties"] is False
     # Gemini writes the fields in this order; without it, alphabetically: answer first
     gemini = _to_gemini_schema(ALL_ANSWERS_SCHEMA)["properties"]["evaluations"]["items"]
-    order = ["id", "quote", "reasoning", "answer", "confidence"]
+    order = ["id", "quote", "answer", "explanation", "confidence"]
     assert gemini["propertyOrdering"] == order
     from google.genai import types
 

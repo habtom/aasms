@@ -3,6 +3,18 @@
 import pytest
 
 from src.core.fake_provider import FakeProvider
+from src.services import model_offers
+
+
+@pytest.fixture(autouse=True)
+def models_are_offered(monkeypatch):
+    """No test asks a provider over the network whether it has a model."""
+
+    async def there(provider, model):
+        return True
+
+    monkeypatch.setattr(model_offers, "_ask", there)
+    monkeypatch.setattr(model_offers, "_looked_up", {})
 
 
 @pytest.fixture

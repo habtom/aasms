@@ -39,6 +39,10 @@ export interface ServiceModel {
   price?: { input: number; output: number } | null;
   limits: { requests: LimitInfo; tokens: LimitInfo } | null;
   preview: boolean;
+  /** Whether the provider offers the model to this account; null when it cannot be told */
+  offered?: boolean | null;
+  /** The setting in .env that names it */
+  setting?: string | null;
 }
 
 /** What the python service reports at GET /api/setup-check. */
@@ -49,6 +53,8 @@ export interface ServiceReport {
   prompt_fingerprint: string;
   test_mode: boolean;
   models: ServiceModel[];
+  /** The larger ones, which classify and help with the coding */
+  classification_models?: Pick<ServiceModel, "provider" | "model" | "offered" | "setting">[];
   keys: { anthropic: boolean; openai: boolean; google: boolean };
   providers: string[];
   concurrency: number;
@@ -136,6 +142,17 @@ export function limitsText(limits: ServiceModel["limits"]): string {
   );
 }
 
+type NamedModel = Pick<ServiceModel, "provider" | "model" | "offered" | "setting">;
+
+/** What to do about models that their providers have switched off; undefined when all are there. */
+function replaceThem(models: NamedModel[]): string | undefined {
+  const gone = models.filter((m) => m.offered === false);
+  return gone.length === 0
+    ? undefined
+    : `Name another model as ${gone.map((m) => m.setting ?? m.model).join(" and ")} in ` +
+        "python-service/.env, then start the app again.";
+}
+
 /** The checks that come from the python service's report. */
 export function serviceChecks(report: ServiceReport | null): Check[] {
   if (!report) {
@@ -157,7 +174,8 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
       id: "keys",
       title: "Models",
       status: "warn",
-      detail: "Test mode: every model is a fake one that answers yes. Screening results mean nothing.",
+      detail:
+        "Test mode: every model is a fake one that answers yes. Screening results mean nothing.",
       fix: "Remove E2E_TEST_MODE from the python service's settings.",
     });
   } else if (keys === 0) {
@@ -186,6 +204,17 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
   }
 
   for (const model of report.test_mode ? [] : report.models) {
+    if (model.offered === false) {
+      const provider = PROVIDER_NAME[model.provider] ?? model.provider;
+      checks.push({
+        id: `model-${model.provider}`,
+        title: `${provider}: ${model.model}`,
+        status: "error",
+        detail: `${provider} does not offer this model to your account, or no longer. Every vote of it would fail, so no screening starts.`,
+        fix: replaceThem([model]),
+      });
+      continue;
+    }
     const problems: string[] = [];
     const fixes: string[] = [];
     if (model.preview) {
@@ -213,6 +242,19 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
         `${settingsText}. Paced to ${limitsText(model.limits)}.` +
         (problems.length ? ` Note: ${problems.join("; ")}.` : ""),
       fix: fixes.join(" ") || undefined,
+    });
+  }
+
+  const larger = report.test_mode ? [] : (report.classification_models ?? []);
+  if (larger.length > 0) {
+    const fix = replaceThem(larger);
+    const names = larger.filter((m) => !fix || m.offered === false).map((m) => m.model);
+    checks.push({
+      id: "classification-models",
+      title: "Models of the classification",
+      status: fix ? "error" : "ok",
+      detail: `${fix ? "Not offered to your account, or no longer: " : ""}${names.join(", ")}.`,
+      fix,
     });
   }
 

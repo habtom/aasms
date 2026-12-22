@@ -164,11 +164,11 @@ class FakeProvider(LLMProvider):
         return {
             "id": question,
             "quote": quote,
-            "reasoning": self.reasoning,
             "answer": answer,
             "categories": [],
             "keywords": [],
             "suggestion": "",
+            "explanation": self.reasoning,
             "confidence": self.confidence if confidence is None else confidence,
             **more,
         }
@@ -177,8 +177,8 @@ class FakeProvider(LLMProvider):
         """The answer to one screening question, in the form of screening_answers.py."""
         return {
             "quote": "",
-            "reasoning": self.reasoning,
             "answer": "unclear" if self.decision is None else "yes" if self.decision else "no",
+            "explanation": self.reasoning,
             "confidence": self.confidence,
         }
 
@@ -223,8 +223,8 @@ class VariedFakeProvider(FakeProvider):
             quote = "as shown in our earlier work on the same system"
         return {
             "quote": quote,
-            "reasoning": f"Made-up reasoning of {self.vote_name} for the answer {answer}.",
             "answer": answer,
+            "explanation": f"Made-up reasoning of {self.vote_name} for the answer {answer}.",
             "confidence": round(0.55 + 0.44 * self._draw(self.voice, paper, question, "sure"), 2),
         }
 

@@ -16,12 +16,14 @@ from typing import Any
 
 ANSWERS = ("yes", "no", "unclear")
 
-# The evidence comes first, then the reasoning, then the answer: models write the fields in
-# this order (see _to_gemini_schema), so the answer follows from what was written before it
+# The evidence comes first, then the answer: models write the fields in this order (see
+# _to_gemini_schema). The explanation follows the answer. The models think before they write,
+# and the newer Claude models decline to write their reasoning down before an answer
+# ("reasoning_extraction"), but explain an answer they gave.
 ANSWER_SCHEMA: dict[str, Any] = {
     "quote": "string",
-    "reasoning": "string",
     "answer": {"type": "string", "enum": list(ANSWERS)},
+    "explanation": "string",
     "confidence": "number",
 }
 
@@ -121,7 +123,7 @@ def read_answer(reply: Any, source_content: dict[str, Any] | None = None) -> Ans
     return Answer(
         decision={"yes": True, "no": False, "unclear": None}[word],
         confidence=min(1.0, max(0.0, confidence)),
-        reasoning=str(reply.get("reasoning") or "").strip(),
+        reasoning=str(reply.get("explanation") or "").strip(),
         quote=quote,
         quote_found=quote_found(quote, source_content) if source_content is not None else None,
     )

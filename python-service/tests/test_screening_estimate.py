@@ -67,8 +67,21 @@ def test_per_criterion_screening_sends_one_call_per_criterion_and_model():
     # Input tokens come from the prompts the papers would get
     openai = result["models"][0]
     assert openai["input_tokens"]["mid"] == round(per_criterion_chars() / 4.0)
+    # Claude counts more tokens for the same text, since 4.7 a third more than before
     claude = result["models"][1]
-    assert claude["input_tokens"]["mid"] == round(per_criterion_chars() / 3.5)
+    assert claude["input_tokens"]["mid"] == round(per_criterion_chars() / 2.7)
+
+
+def test_older_claude_models_count_fewer_tokens_and_do_not_think():
+    def estimated(model):
+        entry = {"provider": "claude", "model": model, "price": PRICES["claude"]}
+        own = {**config(), "models": [entry]}
+        return est.estimate_screening(PAPERS, RQS, INCLUSION, EXCLUSION, config=own)["models"][0]
+
+    older, newer = estimated("claude-haiku-4-5-20251001"), estimated("claude-haiku-5-5")
+    assert older["input_tokens"]["mid"] == round(per_criterion_chars() / 3.5)
+    assert older["output_tokens"]["mid"] == 6 * 220
+    assert newer["output_tokens"]["mid"] == 6 * (220 + 350)
 
 
 def test_the_cost_adds_input_and_output_at_each_models_price():

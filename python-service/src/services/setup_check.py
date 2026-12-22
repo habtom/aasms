@@ -11,13 +11,14 @@ import time
 from typing import Any
 
 from src.core.config import settings
-from src.core.llm_provider import available_providers
+from src.core.llm_provider import available_providers, voting_available
 from src.core.pricing import PRICES_AS_OF
 from src.core.prompts import build_per_criterion_prompt
 from src.core.rate_limiter import limits_with_sources
 from src.core.usage import measure_usage
-from src.core.version import code_version, screening_config
+from src.core.version import classification_config, code_version, screening_config
 from src.services.llm_client import generate_json
+from src.services.model_offers import offered, setting_of
 from src.services.screening_answers import ANSWER_SCHEMA, answer_word, read_answer
 
 # The rate limiter's name for each provider
@@ -51,9 +52,24 @@ def model_limits(provider: str, model: str) -> dict[str, Any] | None:
     }
 
 
-def setup_report() -> dict[str, Any]:
+async def _named(entry: dict[str, Any]) -> dict[str, Any]:
+    """A model with whether its provider still offers it, and the setting that names it."""
+    provider, model = entry["provider"], entry["model"]
+    return {
+        **entry,
+        "offered": await offered(provider, model),
+        "setting": setting_of(provider, model),
+    }
+
+
+async def setup_report() -> dict[str, Any]:
     """The set-up of now, without calling any model."""
     config = screening_config()
+    models = config["models"]
+    larger = classification_config(voting_available())["models"]
+    if not config["test_mode"]:
+        found = await asyncio.gather(*(_named(m) for m in [*models, *larger]))
+        models, larger = found[: len(models)], found[len(models) :]
     return {
         "version": code_version(),
         "mode": config["mode"],
@@ -67,8 +83,10 @@ def setup_report() -> dict[str, Any]:
                 # Preview models can change or be retired without notice
                 "preview": "preview" in entry["model"],
             }
-            for entry in config["models"]
+            for entry in models
         ],
+        # The larger ones, which classify and help with the coding
+        "classification_models": larger,
         "keys": {
             "anthropic": bool(settings.anthropic_api_key),
             "openai": bool(settings.openai_api_key),
