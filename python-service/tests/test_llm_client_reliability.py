@@ -378,12 +378,12 @@ async def test_a_busy_gemini_is_asked_again(monkeypatch, code):
 
 
 @pytest.mark.asyncio
-async def test_a_gemini_error_that_stays_is_reported_after_ten_attempts(monkeypatch):
-    busy = [_google_error(google_errors.ServerError, 503) for _ in range(10)]
+async def test_a_gemini_error_that_stays_is_reported_in_the_end(monkeypatch):
+    busy = [_google_error(google_errors.ServerError, 503) for _ in range(20)]
     calls = _gemini(monkeypatch, *busy)
     with pytest.raises(ProviderTrouble, match="503") as trouble:
         await generate_json("gemini", "gemini-3.8-flash", "p")
-    assert calls.call_count == 10
+    assert calls.call_count == 20
     assert not trouble.value.lasting
 
 

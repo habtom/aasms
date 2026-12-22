@@ -227,8 +227,8 @@ async def test_a_rate_limit_passes_though_it_speaks_of_billing(monkeypatch, paus
     with pytest.raises(ProviderTrouble, match="did not answer, also after several") as caught:
         await generate_json("openai", "gpt-6.1-terra", "p", response_schema=SCHEMA)
     assert not caught.value.lasting
-    assert len(asked) == 10
-    assert len(pauses) == 9 and all(70.5 <= pause <= 72 for pause in pauses)
+    assert len(asked) == 20
+    assert len(pauses) == 19 and all(70.5 <= pause <= 72 for pause in pauses)
 
 
 @pytest.mark.asyncio
@@ -237,7 +237,7 @@ async def test_anthropic_and_google_are_waited_for_as_long_as_they_ask(monkeypat
     _claude(monkeypatch, claude_error(429, "rate_limit_error", message, {"retry-after": "80"}))
     with pytest.raises(ProviderTrouble):
         await generate_json("claude", "claude-haiku-5-5", "p", response_schema=SCHEMA)
-    assert len(pauses) == 9 and min(pauses) >= 80
+    assert len(pauses) == 19 and min(pauses) >= 80
     pauses.clear()
 
     # A limit by the minute, in the same words as the one by the day
@@ -245,8 +245,8 @@ async def test_anthropic_and_google_are_waited_for_as_long_as_they_ask(monkeypat
     asked = _gemini(monkeypatch, minute)
     with pytest.raises(ProviderTrouble) as caught:
         await generate_json("gemini", "gemini-3.8-flash", "p", response_schema=SCHEMA)
-    assert not caught.value.lasting and len(asked) == 10
-    assert len(pauses) == 9 and min(pauses) >= 33
+    assert not caught.value.lasting and len(asked) == 20
+    assert len(pauses) == 19 and min(pauses) >= 33
 
 
 @pytest.mark.asyncio

@@ -56,12 +56,12 @@ def _pause(state: RetryCallState) -> float:
 
 
 # One rule for every provider: what passes (rate limits, overload, time-outs, lost
-# connections) is tried again, for two minutes on average, since a run stops when papers go
-# unanswered. What lasts, such as an account without credit, is not tried again, nor is a
-# request that was refused
+# connections) is tried again until four minutes have gone by, since a paper without an
+# answer stays unjudged. What lasts, such as an account without credit, is not tried again,
+# nor is a request that was refused
 _with_retries = retry(
     wait=_pause,
-    stop=stop_any(stop_after_attempt(10), stop_after_delay(600)),
+    stop=stop_any(stop_after_delay(240), stop_after_attempt(20)),
     retry=retry_if_exception(lambda error: kind_of(error) == "passing"),
     reraise=True,
 )
