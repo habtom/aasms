@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { EvidenceQuote, MarkedText } from "@/components/source/analysis/evidence";
+import type { QuoteMark } from "@/lib/quotes";
 import { ANSWER_LABEL } from "@/lib/votes";
 import { cn } from "@/lib/utils";
 import type { PaperRecord, RecordCriterion } from "@/lib/services/screening/paper-record";
@@ -21,15 +22,23 @@ export const PROVIDER_LABEL: Record<string, string> = {
 export function PaperText({
   paper,
   showQuotes = true,
+  marks: given,
 }: {
-  paper: Pick<PaperRecord, "title" | "abstract" | "venue" | "year" | "doi" | "url" | "criteria">;
+  paper: Pick<PaperRecord, "title" | "abstract" | "venue" | "year" | "doi" | "url"> & {
+    criteria?: PaperRecord["criteria"];
+  };
   /** Off while a person decides without seeing what the models said */
   showQuotes?: boolean;
+  /** The quotes to mark, instead of those of the screening's votes */
+  marks?: QuoteMark[];
 }) {
   const link = paper.doi ? `https://doi.org/${paper.doi}` : paper.url;
-  const marks = showQuotes
-    ? paper.criteria.flatMap((c) => c.votes.map((v) => ({ quote: v.quote, label: c.label })))
-    : [];
+  const marks = !showQuotes
+    ? []
+    : (given ??
+      (paper.criteria ?? []).flatMap((c) =>
+        c.votes.map((v) => ({ quote: v.quote, label: c.label })),
+      ));
   return (
     <div className="space-y-3">
       <div>

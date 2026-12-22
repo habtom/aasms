@@ -186,7 +186,7 @@ def test_full_text_assumes_the_longest_text_when_the_pdf_is_not_read_yet():
 
     assert result["stage"] == "full_text"
     assert result["text_upper_bound"] is True
-    assert result["concurrency"] == 1
+    assert result["concurrency"] == est.settings.full_text_concurrency
     # Both papers: the cap of 100,000 characters in every one of the 3 prompts
     extra_tokens = 2 * 3 * est.FULL_TEXT_MAX_CHARS / 4.0
     assert result["models"][0]["input_tokens"]["mid"] == round(

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { AppVersion } from "@/components/layout/app-version";
-import { BookOpenCheck, FileText, Settings, Home, PieChart, ListChecks } from "lucide-react";
+import { BookOpenCheck, FileText, Settings, Home, PieChart, ListChecks, Tags } from "lucide-react";
 
 interface SidebarProps {
   studyId?: string;
@@ -45,6 +45,12 @@ export function Sidebar({ studyId }: SidebarProps) {
       href: `/studies/${studyId}/screening`,
       icon: ListChecks,
       current: pathname === `/studies/${studyId}/screening`,
+    },
+    {
+      name: "Classification",
+      href: `/studies/${studyId}/classification`,
+      icon: Tags,
+      current: pathname.startsWith(`/studies/${studyId}/classification`),
     },
     {
       name: "Analysis",

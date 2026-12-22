@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Source } from "../types/source";
-import { AnalysisData } from "@/components/source/analysis/types";
+import { sendJson } from "@/lib/client";
 
 async function fetchSource(studyId: string, sourceId: string): Promise<Source> {
   const response = await fetch(`/api/studies/${studyId}/sources/${sourceId}`);
@@ -40,11 +40,6 @@ export function useSourceDetails(studyId: string, sourceId: string) {
   const [reparseError, setReparseError] = useState<string | null>(null);
   const [autoAnalyzeError, setAutoAnalyzeError] = useState<string | null>(null);
   const [loadingInclusionAnalysis, setLoadingInclusionAnalysis] = useState(false);
-  const [loadingClassificationAnalysis, setLoadingClassificationAnalysis] = useState(false);
-
-  // We expose these state setters if the UI needs to react to mutation success
-  // (e.g. setting parsedSuggestion, which is a UI concern)
-  // Instead of returning setters, we can accept callbacks.
 
   const {
     data: source,
@@ -123,74 +118,31 @@ export function useSourceDetails(studyId: string, sourceId: string) {
       }
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["source", studyId, sourceId] });
-      queryClient.invalidateQueries({ queryKey: ["study", studyId] });
-      queryClient.invalidateQueries({ queryKey: ["analysis", studyId, sourceId] });
-
-      // Auto-run inclusion/exclusion, then classification only if included
-      (async () => {
+    onSuccess: (_data, payload) => {
+      const reload = () =>
+        Promise.all(
+          [
+            ["source", studyId, sourceId],
+            ["analysis", studyId, sourceId],
+            ["study", studyId],
+            ["progress", studyId],
+          ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+        );
+      void reload();
+      // A paper that waited for its metadata is screened now; a corrected one is not
+      if (payload?.status !== "READY_FOR_ANALYSIS") return;
+      void (async () => {
+        setAutoAnalyzeError(null);
+        setLoadingInclusionAnalysis(true);
         try {
-          setAutoAnalyzeError(null);
-
-          // Step 1: Run inclusion/exclusion analysis
-          setLoadingInclusionAnalysis(true);
-          const analyzeRes = await fetch(`/api/studies/${studyId}/sources/${sourceId}/analyze`, {
-            method: "POST",
-          });
-          if (!analyzeRes.ok) {
-            const detail = await analyzeRes.json().catch(() => ({}));
-            throw new Error(detail.error || "Inclusion/exclusion analysis failed");
-          }
-
-          // Get the analysis result to check recommendation
-          const analyzeData = await analyzeRes.json();
-
-          // Immediately refetch so inclusion/exclusion panel shows results
-          await queryClient.invalidateQueries({ queryKey: ["source", studyId, sourceId] });
-          await queryClient.invalidateQueries({ queryKey: ["analysis", studyId, sourceId] });
-
-          setLoadingInclusionAnalysis(false);
-
-          // Step 2: Only run classification if recommendation is INCLUDE
-          const inclusionRecommendation = analyzeData?.data?.inclusionRecommendation;
-          if (inclusionRecommendation) {
-            setLoadingClassificationAnalysis(true);
-            const classifyRes = await fetch(
-              `/api/studies/${studyId}/sources/${sourceId}/classify`,
-              { method: "POST" },
-            );
-            if (!classifyRes.ok) {
-              const detail = await classifyRes.json().catch(() => ({}));
-              throw new Error(detail.error || "Classification failed");
-            }
-            await queryClient.invalidateQueries({ queryKey: ["source", studyId, sourceId] });
-            await queryClient.invalidateQueries({ queryKey: ["analysis", studyId, sourceId] });
-          }
-        } catch (e: any) {
-          setAutoAnalyzeError(e?.message || "Auto analysis failed");
+          await sendJson("POST", `/api/studies/${studyId}/sources/${sourceId}/analyze`);
+        } catch (e) {
+          setAutoAnalyzeError(e instanceof Error ? e.message : "The paper could not be screened");
         } finally {
           setLoadingInclusionAnalysis(false);
-          setLoadingClassificationAnalysis(false);
+          await reload();
         }
       })();
-    },
-  });
-
-  const classifyMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}/classify`, {
-        method: "POST",
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error || "Failed to classify source");
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["analysis", studyId, sourceId] });
-      queryClient.invalidateQueries({ queryKey: ["source", studyId, sourceId] });
     },
   });
 
@@ -205,11 +157,9 @@ export function useSourceDetails(studyId: string, sourceId: string) {
     deleteMutation,
     reparseMutation,
     patchMutation,
-    classifyMutation,
     reparseLoading,
     reparseError,
     autoAnalyzeError,
     loadingInclusionAnalysis,
-    loadingClassificationAnalysis,
   };
 }

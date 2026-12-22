@@ -1,135 +1,117 @@
 "use client";
 
 import { useState } from "react";
+import { FileText, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { FileText, RefreshCw } from "lucide-react";
+import { sendJson } from "@/lib/client";
 
-interface PdfUploadCardProps {
+const OUTCOME = {
+  include: "Included on its full text",
+  exclude: "Excluded on its full text",
+  review: "The full text left a criterion open: the paper waits for you",
+} as const;
+
+/**
+ * For a paper that passed title and abstract: its PDF, which is screened when it is there.
+ * For one that is included already, the PDF is only kept, for the classification.
+ */
+export function PdfUploadCard({
+  studyId,
+  sourceId,
+  included,
+  onDone,
+}: {
   studyId: string;
   sourceId: string;
-  onUploadSuccess: () => void;
-}
-
-export const PdfUploadCard = ({ studyId, sourceId, onUploadSuccess }: PdfUploadCardProps) => {
+  included: boolean;
+  onDone: () => void;
+}) {
   const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [metadataOnlyLoading, setMetadataOnlyLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const url = `/api/studies/${studyId}/sources/${sourceId}`;
 
-  const handleUpload = async () => {
-    if (!file) return;
-    setUploading(true);
-    setError(null);
-    const formData = new FormData();
-    formData.append("file", file);
-
+  const run = async (work: () => Promise<string | null>) => {
+    setBusy(true);
     try {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}/upload-pdf`, {
-        method: "POST",
-        body: formData,
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.details || err.error || "Upload failed");
-      }
-      onUploadSuccess();
-    } catch (e: any) {
-      setError(e.message);
+      const said = await work();
+      if (said) toast.success(said);
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "This did not work");
     } finally {
-      setUploading(false);
+      setBusy(false);
     }
   };
 
-  const handleMetadataOnlyClassification = async () => {
-    setMetadataOnlyLoading(true);
-    setError(null);
-    try {
-      const updateRes = await fetch(`/api/studies/${studyId}/sources/${sourceId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          allowMetadataOnlyClassification: true,
-          needsPdf: false,
-          status: "READY_FOR_ANALYSIS",
-        }),
-      });
-      if (!updateRes.ok) {
-        const detail = await updateRes.json().catch(() => ({}));
-        throw new Error(detail.error || "Failed to enable metadata-only classification");
+  const upload = () =>
+    run(async () => {
+      const form = new FormData();
+      form.append("file", file!);
+      const res = await fetch(`${url}/upload-pdf`, { method: "POST", body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "The PDF could not be stored");
+      if (body.error) {
+        toast.warning(body.error);
+        return null;
       }
+      return body.outcome ? OUTCOME[body.outcome as keyof typeof OUTCOME] : "The PDF is stored";
+    });
 
-      const classifyRes = await fetch(`/api/studies/${studyId}/sources/${sourceId}/classify`, {
-        method: "POST",
+  // A mapping study may include a paper whose text cannot be had; a person says so
+  const includeWithoutText = () =>
+    run(async () => {
+      await sendJson("PUT", `${url}/decision`, {
+        status: "INCLUDED",
+        note: "Without its full text, which could not be had",
       });
-      if (!classifyRes.ok) {
-        const detail = await classifyRes.json().catch(() => ({}));
-        throw new Error(detail.error || "Metadata-only classification failed");
-      }
-
-      onUploadSuccess();
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setMetadataOnlyLoading(false);
-    }
-  };
+      return "Included without its full text";
+    });
 
   return (
-    <Card className="border-orange-200 bg-orange-50 dark:bg-orange-950/20 dark:border-orange-900">
+    <Card>
       <CardHeader>
-        <CardTitle className="text-orange-800 dark:text-orange-400 flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-base">
           <FileText className="h-5 w-5" />
-          PDF Required for Analysis
+          Its full text is missing
         </CardTitle>
       </CardHeader>
-      <CardContent>
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            This source was identified as relevant based on its title/abstract, but the full text is
-            needed for detailed inclusion analysis and classification.
-          </p>
-          <div className="flex items-center gap-4">
-            <Input
-              type="file"
-              accept=".pdf"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
-              className="bg-background"
-            />
-            <Button onClick={handleUpload} disabled={!file || uploading || metadataOnlyLoading}>
-              {uploading ? (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                  Analyzing...
-                </>
-              ) : (
-                "Upload & Analyze"
-              )}
-            </Button>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-xs text-muted-foreground">
-              If the PDF is unavailable, you can proceed with metadata/abstract only.
-            </p>
-            <Button
-              variant="outline"
-              onClick={handleMetadataOnlyClassification}
-              disabled={uploading || metadataOnlyLoading}
-            >
-              {metadataOnlyLoading ? (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                  Classifying...
-                </>
-              ) : (
-                "Classify with Metadata"
-              )}
-            </Button>
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          {included
+            ? "The paper is included without it. With its PDF, the classification can read on where the abstract says too little."
+            : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Input
+            type="file"
+            accept="application/pdf,.pdf"
+            aria-label="PDF of the paper"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            className="max-w-sm"
+          />
+          <Button onClick={upload} disabled={!file || busy}>
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+            {busy ? "Working" : included ? "Upload" : "Upload and screen"}
+          </Button>
         </div>
+        {!included && (
+          <p className="text-sm text-muted-foreground">
+            No way to get it?{" "}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={includeWithoutText}
+              className="underline underline-offset-2 disabled:opacity-60"
+            >
+              Include the paper without its full text
+            </button>
+            , as your decision.
+          </p>
+        )}
       </CardContent>
     </Card>
   );
-};
+}

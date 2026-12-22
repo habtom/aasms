@@ -16,7 +16,9 @@ import {
   Zap,
   Download,
   FileDown,
+  FileSearch,
   Search,
+  Tags,
   Users,
   X,
 } from "lucide-react";
@@ -47,7 +49,9 @@ import {
 import { BatchProgressModal } from "@/components/source/batch-progress-modal";
 import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
+import { LiveRuns, liveRunsKey } from "@/components/screening/live-run";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
+import { sendJson } from "@/lib/client";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
@@ -94,28 +98,16 @@ export default function SourcesPage() {
     loadingMap,
   } = useSourcesPage();
 
-  type BatchActionType = "analyze" | "classify" | "fetch-pdfs";
-
-  const [batchModalState, setBatchModalState] = useState<{
-    isOpen: boolean;
-    type: BatchActionType | null;
-  }>({ isOpen: false, type: null });
-  // "Screen All Pending" asks first, with what the full-text screening should cost
+  const [fetchingPdfs, setFetchingPdfs] = useState(false);
+  // The full-text screening asks first, with what it should cost
   const [confirmFullText, setConfirmFullText] = useState(false);
-
-  const BATCH_ACTIONS: Record<BatchActionType, { title: string; url: string }> = {
-    analyze: {
-      title: "Screening Sources...",
-      url: `/api/studies/${studyId}/sources/batch-analyze`,
-    },
-    classify: {
-      title: "Classifying Sources...",
-      url: `/api/studies/${studyId}/sources/batch-classify`,
-    },
-    "fetch-pdfs": {
-      title: "Fetching PDFs...",
-      url: `/api/studies/${studyId}/sources/batch-fetch-pdfs`,
-    },
+  const startFullText = async () => {
+    try {
+      await sendJson("POST", `/api/studies/${studyId}/full-text-screening`);
+      queryClient.invalidateQueries({ queryKey: liveRunsKey(studyId) });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "The full-text screening could not be started");
+    }
   };
 
   const [isExporting, setIsExporting] = useState(false);
@@ -238,34 +230,24 @@ export default function SourcesPage() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
-                      onClick={() => setConfirmFullText(true)}
-                      disabled={counts.pending === 0}
-                    >
-                      <span>Screen All Pending ({counts.pending})</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() =>
-                        setBatchModalState({
-                          isOpen: true,
-                          type: "classify",
-                        })
-                      }
-                      disabled={counts.included === 0}
-                    >
-                      <span>Classify All Included ({counts.included})</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() =>
-                        setBatchModalState({
-                          isOpen: true,
-                          type: "fetch-pdfs",
-                        })
-                      }
+                      onClick={() => setFetchingPdfs(true)}
                       disabled={counts.missing_pdf === 0}
                     >
                       <FileDown className="h-4 w-4 mr-2" />
-                      <span>Fetch PDFs ({counts.missing_pdf})</span>
+                      Fetch PDFs ({counts.missing_pdf})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setConfirmFullText(true)}
+                      disabled={counts.full_text === 0}
+                    >
+                      <FileSearch className="h-4 w-4 mr-2" />
+                      Screen the full texts ({counts.full_text})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild disabled={counts.included === 0}>
+                      <Link href={`/studies/${studyId}/classification`}>
+                        <Tags className="h-4 w-4 mr-2" />
+                        Classify the included papers ({counts.included})
+                      </Link>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -340,6 +322,7 @@ export default function SourcesPage() {
           </CardHeader>
           <CardContent>
             <ScreeningResumeBanner studyId={studyId} />
+            <LiveRuns studyId={studyId} kinds={["full_text", "classification"]} />
             <Tabs value={tab} onValueChange={handleTabChange}>
               <div className="flex justify-between items-center mb-4">
                 <TabsList className="flex flex-wrap h-auto gap-1">
@@ -535,6 +518,7 @@ export default function SourcesPage() {
               {[
                 `all`,
                 `new_import`,
+                `review`,
                 `needs_pdf`,
                 `pending`,
                 `analyzing`,
@@ -587,23 +571,20 @@ export default function SourcesPage() {
         onOpenChange={setConfirmFullText}
         studyId={studyId}
         stage="FULL_TEXT"
-        title={`Screen ${counts.pending} pending ${counts.pending === 1 ? "paper" : "papers"}`}
-        description="The full-text screening of every pending paper, with the models and criteria of now."
-        onConfirm={() => setBatchModalState({ isOpen: true, type: "analyze" })}
+        title={`Screen the full text of ${counts.full_text} ${counts.full_text === 1 ? "paper" : "papers"}`}
+        description={
+          "The criteria of now, against the stored text of every kept paper." +
+          (counts.needs_pdf > 0 ? ` ${counts.needs_pdf} more wait for their PDF.` : "")
+        }
+        onConfirm={() => void startFullText()}
       />
       <BatchProgressModal
-        isOpen={batchModalState.isOpen}
-        onOpenChange={(open) =>
-          setBatchModalState({
-            isOpen: open,
-            type: open ? batchModalState.type : null,
-          })
-        }
-        title={batchModalState.type ? BATCH_ACTIONS[batchModalState.type].title : ""}
-        apiUrl={batchModalState.type ? BATCH_ACTIONS[batchModalState.type].url : ""}
+        isOpen={fetchingPdfs}
+        onOpenChange={setFetchingPdfs}
+        title="Fetching PDFs"
+        apiUrl={fetchingPdfs ? `/api/studies/${studyId}/sources/batch-fetch-pdfs` : ""}
         onComplete={() => {
-          // Leave the dialog open so the run's summary is actually readable —
-          // closing on completion made a no-op batch look like a crash.
+          // Leave the dialog open so the run's summary is actually readable
           queryClient.invalidateQueries({ queryKey: ["study", studyId] });
         }}
       />

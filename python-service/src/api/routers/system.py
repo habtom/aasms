@@ -1,10 +1,11 @@
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from src.core.llm_provider import available_providers, get_llm_provider, resolve_provider_name
-from src.core.version import code_version, screening_config
+from src.core.version import classification_config, code_version, screening_config
+from src.services.classification_estimate import estimate_classification
 from src.services.screening_estimate import estimate_screening
 from src.services.setup_check import setup_report, test_models
 
@@ -69,6 +70,39 @@ async def post_screening_estimate(request: ScreeningEstimateRequest):
         measured=[m.model_dump() for m in request.measured],
         measured_seconds_per_paper=request.measured_seconds_per_paper,
     )
+
+
+class ClassificationEstimateRequest(BaseModel):
+    papers: list[EstimatePaper] = []
+    facets: list[dict[str, Any]] = []
+    research_questions: list[str] = []
+    depth: Literal["adaptive", "abstract", "introduction", "full"] = "adaptive"
+    voting: bool = False
+    measured: list[MeasuredUsage] = []
+    measured_seconds_per_paper: float | None = None
+
+
+@router.get("/classification-config")
+async def get_classification_config(voting: bool = False):
+    """The code version, models and prompt fingerprint a classification would use now."""
+    return {"version": code_version(), **classification_config(voting)}
+
+
+@router.post("/classification-estimate")
+async def post_classification_estimate(request: ClassificationEstimateRequest):
+    """What classifying these papers should cost and take. No model is called."""
+    try:
+        return estimate_classification(
+            papers=[paper.model_dump() for paper in request.papers],
+            facets=request.facets,
+            research_questions=request.research_questions,
+            depth=request.depth,
+            voting=request.voting,
+            measured=[m.model_dump() for m in request.measured],
+            measured_seconds_per_paper=request.measured_seconds_per_paper,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("/setup-check")

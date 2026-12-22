@@ -79,40 +79,33 @@ export async function createStudyWithFacets(
     (rq: { id: string }) => rq.id,
   );
 
-  // Add a CLOSED facet
-  const facetResp = await request.post(
-    `/api/studies/${study.id}/facets`,
+  // One facet with categories, one that collects the papers' own concepts
+  const facets = [
     {
-      data: {
-        name: "Research Type",
-        description: "Type of research contribution",
-        type: "CLOSED",
-        researchQuestionIds: rqIds,
-        categories: [
-          { name: "Validation Research", order: 0 },
-          { name: "Evaluation Research", order: 1 },
-          { name: "Solution Proposal", order: 2 },
-          { name: "Experience Report", order: 3 },
-        ],
-      },
+      name: "Contribution",
+      description: "What is the paper's main contribution?",
+      kind: "one",
+      categories: [
+        { name: "Method", description: "A way to do something." },
+        { name: "Tool", description: "Software to use." },
+        { name: "Metric", description: "A way to measure." },
+      ],
     },
-  );
-
-  if (!facetResp.ok()) {
-    console.warn(
-      `Warning: Failed to create facet: ${facetResp.status()} ${await facetResp.text()}`,
-    );
+    {
+      name: "Topic",
+      description: "Which concepts say what the paper is about?",
+      kind: "concepts",
+      categories: [],
+    },
+  ];
+  for (const facet of facets) {
+    const response = await request.post(`/api/studies/${study.id}/facets`, {
+      data: { ...facet, researchQuestionIds: rqIds },
+    });
+    if (!response.ok()) {
+      throw new Error(`Failed to create a facet: ${response.status()} ${await response.text()}`);
+    }
   }
-
-  // Add an OPEN facet
-  await request.post(`/api/studies/${study.id}/facets`, {
-    data: {
-      name: "Key Contribution",
-      description: "Main contribution of the study",
-      type: "OPEN",
-      researchQuestionIds: rqIds,
-    },
-  });
 
   return study;
 }
@@ -159,4 +152,69 @@ export async function addSourceViaAPI(
 
   const body = await response.json();
   return body.data;
+}
+
+/** The smallest PDF a reader opens, with these lines of text. */
+export function tinyPdf(lines: string[]): Buffer {
+  const text = lines
+    .map((line, i) => `${i ? "0 -16 Td " : ""}(${line.replace(/[\\()]/g, "\\$&")}) Tj`)
+    .join("\n");
+  const stream = `BT /F1 11 Tf 60 760 Td\n${text}\nET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let file = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const at = file.length;
+    file += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const xref = file.length;
+  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  file += offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  file += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(file, "latin1");
+}
+
+/** A paper with its PDF, kept on title and abstract by a person. */
+export async function addKeptPaperWithPdf(
+  request: APIRequestContext,
+  studyId: string,
+  title: string,
+) {
+  const added = await request.post(`/api/studies/${studyId}/sources/add`, {
+    multipart: {
+      metadata: JSON.stringify({
+        sourceType: "pdf",
+        title,
+        authors: ["Author A"],
+        abstract: "It combines a symbolic planner with a language model.",
+        venue: "Test Conference",
+        publicationDate: "2024-01-15",
+        sourceCategory: "FORMAL",
+      }),
+      file: {
+        name: "paper.pdf",
+        mimeType: "application/pdf",
+        buffer: tinyPdf([
+          title,
+          "1 Introduction",
+          "We combine a symbolic planner with a language model and evaluate it in simulation.",
+          "2 Conclusion",
+          "The agent reaches goals that take many steps.",
+        ]),
+      },
+    },
+  });
+  if (!added.ok()) throw new Error(`Failed to add a paper: ${await added.text()}`);
+  const paper = (await added.json()).data;
+  const kept = await request.put(`/api/studies/${studyId}/sources/${paper.id}/decision`, {
+    data: { status: "PENDING" },
+  });
+  if (!kept.ok()) throw new Error(`Failed to keep the paper: ${await kept.text()}`);
+  return paper;
 }

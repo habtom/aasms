@@ -2,17 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { currentUser } from "@/lib/current-user";
-import { personReadingChange } from "@/lib/api-utils/person-decisions";
+import { personPlacement, personReadingChange } from "@/lib/api-utils/person-decisions";
 
-const decisionSchema = z.object({
-  decision: z.enum(["INCLUDE", "UNCERTAIN", "EXCLUDE"]),
+const why = {
   reason: z.string().max(40).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
-});
+};
+const decisionSchema = z.union([
+  z.object({ decision: z.enum(["INCLUDE", "UNCERTAIN", "EXCLUDE"]), ...why }),
+  z.object({ status: z.enum(["INCLUDED", "EXCLUDED", "PENDING", "NEEDS_REVIEW"]), ...why }),
+]);
 
 /**
- * A person settles a paper on its title and abstract, e.g. one the tool left open:
- * included and uncertain papers go on to the full text, excluded ones are out.
+ * A person settles a paper. With `decision`, after reading what the tool left open: on
+ * title and abstract, included and uncertain papers go on to the full text; on the full
+ * text, they are in or out. With `status`, from the paper's own page: where it stands now.
  */
 export async function PUT(
   request: NextRequest,
@@ -26,19 +30,24 @@ export async function PUT(
     }
     const source = await prisma.source.findFirst({
       where: { id: sourceId, studyId },
-      select: { id: true, status: true, hasPdf: true },
+      select: {
+        id: true,
+        status: true,
+        hasPdf: true,
+        fullTextVerdict: true,
+      },
     });
     if (!source) return NextResponse.json({ error: "Paper not found" }, { status: 404 });
 
-    const { decision, reason, note } = parsed.data;
+    const why = { reason: parsed.data.reason?.trim(), note: parsed.data.note?.trim() };
+    const person = currentUser(request.headers)?.id ?? null;
+    const change =
+      "status" in parsed.data
+        ? personPlacement(source, parsed.data.status, why, person)
+        : personReadingChange(source, parsed.data.decision, why, person);
     const updated = await prisma.source.update({
       where: { id: sourceId },
-      data: personReadingChange(
-        source,
-        decision,
-        { reason: reason?.trim(), note: note?.trim() },
-        currentUser(request.headers)?.id ?? null,
-      ),
+      data: change,
       select: { id: true, status: true, finalDecision: true },
     });
     return NextResponse.json({ source: updated });

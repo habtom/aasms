@@ -1,8 +1,9 @@
 # SMS/MLR Methodology Reference
 
-This document summarizes the systematic mapping study (SMS) and multivocal literature review (MLR) methodology, extracted from two reference papers stored in `literature/`.
+This document summarizes the systematic mapping study (SMS) and multivocal literature review (MLR) methodology of these papers.
 
 **References:**
+- Petersen, K., Feldt, R., Mujtaba, S., & Mattsson, M. (2008). *Systematic mapping studies in software engineering.* EASE 2008.
 - Petersen, K., Vakkalanka, S., & Kuzniarz, L. (2015). *Guidelines for conducting systematic mapping studies in software engineering: An update.* Information and Software Technology, 64, 1–18.
 - Garousi, V., Felderer, M., & Mäntylä, M. V. (2019). *Guidelines for including grey literature and conducting multivocal literature reviews in software engineering.* Information and Software Technology, 106, 101–121.
 
@@ -47,9 +48,10 @@ A systematic mapping study provides a structured overview of a research area by 
   - **Topic-independent** (generic): Research type (validation, evaluation, solution proposal, experience report, opinion, philosophical), research method (experiment, case study, survey, etc.), venue type (journal, conference, workshop)
   - **Topic-specific**: Derived from RQs. Can use:
     - *Existing schemes*: Reuse categories from prior SMS/SLR
-    - *Keywording/open coding*: Read abstracts, identify keywords, cluster into emergent categories
-- **Extract data**: For each included study, record values for every facet
-- **Pilot extraction**: Two reviewers extract data for a sample, compare and calibrate
+    - *Keywording/open coding* (Petersen et al. 2008): Read abstracts for keywords and concepts that reflect a paper's contribution and context, reading introduction and conclusion as well where the abstract says too little; then combine the keywords of different papers and cluster them into the categories of the map
+- **Research type by rules** (Petersen et al. 2015, Table 7): Six conditions that are easier to judge than the overlapping definitions decide the type
+- **Extract data**: For each included study, record values for every facet. The scheme evolves meanwhile: categories are added, merged or split
+- **Pilot extraction**: Two reviewers extract data for a sample, compare and calibrate; or one repeats a sample later (test-retest)
 
 ### Phase 5: Analysis & Visualization
 
@@ -138,8 +140,10 @@ The SMS Assistant platform implements the above methodology as follows:
 | Screening | AI-powered inclusion/exclusion with per-criterion analysis |
 | Pilot of the criteria | Screen a pilot file, compare with a person, note why they differ, change the wording, screen again, compare the runs |
 | Several reviewers | People read the same random set on their own in the app; cases A to F, Cohen's kappa and decision rules after Petersen et al. (2015). In the screening itself, Claude, OpenAI and Gemini answer yes, no or unclear on every criterion, each with a quote, and more than half decide |
-| Classification scheme | Parameters → Classification tab (CLOSED, OPEN, OPEN_CODED facets) |
-| Keywording / open coding | Coding Wizard for emergent categories |
+| Classification scheme | Classification page: facets with defined categories, standard facets, and a record of every change |
+| Research type | Six yes or no questions and the decision table of Petersen et al. (2015) |
+| Keywording / open coding | Concepts with their quotes, grouped into categories by people, with suggestions by a model |
+| Reliability of the classification | A random sample classified a second time, with kappa for each facet |
 | Frequency analysis | Analysis → Distributions tab |
 | Time-series trends | Analysis → Trends tab |
 | Systematic maps (crosstabs) | Analysis → Systematic Maps tab (heatmaps + bubble plots) |

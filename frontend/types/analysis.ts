@@ -121,7 +121,10 @@ export interface FrequencyItem {
 
 export interface FrequencyResult {
   dimension: DimensionConfig;
+  /** Papers with a value on the dimension: the n behind the percentages */
   total: number;
+  /** Included papers without a value: not classified yet, unclear, or not applicable */
+  without: number;
   items: FrequencyItem[];
   /** Metadata for multi-classification facets */
   multiClassification?: {
@@ -153,9 +156,13 @@ export interface CrossTabResult {
   rowLabels: LabeledItem[];
   colLabels: LabeledItem[];
   cells: CrossTabCell[];
+  /** Papers, each counted once: with several values a paper is in several cells */
   rowTotals: { id: string; count: number }[];
   colTotals: { id: string; count: number }[];
+  /** Papers with a value on both dimensions: the n behind the percentages */
   grandTotal: number;
+  /** Included papers without a value on at least one of the two */
+  without: number;
 }
 
 export interface TimeSeriesSeries {
@@ -167,6 +174,9 @@ export interface TimeSeriesSeries {
 export interface TimeSeriesResult {
   years: number[];
   series: TimeSeriesSeries[];
+  /** Papers shown, and included papers without a year or without a value */
+  total: number;
+  without: number;
 }
 
 export interface FacetCoverage {

@@ -11,7 +11,7 @@ describe.skipIf(!url)("reading papers", () => {
   let prisma: (typeof import("@/lib/db"))["prisma"];
   let service: typeof import("./reading-service");
   let studyId: string;
-  let ids: string[] = [];
+  const ids: string[] = [];
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;

@@ -45,6 +45,48 @@ export function personStatusChange(
   };
 }
 
+const PLACED = {
+  INCLUDED: "Included by a person",
+  EXCLUDED: "Excluded by a person",
+  PENDING: "Kept by a person",
+  NEEDS_REVIEW: "Left open by a person",
+} as const;
+
+/**
+ * What a person says on a paper's own page: included, excluded, kept for the full text, or
+ * open. It settles the final decision and is logged even when the status stays the same,
+ * because from now on it is the person's word.
+ */
+export function personPlacement(
+  source: { status: SourceStatus; hasPdf: boolean },
+  status: keyof typeof PLACED,
+  why: { reason?: string | null; note?: string | null },
+  decidedBy: string | null = null,
+) {
+  return {
+    // A classified paper that a person includes stays classified
+    status: status === "INCLUDED" && source.status === "CLASSIFIED" ? source.status : status,
+    finalDecision:
+      status === "INCLUDED"
+        ? ("INCLUDE" as const)
+        : status === "EXCLUDED"
+          ? ("EXCLUDE" as const)
+          : null,
+    needsPdf: status === "PENDING" && !source.hasPdf,
+    decisionMadeAt: new Date(),
+    decisionRationale: `${PLACED[status]}${why.reason ? ` (${why.reason})` : ""}${why.note ? `: ${why.note}` : ""}`,
+    personDecisions: {
+      create: {
+        fromStatus: source.status,
+        toStatus: status,
+        ...(decidedBy && { decidedBy }),
+        ...(why.reason && { reason: why.reason }),
+        ...(why.note && { note: why.note }),
+      },
+    },
+  };
+}
+
 // Papers whose full text has been read: a decision on title and abstract to keep them
 // does not send them back
 const PAST_THE_ABSTRACT: SourceStatus[] = [
@@ -57,31 +99,44 @@ const PAST_THE_ABSTRACT: SourceStatus[] = [
 
 /**
  * What a person's reading of title and abstract does to a paper: it goes on to the full
- * text when included or uncertain, and is out when excluded. Unlike a change of status
- * it is logged also when the status stays the same, because the person has now decided.
+ * text when included or uncertain, and is out when excluded. A paper that the full-text
+ * screening left open is included or out; uncertain, it stays open. Unlike a change of
+ * status all of this is logged also when the status stays the same, because the person has
+ * now decided.
  */
 export function personReadingChange(
-  source: { status: SourceStatus; hasPdf: boolean },
+  source: { status: SourceStatus; hasPdf: boolean; fullTextVerdict?: string | null },
   decision: "INCLUDE" | "UNCERTAIN" | "EXCLUDE",
   why: { reason?: string | null; note?: string | null },
   decidedBy: string | null = null,
 ) {
   const out = decision === "EXCLUDE";
-  const past = !out && PAST_THE_ABSTRACT.includes(source.status);
-  const toStatus: SourceStatus = out ? "EXCLUDED" : past ? source.status : "PENDING";
+  const onText = source.status === "NEEDS_REVIEW" && Boolean(source.fullTextVerdict);
+  const past =
+    !out && (PAST_THE_ABSTRACT.includes(source.status) || (onText && decision === "UNCERTAIN"));
+  const included = onText && decision === "INCLUDE";
+  const toStatus: SourceStatus = out
+    ? "EXCLUDED"
+    : included
+      ? "INCLUDED"
+      : past
+        ? source.status
+        : "PENDING";
   const words = [
     out
       ? "Excluded by a person"
-      : decision === "INCLUDE"
-        ? "Kept by a person"
-        : "Kept by a person, uncertain",
+      : included
+        ? "Included by a person on its full text"
+        : decision === "INCLUDE"
+          ? "Kept by a person"
+          : "Kept by a person, uncertain",
     why.reason ? `(${why.reason})` : null,
   ].filter(Boolean);
   return {
     ...(!past && {
       status: toStatus,
-      finalDecision: out ? ("EXCLUDE" as const) : null,
-      needsPdf: !out && !source.hasPdf,
+      finalDecision: out ? ("EXCLUDE" as const) : included ? ("INCLUDE" as const) : null,
+      needsPdf: !out && !included && !source.hasPdf,
       decisionMadeAt: new Date(),
       decisionRationale: `${words.join(" ")}${why.note ? `: ${why.note}` : ""}`,
     }),

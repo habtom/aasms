@@ -4,6 +4,7 @@ import {
   getCrossTabData,
   generateMappingTableCsv,
 } from "@/lib/services/analysis";
+import { toCsv } from "@/lib/services/export/csv";
 import type { ExportRequest, DimensionConfig, Filter } from "@/types/analysis";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -42,21 +43,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           filters,
         );
 
-        // Generate CSV
-        const headers = ["Category", "Count", "Percentage"];
-        const rows = result.items.map((item) => [
-          item.label,
-          item.count.toString(),
-          `${item.percentage}%`,
-        ]);
-
-        // Add total row
-        rows.push(["Total", result.total.toString(), "100%"]);
-
-        csvContent = [
-          headers.map((h) => `"${h}"`).join(","),
-          ...rows.map((row) => row.map((cell) => `"${cell}"`).join(",")),
-        ].join("\n");
+        csvContent = toCsv(
+          ["Category", "Papers", "Percentage"],
+          [
+            ...result.items.map((item) => [item.label, item.count, item.percentage]),
+            ["Papers with a value (n)", result.total, null],
+            ["Included papers without a value", result.without, null],
+          ],
+        );
 
         filename = `frequency-${Date.now()}.csv`;
         break;
@@ -85,35 +79,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           filters,
         );
 
-        // Generate CSV matrix
-        const headers = ["", ...result.colLabels.map((c) => c.label), "Total"];
-        const rows: string[][] = [];
-
-        for (const row of result.rowLabels) {
-          const rowData = [row.label];
-          for (const col of result.colLabels) {
-            const cell = result.cells.find((c) => c.rowId === row.id && c.colId === col.id);
-            rowData.push(cell ? cell.count.toString() : "0");
-          }
-          // Add row total
-          const rowTotal = result.rowTotals.find((t) => t.id === row.id);
-          rowData.push(rowTotal ? rowTotal.count.toString() : "0");
-          rows.push(rowData);
-        }
-
-        // Add column totals row
-        const totalRow = ["Total"];
-        for (const col of result.colLabels) {
-          const colTotal = result.colTotals.find((t) => t.id === col.id);
-          totalRow.push(colTotal ? colTotal.count.toString() : "0");
-        }
-        totalRow.push(result.grandTotal.toString());
-        rows.push(totalRow);
-
-        csvContent = [
-          headers.map((h) => `"${h}"`).join(","),
-          ...rows.map((row) => row.map((cell) => `"${cell}"`).join(",")),
-        ].join("\n");
+        const count = (list: { id: string; count: number }[], id: string) =>
+          list.find((t) => t.id === id)?.count ?? 0;
+        csvContent = toCsv(
+          ["", ...result.colLabels.map((c) => c.label), "Papers"],
+          [
+            ...result.rowLabels.map((row) => [
+              row.label,
+              ...result.colLabels.map(
+                (col) =>
+                  result.cells.find((c) => c.rowId === row.id && c.colId === col.id)?.count ?? 0,
+              ),
+              count(result.rowTotals, row.id),
+            ]),
+            [
+              "Papers",
+              ...result.colLabels.map((col) => count(result.colTotals, col.id)),
+              result.grandTotal,
+            ],
+            ["Included papers without a value on one of the two", result.without],
+          ],
+        );
 
         filename = `crosstab-${Date.now()}.csv`;
         break;

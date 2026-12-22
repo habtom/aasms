@@ -79,6 +79,28 @@ describe("POST /api/studies/[id]/import", () => {
     expect(mockPrisma.source.create.mock.calls[0][0].data.doi).toBeNull();
   });
 
+  it("keeps the authors' keywords and the type of venue", async () => {
+    mockPrisma.study.findUnique.mockResolvedValue({ id: "study-1", sources: [] });
+    parseReturns([
+      {
+        ...parsed("A paper with keywords", "10.1145/k1"),
+        venue: "Workshop on Planning",
+        keywords: ["planning", "large language models"],
+        database_specific: { document_type: "Conference paper" },
+      },
+      parsed("A paper without", "10.1145/k2"),
+    ]);
+
+    await POST(makeRequest(), routeParams);
+
+    const [first, second] = mockPrisma.source.create.mock.calls.map(([call]) => call.data);
+    expect(first).toMatchObject({
+      keywords: ["planning", "large language models"],
+      venueType: "WORKSHOP",
+    });
+    expect(second).toMatchObject({ keywords: [], venueType: null });
+  });
+
   it("drops the second copy of a paper that appears twice in one file", async () => {
     mockPrisma.study.findUnique.mockResolvedValue({ id: "study-1", sources: [] });
     parseReturns([

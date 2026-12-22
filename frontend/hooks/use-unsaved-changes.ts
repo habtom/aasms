@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { ResearchQuestion } from "@/components/parameters/research-questions-editor";
 import { Criterion } from "@/components/parameters/criteria-editor";
-import { Facet } from "@/components/parameters/classification-schema-editor";
 import { TabKey } from "@/components/parameters/tabs/tab-config";
 
 export interface FormData {
@@ -14,7 +13,6 @@ export interface FormData {
   researchQuestions: ResearchQuestion[];
   inclusionCriteria: Criterion[];
   exclusionCriteria: Criterion[];
-  facets: Facet[];
 }
 
 interface UseUnsavedChangesProps {
@@ -56,7 +54,6 @@ export function useUnsavedChanges({
         "research-questions": false,
         criteria: false,
         "search-protocol": false,
-        classification: false,
       };
     }
 
@@ -75,7 +72,6 @@ export function useUnsavedChanges({
         JSON.stringify(currentData.exclusionCriteria) !==
           JSON.stringify(initialData.exclusionCriteria),
       "search-protocol": false, // Search protocol is saved immediately via mutations, no local dirty state
-      classification: JSON.stringify(currentData.facets) !== JSON.stringify(initialData.facets),
     };
   }, [currentData, initialData]);
 

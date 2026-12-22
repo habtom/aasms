@@ -1,139 +1,81 @@
-import { prisma } from "@/lib/db";
-import type { GapAnalysis, SingleDimensionGap, CrossTabGap, GapCategory } from "@/types/analysis";
-import { getFrequencyData } from "./frequency-service";
-import { getCrossTabData } from "./crosstab-service";
+import type { CrossTabGap, GapAnalysis } from "@/types/analysis";
+import { crossTab } from "./crosstab-service";
+import { loadStudyMap, type StudyMap } from "./dimension-utils";
+import { frequency } from "./frequency-service";
 import { isResidualCategory } from "./residual-categories";
 
+// A facet with more categories than this gives a table nobody can read
+const MAX_CATEGORIES = 15;
+
 /**
- * Get gap analysis for a study
+ * Where the map is thin: categories, and pairs of categories, with at most `threshold`
+ * papers. Catch-all categories ("Other", "Not stated") are no research areas, so few
+ * papers in them are no gap.
  */
-export async function getGapAnalysis(
-  studyId: string,
-  threshold: number = 3,
-  facetIds?: string[],
-): Promise<GapAnalysis> {
-  // Get facets to analyze
-  const facets = await prisma.facet.findMany({
-    where: {
-      studyId,
-      ...(facetIds && facetIds.length > 0 ? { id: { in: facetIds } } : {}),
-    },
-    orderBy: { order: "asc" },
-    include: {
-      categories: { orderBy: { order: "asc" } },
-    },
+export function gaps(map: StudyMap, threshold: number, facetIds?: string[]): GapAnalysis {
+  const facets = map.facets.filter((f) => !facetIds?.length || facetIds.includes(f.id));
+  const singleDimensionGaps = facets.map((facet) => {
+    const items = frequency(map, { type: "facet", facetId: facet.id }).items.filter(
+      (item) => !isResidualCategory(item.label),
+    );
+    return {
+      facetId: facet.id,
+      facetName: facet.name,
+      gaps: items
+        .filter((item) => item.count > 0 && item.count <= threshold)
+        .map((item) => ({ categoryId: item.id, categoryName: item.label, count: item.count })),
+      empty: items
+        .filter((item) => item.count === 0)
+        .map((item) => ({ categoryId: item.id, categoryName: item.label })),
+    };
   });
 
-  // Analyze single dimension gaps for each facet
-  const singleDimensionGaps: SingleDimensionGap[] = await Promise.all(
-    facets.map(async (facet) => {
-      const frequencyData = await getFrequencyData(studyId, {
-        type: "facet",
-        facetId: facet.id,
-      });
-
-      // Catch-all categories ("Unspecified", "None stated", "Other") are not
-      // research areas, so their counts are never gaps
-      const substantiveItems = frequencyData.items.filter(
-        (item) => !isResidualCategory(item.label),
-      );
-
-      const gaps: GapCategory[] = substantiveItems
-        .filter((item) => item.count > 0 && item.count <= threshold)
-        .map((item) => ({
-          categoryId: item.id,
-          categoryName: item.label,
-          count: item.count,
-        }));
-
-      const empty = substantiveItems
-        .filter((item) => item.count === 0)
-        .map((item) => ({
-          categoryId: item.id,
-          categoryName: item.label,
-        }));
-
-      return {
-        facetId: facet.id,
-        facetName: facet.name,
-        gaps,
-        empty,
-      };
-    }),
+  // Concepts in the papers' own words are no fixed set of categories to cross
+  const crossed = facets.filter(
+    (f) => !f.concepts && f.labels.length > 0 && f.labels.length <= MAX_CATEGORIES,
   );
-
-  // Analyze cross-tabulation gaps. OPEN_CODED facets qualify too: their coded
-  // categories cross-tabulate exactly like CLOSED ones. Plain OPEN facets do
-  // not — their free-text values are not a fixed category set.
-  const crossTabbableFacets = facets.filter(
-    (f) =>
-      (f.type === "CLOSED" || f.type === "OPEN_CODED") &&
-      f.categories.length > 0 &&
-      f.categories.length <= 15,
-  );
-
   const crossTabGaps: CrossTabGap[] = [];
-
-  // Only do crosstab analysis for pairs of facets (avoid combinatorial explosion)
-  for (let i = 0; i < crossTabbableFacets.length; i++) {
-    for (let j = i + 1; j < crossTabbableFacets.length; j++) {
-      const rowFacet = crossTabbableFacets[i];
-      const colFacet = crossTabbableFacets[j];
-
-      try {
-        const crossTabData = await getCrossTabData(
-          studyId,
-          { type: "facet", facetId: rowFacet.id },
-          { type: "facet", facetId: colFacet.id },
-        );
-
-        const residualRowIds = new Set(
-          crossTabData.rowLabels.filter((r) => isResidualCategory(r.label)).map((r) => r.id),
-        );
-        const residualColIds = new Set(
-          crossTabData.colLabels.filter((c) => isResidualCategory(c.label)).map((c) => c.id),
-        );
-
-        const rowLabelById = new Map(crossTabData.rowLabels.map((r) => [r.id, r.label]));
-        const colLabelById = new Map(crossTabData.colLabels.map((c) => [c.id, c.label]));
-
-        // Empty cells (count 0) are the strongest gap signal, so they are
-        // included alongside the sparse ones
-        const gaps = crossTabData.cells
-          .filter(
-            (cell) =>
-              cell.count <= threshold &&
-              !residualRowIds.has(cell.rowId) &&
-              !residualColIds.has(cell.colId),
-          )
-          .map((cell) => ({
-            rowId: cell.rowId,
-            colId: cell.colId,
-            rowLabel: rowLabelById.get(cell.rowId) ?? "",
-            colLabel: colLabelById.get(cell.colId) ?? "",
-            count: cell.count,
-          }))
-          .sort((a, b) => a.count - b.count);
-
-        if (gaps.length > 0) {
-          crossTabGaps.push({
-            rowFacetId: rowFacet.id,
-            rowFacetName: rowFacet.name,
-            colFacetId: colFacet.id,
-            colFacetName: colFacet.name,
-            gaps,
-          });
-        }
-      } catch (error) {
-        // Skip failed crosstab analyses
-        console.warn(`Failed to analyze crosstab for ${rowFacet.name} × ${colFacet.name}:`, error);
+  crossed.forEach((row, i) => {
+    for (const col of crossed.slice(i + 1)) {
+      const table = crossTab(
+        map,
+        { type: "facet", facetId: row.id },
+        { type: "facet", facetId: col.id },
+      );
+      const names = new Map([...row.labels, ...col.labels].map((l) => [l.id, l.label]));
+      const cells = table.cells
+        .filter(
+          (cell) =>
+            cell.count <= threshold &&
+            !isResidualCategory(names.get(cell.rowId)) &&
+            !isResidualCategory(names.get(cell.colId)),
+        )
+        .map((cell) => ({
+          rowId: cell.rowId,
+          colId: cell.colId,
+          rowLabel: names.get(cell.rowId) ?? "",
+          colLabel: names.get(cell.colId) ?? "",
+          count: cell.count,
+        }))
+        .sort((a, b) => a.count - b.count);
+      if (cells.length > 0) {
+        crossTabGaps.push({
+          rowFacetId: row.id,
+          rowFacetName: row.name,
+          colFacetId: col.id,
+          colFacetName: col.name,
+          gaps: cells,
+        });
       }
     }
-  }
+  });
+  return { threshold, singleDimensionGaps, crossTabGaps };
+}
 
-  return {
-    threshold,
-    singleDimensionGaps,
-    crossTabGaps,
-  };
+export async function getGapAnalysis(
+  studyId: string,
+  threshold = 3,
+  facetIds?: string[],
+): Promise<GapAnalysis> {
+  return gaps(await loadStudyMap(studyId), threshold, facetIds);
 }

@@ -8,6 +8,10 @@ from src.core.usage import record_usage
 
 # Criterion lines of the batched screening prompt: "I1. ...", "E2. ..."
 _CRITERION_ID_LINE = re.compile(r"^([IE]\d+)\. ", re.MULTILINE)
+# The questions of a classification prompt: "F1. Facet", "F1.2 Category", "Q3. Condition"
+_FACET_LINE = re.compile(r"^(F\d+)\. .*?(?=^(?:F\d+|Q\d+)\. |^How to answer|\Z)", re.M | re.S)
+_CATEGORY_LINE = re.compile(r"^(F\d+\.\d+) ", re.MULTILINE)
+_CONDITION_LINE = re.compile(r"^(Q\d+)\. (.*)$", re.MULTILINE)
 
 
 class FakeProvider(LLMProvider):
@@ -60,13 +64,7 @@ class FakeProvider(LLMProvider):
             return self._responses.pop(0)
 
         # Detect response type based on schema
-        is_classification = isinstance(response_schema, dict) and (
-            "classifications" in response_schema
-            or (
-                "properties" in response_schema
-                and "classifications" in response_schema["properties"]
-            )
-        )
+        is_classification = isinstance(response_schema, dict) and "answers" in response_schema
 
         is_rq_summary = isinstance(response_schema, dict) and (
             "summary" in response_schema and "key_findings" in response_schema
@@ -101,17 +99,74 @@ class FakeProvider(LLMProvider):
             }
 
         if is_classification:
-            return {
-                "classifications": [
-                    {
-                        "facet_name": "venue",
-                        "category": "journal",
-                        "confidence": self.confidence,
-                        "reasoning": self.reasoning,
-                    }
-                ]
-            }
+            return {"answers": self.classification_answers(prompt or "")}
+        if isinstance(response_schema, dict) and "places" in response_schema:
+            return {"places": self.code_places(prompt or "")}
+        if isinstance(response_schema, dict) and "categories" in response_schema:
+            return {"categories": self.new_categories(prompt or "")}
         return {"reasoning": self.reasoning, "confidence": self.confidence}
+
+    def classification_answers(self, prompt: str) -> list[dict]:
+        """The first category of each facet, two concepts of the title, and a research type
+        of validation, in the form of classification_answers.py."""
+        paper = _paper_of(prompt)
+        quote = " ".join(paper.split()[:12])
+        concepts = [w for w in re.findall(r"[A-Za-z-]{5,}", paper)][:2] or ["concept"]
+        answers = []
+        for block in _FACET_LINE.finditer(prompt):
+            categories = _CATEGORY_LINE.findall(block.group(0))
+            answers.append(
+                self._classification_answer(
+                    block.group(1),
+                    "assigned",
+                    quote,
+                    categories=categories[:1],
+                    keywords=[]
+                    if categories
+                    else [{"keyword": word, "quote": quote} for word in dict.fromkeys(concepts)],
+                )
+            )
+        for number, _ in _CONDITION_LINE.findall(prompt):
+            # Of the six conditions: presents a solution (2), and evaluates it (3)
+            yes = (int(number[1:]) - 1) % 6 in (1, 2)
+            answers.append(self._classification_answer(number, "yes" if yes else "no", quote))
+        return answers
+
+    def new_categories(self, prompt: str) -> list[dict]:
+        """Two categories for the concepts of a coding prompt, unless there are some."""
+        if "These categories exist" in prompt:
+            return []
+        return [
+            {"name": "Short words", "definition": "Concepts of at most nine letters (made up)."},
+            {"name": "Long words", "definition": "Longer concepts (made up)."},
+        ]
+
+    def code_places(self, prompt: str) -> list[dict]:
+        """Concepts by their length: short ones first category, long ones second."""
+        categories = re.findall(r"^(K\d+)\. ", prompt, re.MULTILINE)
+        places = []
+        for number, label in re.findall(r"^(C\d+)\. ([^(\n]*)", prompt, re.MULTILINE):
+            long = len(label.strip()) > 9
+            # One in ten fits nothing
+            nothing = int(hashlib.sha256(label.strip().encode()).hexdigest(), 16) % 10 == 0
+            category = "none" if nothing else categories[min(int(long), len(categories) - 1)]
+            places.append({"id": number, "category": category, "reason": self.reasoning})
+        return places
+
+    def _classification_answer(
+        self, question: str, answer: str, quote: str = "", confidence: float | None = None, **more
+    ) -> dict:
+        return {
+            "id": question,
+            "quote": quote,
+            "reasoning": self.reasoning,
+            "answer": answer,
+            "categories": [],
+            "keywords": [],
+            "suggestion": "",
+            "confidence": self.confidence if confidence is None else confidence,
+            **more,
+        }
 
     def screening_answer(self, prompt: str, criterion_id: str = "") -> dict:
         """The answer to one screening question, in the form of screening_answers.py."""
@@ -167,6 +222,72 @@ class VariedFakeProvider(FakeProvider):
             "answer": answer,
             "confidence": round(0.55 + 0.44 * self._draw(self.voice, paper, question, "sure"), 2),
         }
+
+    def classification_answers(self, prompt: str) -> list[dict]:
+        paper = _paper_of(prompt)
+        deeper = "Text of the paper: " in prompt
+        if self._draw(self.voice, paper, "classification fails", str(deeper)) < 0.01:
+            raise RuntimeError("503 The model is overloaded (made up)")
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", paper) if len(s.split()) > 4]
+        answers = []
+
+        def quote_for(question: str) -> str:
+            if not sentences:
+                return ""
+            if self._draw(self.voice, paper, question, "invents") < 0.03:
+                return "as shown in our earlier work on the same system"
+            picked = sentences[int(self._draw(paper, question, "quote") * len(sentences))]
+            return " ".join(picked.split()[:30])
+
+        for block in _FACET_LINE.finditer(prompt):
+            number, name = block.group(1), block.group(0).split("\n", 1)[0].split(". ", 1)[1]
+            categories = _CATEGORY_LINE.findall(block.group(0))
+            own = self._draw(self.voice, paper, name, "own") < 0.12
+            truth = self._draw(paper, name, self.voice if own else "")
+            quote = quote_for(name)
+            sure = round(0.45 + 0.54 * self._draw(self.voice, paper, name, "sure"), 2)
+            self.reasoning = f"Made-up reasoning of {self.vote_name} on {name}."
+            if truth < (0.04 if deeper else 0.12):
+                answers.append(self._classification_answer(number, "unclear", "", sure))
+            elif truth > 0.96:
+                answers.append(self._classification_answer(number, "not applicable", "", sure))
+            elif not categories:
+                words = sorted(
+                    set(re.findall(r"\b[A-Za-z][a-z]{3,}(?: [a-z]{4,})?\b", paper)),
+                    key=lambda w: self._draw(w.lower(), name),
+                )[: 2 + int(truth * 3)]
+                keywords = [{"keyword": w.lower(), "quote": w} for w in words]
+                answers.append(
+                    self._classification_answer(number, "assigned", quote, sure, keywords=keywords)
+                    if keywords
+                    else self._classification_answer(number, "unclear", "", sure)
+                )
+            elif truth > 0.92:
+                suggestion = {"suggestion": "a made-up category"}
+                answers.append(
+                    self._classification_answer(number, "none fits", quote, sure, **suggestion)
+                )
+            else:
+                picked = [categories[int(self._draw(paper, name, "pick") * len(categories))]]
+                if "every one that applies" in block.group(0) and truth > 0.6:
+                    second = int(self._draw(paper, name, "second") * len(categories))
+                    picked = sorted({*picked, categories[second]})
+                answers.append(
+                    self._classification_answer(number, "assigned", quote, sure, categories=picked)
+                )
+        for number, question in _CONDITION_LINE.findall(prompt):
+            truth = self._draw(paper, question, "")
+            likely = (0.15, 0.7, 0.6, 0.08, 0.03, 0.06)[(int(number[1:]) - 1) % 6]
+            answer = "yes" if truth < likely else "unclear" if truth > 0.93 else "no"
+            if deeper and answer == "unclear":
+                answer = "no"
+            self.reasoning = f"Made-up reasoning of {self.vote_name} for the answer {answer}."
+            answers.append(
+                self._classification_answer(
+                    number, answer, quote_for(question) if answer == "yes" else ""
+                )
+            )
+        return answers
 
 
 def _paper_of(prompt: str) -> str:

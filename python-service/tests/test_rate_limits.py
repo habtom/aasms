@@ -130,7 +130,8 @@ def test_the_estimate_names_where_the_limit_comes_from(monkeypatch):
 def test_the_parallel_papers_come_from_the_settings(monkeypatch):
     monkeypatch.setattr(est.settings, "screening_concurrency", 12)
     assert est.concurrency("screening") == 12
-    assert est.concurrency("full_text") == 1
+    monkeypatch.setattr(est.settings, "full_text_concurrency", 4)
+    assert est.concurrency("full_text") == 4
 
 
 def test_empty_limits_in_env_are_unset_and_zero_is_refused(monkeypatch):

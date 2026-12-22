@@ -48,7 +48,7 @@ No build step. Load unpacked from `chrome-extension/` via `chrome://extensions`.
 - **Chrome Extension** (`chrome-extension/`): Manifest v3. Extracts metadata from academic publisher sites (ACM, IEEE, arXiv, Springer, Scopus, ScienceDirect) and sends to the frontend API.
 
 ### Database (Prisma schema in `frontend/prisma/schema.prisma`)
-Core model chain: **Study** → **Source** → **SourceAnalysis** → **Classification** / **AnalysisVote**. Studies have **Facets** (classification dimensions) with **FacetCategories**. Facets come in three types: CLOSED (predefined categories), OPEN (free-text), OPEN_CODED (emergent categories via coding wizard). **RqRecipe** / **RqRun** power the analysis dashboard.
+Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **SchemeChange** every change of the scheme. **RqRecipe** / **RqRun** power the analysis dashboard.
 
 ### Key Patterns
 
@@ -56,11 +56,15 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Classifi
 
 **LLM Abstraction** (`python-service/src/core/llm_provider.py` + `src/services/llm_client.py`): Unified interface across Claude, OpenAI, and Gemini. All LLM calls go through `generate_json()` which returns structured responses.
 
-**Batch Operations**: SSE-based streaming for progress updates during batch analyze/classify. Frontend shows real-time progress via `batch-progress-modal.tsx`.
+**Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening and the classification run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
+
+**What counts as included** is defined once, in `lib/source-groups.ts` (functions for lists, `INCLUDED_WHERE` for queries). Never test a status directly.
+
+**What people decided stays**: runs never touch a decision or an answer that a person set or confirmed (`isManual`, `checkedAt`, `finalDecision`). `Classification` rows are derived by `rebuildAssignments`, never written by hand.
 
 **Analysis Dimensions** (`frontend/lib/services/analysis/dimension-utils.ts`): Reusable dimension system for frequency, crosstab, timeseries, and gap analyses. Supports filtering by status, decision, facet values, and metadata fields.
 
-**Metadata Binding**: Facets can bind to source metadata fields (e.g., publicationDate, venue) with transforms, auto-populating classifications without LLM calls.
+**Metadata Binding**: Facets can bind to source metadata fields (publicationDate, venue, venueType), which places papers without LLM calls.
 
 ### Frontend Conventions
 - **State**: TanStack React Query for server state; React Context for import workflow

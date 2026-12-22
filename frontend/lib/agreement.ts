@@ -150,3 +150,27 @@ export function applyRule(
 
 /** The rater name under which two reviewers' joint decisions are kept. */
 export const CONSENSUS = "Consensus";
+
+/**
+ * One kappa for a question with several answers at once: every category is a yes or no
+ * question of its own, and the observed and expected agreement of all of them are averaged
+ * before kappa is worked out (pooled kappa, De Vries et al. 2008). `tables` holds, for each
+ * category, [[both, only first], [only second, neither]].
+ */
+export function pooledKappa(tables: [[number, number], [number, number]][]): number | null {
+  let observed = 0;
+  let expected = 0;
+  let used = 0;
+  for (const [[both, first], [second, neither]] of tables) {
+    const n = both + first + second + neither;
+    if (n === 0) continue;
+    used++;
+    observed += (both + neither) / n;
+    expected +=
+      ((both + first) * (both + second) + (second + neither) * (first + neither)) / (n * n);
+  }
+  if (used === 0) return null;
+  observed /= used;
+  expected /= used;
+  return expected >= 1 ? null : (observed - expected) / (1 - expected);
+}

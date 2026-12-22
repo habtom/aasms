@@ -4,7 +4,6 @@ import pytest
 
 from src.core import config as config_module
 from src.core import llm_provider as lp
-from src.services.classification_service import ClassificationService
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
 
 
@@ -33,24 +32,6 @@ async def test_evaluate_inclusion_recommendation_changes_with_exclusion(fake_pro
         research_questions=["RQ1"],
     )
     assert result_negative["recommendation"] is False
-
-
-@pytest.mark.asyncio
-async def test_classification_formatting_handles_list_schema(fake_provider_factory):
-    source_content = {"title": "Test", "abstract": "Something", "content": "body"}
-    schema = [{"name": "venue", "categories": ["journal", "conference"]}]
-    provider = fake_provider_factory(decision=True)
-    classification_service = ClassificationService(provider)
-
-    classifications = await classification_service.classify_source(
-        source_content=source_content,
-        classification_schema=schema,
-        research_questions=["RQ1"],
-    )
-    formatted = ClassificationService.format_classifications(classifications, schema)
-
-    assert formatted[0]["facet_name"] == "venue"
-    assert formatted[0]["category"] in ["journal", "conference", "unknown", "Not Applicable"]
 
 
 def test_resolve_provider_prefers_anthropic(monkeypatch):

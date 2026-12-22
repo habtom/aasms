@@ -19,7 +19,13 @@ from src.core.model_params import (
     gemini_thinking_level,
 )
 from src.core.pricing import PRICES_AS_OF, model_price
-from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
+from src.core.prompts import (
+    build_all_criteria_prompt,
+    build_classification_prompt,
+    build_per_criterion_prompt,
+)
+from src.services.classification_answers import CLASSIFICATION_SCHEMA
+from src.services.research_type import CONDITIONS, RULES
 from src.services.screening_answers import ALL_ANSWERS_SCHEMA
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
@@ -104,6 +110,34 @@ def prompt_fingerprint() -> str:
     return hashlib.sha256("\n\x1e\n".join(rendered).encode()).hexdigest()[:12]
 
 
+def classification_fingerprint() -> str:
+    """The same for the classification: its prompt, the form of its answers and the rules
+    of the research type. It does not depend on the study's facets."""
+    paper = {
+        "title": "<title>",
+        "abstract": "<abstract>",
+        "keywords": ["<keyword>"],
+        "content_excerpt": "<text>",
+    }
+    category = {"id": "1", "name": "<category>", "description": "<definition>"}
+    facet = {"name": "<facet>", "description": "<what it captures>", "categories": [category]}
+    questions = [
+        ("F1", {**facet, "kind": "categories", "multiple": False}),
+        ("F2", {**facet, "kind": "categories", "multiple": True}),
+        ("F3", {**facet, "kind": "keywords"}),
+        *(
+            (f"Q{i}", {"kind": "condition", "question": c.question})
+            for i, c in enumerate(CONDITIONS)
+        ),
+    ]
+    rendered = [
+        build_classification_prompt(paper, questions, ["<research question>"]),
+        json.dumps(CLASSIFICATION_SCHEMA),
+        json.dumps(RULES),
+    ]
+    return hashlib.sha256("\n\x1e\n".join(rendered).encode()).hexdigest()[:12]
+
+
 def _model_entry(provider: str, model: str) -> dict:
     # GPT-5 and o1 models take no custom temperature, nor do Gemini 3 and later (they
     # ignore it); the others get 0.1
@@ -157,6 +191,41 @@ def screening_config() -> dict:
         "voting": voting,
         "models": models,
         "prompt_fingerprint": prompt_fingerprint(),
+        "full_text_concurrency": settings.full_text_concurrency,
+        "test_mode": settings.e2e_test_mode,
+        "prices_as_of": PRICES_AS_OF,
+    }
+
+
+def classification_config(voting: bool = False) -> dict:
+    """The models and settings a classification would use right now.
+
+    It uses each provider's larger model: one, or with `voting` every configured one.
+    """
+    if settings.e2e_test_mode:
+        models = [_model_entry("fake", "fake")]
+    elif voting and voting_available():
+        # Same order and models as get_voting_providers(prefer_small_model=False)
+        models = []
+        if settings.openai_api_key:
+            models.append(_model_entry("openai", settings.openai_model))
+        if settings.anthropic_api_key:
+            models.append(_model_entry("claude", settings.claude_model))
+        if settings.google_api_key:
+            models.append(_model_entry("gemini", settings.gemini_model))
+    else:
+        voting = False
+        try:
+            models = [_model_entry(*resolve_provider_name(prefer_small_model=False))]
+        except ValueError:
+            models = []
+    return {
+        "mode": "all_facets",
+        "voting": voting,
+        "voting_available": voting_available(),
+        "models": models,
+        "prompt_fingerprint": classification_fingerprint(),
+        "concurrency": settings.full_text_concurrency,
         "test_mode": settings.e2e_test_mode,
         "prices_as_of": PRICES_AS_OF,
     }

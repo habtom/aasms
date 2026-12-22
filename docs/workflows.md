@@ -25,9 +25,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Define research questions | Research Questions editor (reorderable) | ✅ | `/studies/[id]/parameters` → Research Questions |
 | Define inclusion criteria | Criteria editor (ordered list) | ✅ | `/studies/[id]/parameters` → Criteria |
 | Define exclusion criteria | Criteria editor (ordered list) | ✅ | `/studies/[id]/parameters` → Criteria |
-| Define classification scheme | Classification Schema editor | ✅ | `/studies/[id]/parameters` → Classification |
-| Configure facets (CLOSED/OPEN/OPEN_CODED) | Facet editor with type selector | ✅ | Facet editor within Classification tab |
-| Metadata binding for facets | Facet editor → Metadata binding section | ✅ | Auto-populate from source metadata fields |
+| Define classification scheme | Facets with a question and defined categories; standard facets to start from | ✅ | `/studies/[id]/classification` |
 | Configure analysis recipes | Recipe editor | ✅ | `/studies/[id]/parameters` → Recipes |
 
 ### Phase 2: Search
@@ -52,15 +50,15 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Import URL/webpage | URL form with web scraping + metadata | ✅ | `/studies/[id]/sources/add` → URL |
 | Chrome extension import | Browser extension for 6 academic sites | ✅ | Chrome extension popup |
 | Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
-| Cost and time before each run | Estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, "Screen All Pending" |
+| Cost and time before each run | Estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, full texts, classification |
 | AI screening (inclusion/exclusion) | LLM evaluates per criterion with confidence | ✅ | Source detail → Analysis panel |
 | Multi-LLM voting | Yes, no or unclear from Claude, OpenAI and Gemini on every criterion; more than half decide, and a criterion left open sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
 | Evidence for every vote | The words of the paper each vote rests on, looked up in the title and abstract, marked there, and flagged when they are not in the text | ✅ | Source detail → Abstract, Analysis panel |
 | The verdict in plain words | Which criteria excluded a paper or stayed undecided, and how the models voted on them | ✅ | Source detail → Analysis panel |
 | Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening | ✅ | Sources page banner |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
-| Batch screening (full text) | Screen all pending sources with progress, on the PDF where stored | ✅ | Source list → "Screen All Pending" button |
-| Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; Source detail |
+| Full-text screening | Every kept paper whose text is stored, against the same criteria, in the server; papers without their text wait for it | ✅ | Sources → Batch Actions → Screen the full texts |
+| Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; paper page → Decide |
 | Papers the tool left open | Read one by one with what each model said and quoted; include, uncertain or excluded by a criterion, one key each | ✅ | Read papers |
 | Two people on their own | The same random set for every reviewer, read without the tool's verdict or anyone else's decisions | ✅ | Read papers → Reviewers |
 | Inter-rater agreement between two people | The cases A to F and Cohen's kappa; disagreements discussed on their own page; decision rules "most inclusive" and "discuss disagreements" (Petersen et al. 2015, Table 6) | ✅ | Read papers → Two reviewers compared |
@@ -75,13 +73,15 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 
 | Step | Platform Feature | Status | Location |
 |------|-----------------|--------|----------|
-| LLM classification (CLOSED facets) | Per-facet classification with confidence | ✅ | Source detail → Classifications |
-| LLM classification (OPEN facets) | Free-text keyword extraction | ✅ | Source detail → Classifications |
-| Batch classification | Classify all included sources with progress | ✅ | Source list → "Classify All Included" button |
-| Open coding / keywording | Coding Wizard: suggest categories, drag-drop mapping | ✅ | Facet editor → Coding Wizard |
-| Keyword-to-category mapping | Drag-drop keyword mapping UI | ✅ | Facet editor → Keyword mapping |
-| Metadata-bound classification | Auto-populate from source fields (e.g., year, venue) | ✅ | Facet metadata binding config |
-| Reclassification | Reclassify all sources after schema changes | ✅ | API: `POST /reclassify` |
+| Classify the included papers | All facets in one call, by the definitions of the scheme, with one model or several that vote; each answer with its quote | ✅ | Classification → Classify the papers |
+| Adaptive reading depth (Petersen et al. 2008) | Title and abstract first; introduction and conclusion, then the full text, only for what stays open | ✅ | Classification → How deep to read |
+| Research type by rules (Petersen et al. 2015, Table 7) | Six yes or no questions, and the decision table gives the type | ✅ | Classification → Standard facets |
+| Check the answers | What is open, rests on no words of the paper, or divides the models, one paper at a time; a person's word stays | ✅ | Classification → Check the answers |
+| Keywording, step 1 | Concepts in the papers' own words, each with its quote | ✅ | Facet "Concepts, coded later" |
+| Keywording, step 2 (open coding) | Concepts grouped into defined categories; merge, split, set aside, undo; suggestions by a model; saturation curve | ✅ | Classification → Group them into categories |
+| Evolving scheme | Every change with its date and what it did to the papers; answers given under other words are marked and can be renewed | ✅ | Classification → How the scheme came about |
+| Facets from the record | Year, venue and type of venue without a model | ✅ | Facet "From the record" |
+| Reliability of the classification | A random sample classified again by another person, or later by the same one; kappa for each facet | ✅ | Classification → Classify a sample a second time |
 
 ### Phase 5: Analysis & Visualization
 
@@ -144,7 +144,8 @@ These are the end-to-end workflows that the E2E tests verify:
 2. **Source Import**: Import BibTeX file → review preview → confirm the cost and time → verify in list
 3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
 4. **Calibration**: Write criteria → import and screen a pilot file → compare with a person → note why they differ → change the criteria, screen again, compare the runs → two reviewers read the papers, are compared, and a decision rule is applied
-5. **Classification**: View included source → trigger classification → see facet results → batch classify
-6. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
+5. **Full text**: Keep a paper with its PDF → screen the full texts → leave the page → the paper is included
+6. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
+7. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
 
 The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

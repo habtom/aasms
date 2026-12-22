@@ -1,6 +1,7 @@
 /**
- * One paper as the title and abstract screening saw it, with every criterion, how it was
- * decided and the votes behind it: of one run, or of the paper's latest screening.
+ * One paper as the screening saw it, with every criterion, how it was decided and the votes
+ * behind it: of one run on title and abstract, or of the paper's latest screening, on its
+ * full text where that has been screened.
  */
 import { prisma } from "@/lib/db";
 import { criterionName, plainVerdict } from "@/lib/plain-verdict";
@@ -38,6 +39,9 @@ export interface PaperRecord {
   doi: string | null;
   url: string | null;
   keywords: string[];
+  hasPdf: boolean;
+  /** The verdict and votes are those of the full-text screening */
+  onFullText: boolean;
   verdict: "INCLUDE" | "EXCLUDE" | "REVIEW" | null;
   /** The verdict in plain sentences */
   sentence: string | null;
@@ -68,13 +72,16 @@ export async function paperRecord(
       doi: true,
       originalUrl: true,
       keywords: true,
+      hasPdf: true,
+      storagePath: true,
       screeningVerdict: true,
+      fullTextVerdict: true,
       analysis: {
         select: {
           inclusionCriteria: true,
           exclusionCriteria: true,
           votes: {
-            where: { stage: "SCREENING", ...(runId ? { runId } : { superseded: false }) },
+            where: runId ? { stage: "SCREENING", runId } : { superseded: false },
             orderBy: [{ criterionType: "asc" }, { criterionIndex: "asc" }, { provider: "asc" }],
           },
         },
@@ -84,10 +91,15 @@ export async function paperRecord(
   });
   if (!source) return null;
 
-  const votes = source.analysis?.votes ?? [];
+  const onFullText = !runId && source.fullTextVerdict !== null;
+  const votes = (source.analysis?.votes ?? []).filter(
+    (v) => v.stage === (onFullText ? "FULL_TEXT" : "SCREENING"),
+  );
   const ofRun = runId ? source.runResults?.[0] : undefined;
   const compact = (ofRun?.result ?? null) as CompactResult | null;
-  const verdict = (runId ? ofRun?.verdict : source.screeningVerdict) ?? null;
+  const verdict =
+    (runId ? ofRun?.verdict : onFullText ? source.fullTextVerdict : source.screeningVerdict) ??
+    null;
 
   const criteria: RecordCriterion[] = (["inclusion", "exclusion"] as const).flatMap((type) => {
     const stored = ((type === "inclusion"
@@ -155,6 +167,8 @@ export async function paperRecord(
     doi: source.doi,
     url: source.originalUrl,
     keywords: source.keywords,
+    hasPdf: source.hasPdf && Boolean(source.storagePath),
+    onFullText,
     verdict,
     sentence: verdict
       ? plainVerdict(verdict === "INCLUDE", plain("inclusion"), plain("exclusion"))

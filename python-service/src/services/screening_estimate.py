@@ -27,10 +27,12 @@ from src.core.version import _model_entry, screening_config
 FULL_TEXT_MAX_CHARS = 100_000
 
 
-# Papers screened at the same time: the import screening runs SCREENING_CONCURRENCY at
-# once (import_orchestrator), the full-text analysis one after the other (batch-analyze)
+# Papers screened at the same time: SCREENING_CONCURRENCY in the import screening
+# (import_orchestrator), FULL_TEXT_CONCURRENCY in the full-text screening (batch-analyze)
 def concurrency(stage: str) -> int:
-    return max(1, settings.screening_concurrency) if stage == "screening" else 1
+    if stage == "screening":
+        return max(1, settings.screening_concurrency)
+    return max(1, settings.full_text_concurrency)
 
 
 # Characters per token, roughly, for English text

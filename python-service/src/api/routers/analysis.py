@@ -5,13 +5,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from src.core.llm_provider import get_llm_provider
+from src.api.keep_alive import keep_alive_json
+from src.core.llm_provider import get_llm_provider, get_voting_providers, voting_available
 from src.core.schemas.analysis import (
-    ClassificationResponse,
-    ClassificationResult,
-    ClassificationTextRequest,
     CriterionEvaluation,
-    FullAnalysisResponse,
     InclusionAnalysisResponse,
     InclusionAnalysisTextRequest,
     RQSummaryItem,
@@ -21,7 +18,8 @@ from src.core.schemas.analysis import (
     VotingDetails,
     VotingSummary,
 )
-from src.services.classification_service import ClassificationService
+from src.core.usage import measure_usage
+from src.services.classification_service import ClassificationService, normalize_facets
 from src.services.document_parser import DocumentParser
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
 from src.services.rq_summary_service import RQSummaryService
@@ -38,72 +36,55 @@ PDF_MAX_CHARS = 100_000
 # Helpers
 
 
-async def _run_classification(
-    source_id: str | None,
-    study_params: dict[str, Any],
-    source_content: dict[str, Any],
-    previous_response_id: str | None = None,
-) -> list[dict[str, Any]]:
-    """Shared logic for classification."""
-    try:
-        provider = get_llm_provider()
-        classifier = ClassificationService(provider)
-    except Exception as e:
-        logger.exception("classify: provider init failed")
-        raise HTTPException(status_code=500, detail=f"LLM provider error: {str(e)}") from e
+def _run_classification(payload: dict[str, Any], source_content: dict[str, Any]):
+    """Where the paper stands on each facet, with the tokens it took.
 
-    research_questions = (
-        study_params.get("research_questions") or study_params.get("researchQuestions") or []
-    )
-    classification_schema = (
-        study_params.get("classification_schema") or study_params.get("classificationSchema") or {}
-    )
-
+    options: depth ("adaptive", "abstract", "introduction" or "full") and voting (every
+    configured model answers, and more than half of them decide).
+    """
+    study = payload.get("studyParameters") or {}
+    facets = study.get("classification_schema") or study.get("classificationSchema") or []
+    questions = study.get("research_questions") or study.get("researchQuestions") or []
+    options = payload.get("options") or {}
     try:
-        ClassificationService.validate_classification_schema(classification_schema)
-    except Exception as e:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid classification schema: {str(e)}"
-        ) from e
-
+        normalize_facets(facets)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     try:
-        logger.info(
-            "classify: start",
-            extra={
-                "source_id": source_id,
-                "rq_count": len(research_questions),
-                "has_class_schema": bool(classification_schema),
-                "has_publication_date": bool(source_content.get("publication_date")),
-                "content_excerpt_length": len(source_content.get("content_excerpt") or ""),
-                "previous_response_id": previous_response_id,
-            },
+        providers = (
+            get_voting_providers(prefer_small_model=False)
+            if options.get("voting") and voting_available()
+            else get_llm_provider()
         )
-        classifications = await classifier.classify_source(
-            source_content=source_content,
-            classification_schema=classification_schema,
-            research_questions=research_questions,
-            previous_response_id=previous_response_id,
-        )
-        logger.info(
-            "classify: done",
-            extra={
-                "source_id": source_id,
-                "class_count": len(classifications or []),
-            },
-        )
-        return classifications
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("classify: failed")
-        raise HTTPException(status_code=500, detail=f"Classification failed: {str(e)}") from e
+    except ValueError as e:
+        raise HTTPException(status_code=500, detail=f"LLM provider error: {e}") from e
+
+    async def classify() -> dict[str, Any]:
+        with measure_usage() as meter:
+            classifications = await ClassificationService(providers).classify_paper(
+                source_content, facets, questions, str(options.get("depth") or "adaptive")
+            )
+        return {"classifications": classifications, "usage": meter.as_list()}
+
+    return keep_alive_json(classify())
+
+
+def _classified_content(given: dict[str, Any]) -> dict[str, Any]:
+    """The paper's fields a classification reads."""
+    return {
+        "title": given.get("title") or "",
+        "abstract": given.get("abstract") or "",
+        "venue": given.get("venue") or "",
+        "publication_date": given.get("publication_date") or "",
+        "keywords": [str(k) for k in given.get("keywords") or []],
+        "content_excerpt": given.get("content_excerpt") or "",
+    }
 
 
 async def _run_inclusion_analysis(
     source_id: str | None,
     study_params: dict[str, Any],
     source_content: dict[str, Any],
-    previous_response_id: str | None = None,
 ) -> InclusionAnalysisResponse:
     """Shared logic for inclusion analysis.
 
@@ -141,7 +122,6 @@ async def _run_inclusion_analysis(
                 "abstract_length": len(source_content.get("abstract") or ""),
                 "has_content_excerpt": bool(source_content.get("content_excerpt")),
                 "content_excerpt_length": len(source_content.get("content_excerpt") or ""),
-                "previous_response_id": previous_response_id,
             },
         )
         inclusion_results = await inclusion_service.evaluate_inclusion(
@@ -149,7 +129,6 @@ async def _run_inclusion_analysis(
             inclusion_criteria=inclusion_criteria,
             exclusion_criteria=exclusion_criteria,
             research_questions=research_questions,
-            previous_response_id=previous_response_id,
         )
         logger.info(
             "analyze-inclusion: analysis complete",
@@ -267,99 +246,37 @@ async def _run_inclusion_analysis(
 # Routes
 
 
-@router.post("/classify/file", response_model=ClassificationResponse, response_model_by_alias=True)
-async def classify_source_file(
-    payload: str = Form(...),
-    file: UploadFile = File(...),
-):
-    """Classify a research source from a PDF file."""
-    # Parse payload JSON
+@router.post("/classify/file")
+async def classify_source_file(payload: str = Form(...), file: UploadFile = File(...)):
+    """Classify a paper from its PDF. The payload is the JSON body of /classify/text."""
     try:
-        payload_data = json.loads(payload)
-    except Exception as e:
+        data = json.loads(payload)
+    except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid payload JSON: {str(e)}") from e
-
-    source_id = payload_data.get("sourceId")
-    study_params = payload_data.get("studyParameters") or {}
-    source_content_ext = payload_data.get("sourceContent") or {}
-
-    # Build source content
-    source_content = {
-        "title": source_content_ext.get("title") or "",
-        "authors": source_content_ext.get("authors") or [],
-        "abstract": source_content_ext.get("abstract") or "",
-        "venue": source_content_ext.get("venue") or "",
-        "doi": source_content_ext.get("doi") or "",
-        "publication_date": source_content_ext.get("publication_date") or "",
-        "content_excerpt": source_content_ext.get("content_excerpt") or "",
-        "metadata_extension": source_content_ext.get("metadataExtension")
-        or source_content_ext.get("metadata_extension")
-        or {},
-    }
-
-    # Parse PDF (Required for this endpoint)
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="File must be a PDF")
-
+    pdf_bytes = await file.read()
+    if not pdf_bytes:
+        raise HTTPException(status_code=400, detail="Empty PDF file uploaded")
     try:
-        pdf_bytes = await file.read()
-        if not pdf_bytes:
-            raise HTTPException(status_code=400, detail="Empty PDF file uploaded")
-
         parsed = await DocumentParser.parse_pdf(
             pdf_bytes, max_pages=PDF_MAX_PAGES, max_chars=PDF_MAX_CHARS, return_pdf_excerpt=False
         )
-        text_content = parsed.get("text", "")
-        if text_content:
-            source_content["content_excerpt"] = text_content
-
-        logger.info(
-            "classify/file: PDF parsed",
-            extra={
-                "source_id": source_id,
-                "pages": parsed.get("pages", 0),
-                "text_length": len(text_content),
-            },
-        )
     except Exception as e:
         logger.exception("classify/file: PDF parsing failed")
-        raise HTTPException(status_code=500, detail=f"PDF parsing failed: {str(e)}") from e
-
-    classifications = await _run_classification(source_id, study_params, source_content, None)
-    return ClassificationResponse(
-        classifications=[ClassificationResult(**c) for c in classifications]
-    )
-
-
-@router.post("/classify/text", response_model=ClassificationResponse, response_model_by_alias=True)
-async def classify_source_text(request: ClassificationTextRequest):
-    """Classify a research source from text content."""
-    source_content = {
-        "title": request.source_content.get("title") or "",
-        "authors": request.source_content.get("authors") or [],
-        "abstract": request.source_content.get("abstract") or "",
-        "venue": request.source_content.get("venue") or "",
-        "doi": request.source_content.get("doi") or "",
-        "publication_date": request.source_content.get("publication_date") or "",
-        "content_excerpt": request.source_content.get("content_excerpt") or "",
-        "metadata_extension": request.source_content.get("metadataExtension")
-        or request.source_content.get("metadata_extension")
-        or {},
-    }
-
-    classifications = await _run_classification(
-        request.source_id, request.study_parameters, source_content, request.previous_response_id
-    )
-    return ClassificationResponse(
-        classifications=[ClassificationResult(**c) for c in classifications]
-    )
+        raise HTTPException(status_code=422, detail=f"The PDF could not be read: {str(e)}") from e
+    content = _classified_content(data.get("sourceContent") or {})
+    # A scanned PDF has no text: the paper is then classified from its abstract
+    content["content_excerpt"] = parsed.get("text") or content["content_excerpt"]
+    return _run_classification(data, content)
 
 
-@router.post(
-    "/analyze-inclusion/file",
-    response_model=InclusionAnalysisResponse,
-    response_model_by_alias=True,
-)
+@router.post("/classify/text")
+async def classify_source_text(request: dict[str, Any]):
+    """Classify a paper from its metadata, and its text where that is known."""
+    content = _classified_content(request.get("sourceContent") or {})
+    return _run_classification(request, content)
+
+
+@router.post("/analyze-inclusion/file")
 async def analyze_inclusion_file(
     payload: str = Form(...),
     file: UploadFile = File(...),
@@ -405,14 +322,10 @@ async def analyze_inclusion_file(
         logger.exception("analyze-inclusion/file: PDF parsing failed")
         raise HTTPException(status_code=500, detail=f"PDF parsing failed: {str(e)}") from e
 
-    return await _run_inclusion_analysis(source_id, study_params, source_content, None)
+    return keep_alive_json(_run_inclusion_analysis(source_id, study_params, source_content))
 
 
-@router.post(
-    "/analyze-inclusion/text",
-    response_model=InclusionAnalysisResponse,
-    response_model_by_alias=True,
-)
+@router.post("/analyze-inclusion/text")
 async def analyze_inclusion_text(request: InclusionAnalysisTextRequest):
     """Analyze a research source from text content."""
     source_content = {
@@ -425,110 +338,8 @@ async def analyze_inclusion_text(request: InclusionAnalysisTextRequest):
         "content_excerpt": request.source_content.get("content_excerpt") or "",
     }
 
-    return await _run_inclusion_analysis(
-        request.source_id, request.study_parameters, source_content, request.previous_response_id
-    )
-
-
-@router.post(
-    "/analyze-existing-source-pdf",
-    response_model=FullAnalysisResponse,
-    response_model_by_alias=True,
-)
-async def analyze_existing_source_pdf(
-    payload: str = Form(...),
-    file: UploadFile = File(...),
-):
-    """
-    Unified endpoint to parse PDF and run Inclusion + Classification for an existing source.
-    """
-    try:
-        payload_data = json.loads(payload)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid payload JSON: {str(e)}") from e
-
-    source_id = payload_data.get("sourceId")
-    study_params = payload_data.get("studyParameters") or {}
-    source_content_ext = payload_data.get("sourceContent") or {}
-    skip_inclusion = payload_data.get("skipInclusion", False)
-
-    # Build base content from request (metadata usually already exists)
-    source_content = {
-        "title": source_content_ext.get("title") or "",
-        "authors": source_content_ext.get("authors") or [],
-        "abstract": source_content_ext.get("abstract") or "",
-        "venue": source_content_ext.get("venue") or "",
-        "doi": source_content_ext.get("doi") or "",
-        "publication_date": source_content_ext.get("publication_date") or "",
-        "content_excerpt": "",  # Will be filled by PDF
-        "metadata_extension": source_content_ext.get("metadataExtension")
-        or source_content_ext.get("metadata_extension")
-        or {},
-    }
-
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="File must be a PDF")
-
-    # 1. Parse PDF
-    try:
-        pdf_bytes = await file.read()
-        parsed = await DocumentParser.parse_pdf(
-            pdf_bytes, max_pages=PDF_MAX_PAGES, max_chars=PDF_MAX_CHARS, return_pdf_excerpt=False
-        )
-        text_content = parsed.get("text", "")
-        if text_content:
-            source_content["content_excerpt"] = text_content
-
-        logger.info(
-            "analyze-existing-source-pdf: PDF parsed",
-            extra={"source_id": source_id, "pages": parsed.get("pages", 0)},
-        )
-    except Exception as e:
-        logger.exception("analyze-existing-source-pdf: PDF parsing failed")
-        raise HTTPException(status_code=500, detail=f"PDF parsing failed: {str(e)}") from e
-
-    # 2. Run Inclusion Analysis (unless skipped)
-    if skip_inclusion:
-        # Create a dummy "Include" response
-        inclusion_response = InclusionAnalysisResponse(
-            analysis_id="skipped",
-            recommendation="include",
-            inclusion_reasoning="Skipped (Already included)",
-            exclusion_reasoning="",
-            confidence=1.0,
-            inclusion_criteria=[],
-            exclusion_criteria=[],
-        )
-    else:
-        inclusion_response = await _run_inclusion_analysis(
-            source_id, study_params, source_content, None
-        )
-
-    # 3. If included, Run Classification
-    classifications = []
-    if inclusion_response.recommendation == "include":
-        try:
-            classifications_raw = await _run_classification(
-                source_id, study_params, source_content, None
-            )
-            classifications = [ClassificationResult(**c) for c in classifications_raw]
-        except Exception as e:
-            logger.error(f"Classification failed after inclusion info: {e}")
-            # We don't fail the whole request, just return empty classifications
-            pass
-
-    return FullAnalysisResponse(
-        recommendation=inclusion_response.recommendation,
-        needs_review=inclusion_response.needs_review,
-        inclusion_reasoning=inclusion_response.inclusion_reasoning,
-        exclusion_reasoning=inclusion_response.exclusion_reasoning,
-        confidence=inclusion_response.confidence,
-        inclusion_criteria=inclusion_response.inclusion_criteria,
-        exclusion_criteria=inclusion_response.exclusion_criteria,
-        classifications=classifications if inclusion_response.recommendation == "include" else None,
-        voting_enabled=inclusion_response.voting_enabled,
-        voting_summary=inclusion_response.voting_summary,
-        usage=inclusion_response.usage,
+    return keep_alive_json(
+        _run_inclusion_analysis(request.source_id, request.study_parameters, source_content)
     )
 
 

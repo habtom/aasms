@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=180.0, ge=10, le=1200)
     # Papers the import screening screens at the same time; each sends all its calls at once
     screening_concurrency: int = Field(default=5, ge=1, le=100)
+    # Papers the full-text screening and the classification work on at the same time
+    full_text_concurrency: int = Field(default=3, ge=1, le=50)
 
     # Open-access PDF retrieval
     # Unpaywall requires a contact email; OpenAlex uses it for its polite pool.

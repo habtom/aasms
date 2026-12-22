@@ -12,7 +12,10 @@ const researchQuestionsSchema = z.object({
   ),
 });
 
-// PUT /api/studies/[id]/research-questions - Replace all research questions for a study
+/**
+ * Makes the study's research questions those of the list. A question that is only reworded
+ * or moved stays the same one, so that the facets that answer it stay linked to it.
+ */
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
@@ -35,18 +38,25 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Study not found" }, { status: 404 });
     }
 
-    // Delete existing research questions
-    await prisma.researchQuestion.deleteMany({
-      where: { studyId },
-    });
-
-    // Create new research questions
-    const researchQuestions = await prisma.researchQuestion.createMany({
-      data: validation.data.researchQuestions.map((rq) => ({
-        studyId,
-        question: rq.question,
-        order: rq.order,
-      })),
+    await prisma.$transaction(async (tx) => {
+      const before = await tx.researchQuestion.findMany({
+        where: { studyId },
+        select: { id: true, question: true },
+      });
+      const taken = new Set<string>();
+      const same = (rq: { id?: string; question: string }) => {
+        const found = rq.id
+          ? before.find((b) => b.id === rq.id)
+          : before.find((b) => b.question === rq.question && !taken.has(b.id));
+        if (found) taken.add(found.id);
+        return found?.id;
+      };
+      const wanted = validation.data.researchQuestions.map((rq) => ({ ...rq, id: same(rq) }));
+      await tx.researchQuestion.deleteMany({ where: { studyId, id: { notIn: [...taken] } } });
+      for (const { id, question, order } of wanted) {
+        if (id) await tx.researchQuestion.update({ where: { id }, data: { question, order } });
+        else await tx.researchQuestion.create({ data: { studyId, question, order } });
+      }
     });
 
     // Fetch the newly created questions to return them

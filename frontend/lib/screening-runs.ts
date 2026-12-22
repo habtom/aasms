@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 
 /**
- * The title and abstract screenings running in this server process. A screening goes
+ * The screenings and classifications running in this server process. A screening goes
  * on when the browser is closed, so this is how the app tells papers that are being
  * screened right now from papers that a stopped screening left behind (the computer
  * slept, a service was restarted, a paper failed).
@@ -12,36 +12,59 @@ export const SCREENING_STALL_MS = 10 * 60 * 1000;
 /** A waiting paper counts as left behind only once it has not changed for this long. */
 export const LEFT_BEHIND_AFTER_MS = 2 * 60 * 1000;
 
+/** Title and abstract screening, full-text screening, or classification. */
+export type RunKind = "screening" | "full_text" | "classification";
+
 export interface ScreeningRun {
   id: string;
   studyId: string;
+  kind: RunKind;
   sourceIds: string[];
   total: number;
   done: number;
   startedAt: number;
   lastEventAt: number;
+  /** Somebody asked it to stop: it finishes the papers in hand and takes no more */
+  stopping: boolean;
 }
 
 // Kept on globalThis so that every route of the server sees the same runs
 const store = globalThis as typeof globalThis & {
   __aasmsScreeningRuns?: Map<string, ScreeningRun>;
+  __aasmsRunsStarting?: Set<string>;
 };
 const runs = () => (store.__aasmsScreeningRuns ??= new Map<string, ScreeningRun>());
+const starting = () => (store.__aasmsRunsStarting ??= new Set<string>());
+
+/**
+ * Claims the place of the one run of a kind that a study may have at a time, while the
+ * run is being set up. Returns how to give it back, or null when there is one already:
+ * a second click, or another person.
+ */
+export function reserveRun(studyId: string, kind: RunKind): (() => void) | null {
+  const key = `${studyId}|${kind}`;
+  if (starting().has(key) || liveScreeningRuns(studyId, Date.now(), kind).length > 0) return null;
+  starting().add(key);
+  return () => starting().delete(key);
+}
 
 export function startScreeningRun(
   studyId: string,
   sourceIds: string[],
   now = Date.now(),
   id: string = randomUUID(),
+  kind: RunKind = "screening",
 ): ScreeningRun {
   const run: ScreeningRun = {
     id,
     studyId,
+    kind,
     sourceIds,
     total: sourceIds.length,
     done: 0,
     startedAt: now,
     lastEventAt: now,
+    stopping: false,
   };
   runs().set(run.id, run);
   return run;
@@ -63,14 +86,31 @@ export function isStalled(run: ScreeningRun, now = Date.now()): boolean {
   return now - run.lastEventAt > SCREENING_STALL_MS;
 }
 
-/** Runs of the study that are still producing results. */
-export function liveScreeningRuns(studyId: string, now = Date.now()): ScreeningRun[] {
-  return [...runs().values()].filter((r) => r.studyId === studyId && !isStalled(r, now));
+/** Runs of the study that are still producing results, of one kind or of all. */
+export function liveScreeningRuns(
+  studyId: string,
+  now = Date.now(),
+  kind?: RunKind,
+): ScreeningRun[] {
+  return [...runs().values()].filter(
+    (r) => r.studyId === studyId && !isStalled(r, now) && (!kind || r.kind === kind),
+  );
 }
+
+/** Asks a run to stop. False when it is not running here. */
+export function requestStop(studyId: string, runId: string): boolean {
+  const run = runs().get(runId);
+  if (!run || run.studyId !== studyId) return false;
+  run.stopping = true;
+  return true;
+}
+
+export const isStopping = (runId: string) => runs().get(runId)?.stopping ?? false;
 
 /** Only for tests. */
 export function clearScreeningRuns(): void {
   runs().clear();
+  starting().clear();
 }
 
 export interface WaitingPaper {

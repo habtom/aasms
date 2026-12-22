@@ -7,6 +7,9 @@ import {
   leftBehind,
   liveScreeningRuns,
   recordScreeningEvent,
+  requestStop,
+  isStopping,
+  reserveRun,
   startScreeningRun,
 } from "./screening-runs";
 
@@ -33,6 +36,32 @@ describe("screening runs", () => {
     startScreeningRun("study-1", ["a"], now);
     expect(liveScreeningRuns("study-1", now + SCREENING_STALL_MS - 1)).toHaveLength(1);
     expect(liveScreeningRuns("study-1", now + SCREENING_STALL_MS + 1)).toHaveLength(0);
+  });
+});
+
+describe("one run of a kind at a time", () => {
+  beforeEach(() => clearScreeningRuns());
+
+  it("refuses a second start while the first is set up or running", () => {
+    const release = reserveRun("study-1", "classification");
+    expect(release).not.toBeNull();
+    expect(reserveRun("study-1", "classification")).toBeNull();
+    expect(reserveRun("study-1", "full_text")).not.toBeNull();
+    expect(reserveRun("study-2", "classification")).not.toBeNull();
+    startScreeningRun("study-1", ["a"], Date.now(), "run-1", "classification");
+    release!();
+    expect(reserveRun("study-1", "classification")).toBeNull();
+    endScreeningRun("run-1");
+    expect(reserveRun("study-1", "classification")).not.toBeNull();
+  });
+
+  it("asks only a run of that study to stop", () => {
+    startScreeningRun("study-1", ["a"], Date.now(), "run-1", "full_text");
+    expect(requestStop("study-2", "run-1")).toBe(false);
+    expect(requestStop("study-1", "run-9")).toBe(false);
+    expect(isStopping("run-1")).toBe(false);
+    expect(requestStop("study-1", "run-1")).toBe(true);
+    expect(isStopping("run-1")).toBe(true);
   });
 });
 

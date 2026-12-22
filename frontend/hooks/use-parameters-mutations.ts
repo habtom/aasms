@@ -3,26 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ResearchQuestion } from "@/components/parameters/research-questions-editor";
 import { Criterion } from "@/components/parameters/criteria-editor";
-import { Facet } from "@/components/parameters/classification-schema-editor";
 import { TabKey } from "@/components/parameters/tabs/tab-config";
-
-interface ApiFacet {
-  id: string;
-  name: string;
-  description: string | null;
-  type: "CLOSED" | "OPEN" | "OPEN_CODED";
-  required: boolean;
-  order: number;
-  categories: Array<{
-    id: string;
-    name: string;
-    description: string | null;
-    order: number;
-  }>;
-  researchQuestionIds: string[];
-  metadataField?: string | null;
-  metadataTransform?: string | null;
-}
 
 interface UseParametersMutationsProps {
   studyId: string;
@@ -33,11 +14,9 @@ interface UseParametersMutationsProps {
   researchQuestions: ResearchQuestion[];
   inclusionCriteria: Criterion[];
   exclusionCriteria: Criterion[];
-  facets: Facet[];
   onOverviewSaved: (data: { title: string; description: string; status: string; motivation: string }) => void;
   onResearchQuestionsSaved: (rqs: ResearchQuestion[]) => void;
   onCriteriaSaved: (inclusion: Criterion[], exclusion: Criterion[]) => void;
-  onFacetsSaved: () => void;
   onSaveSuccess: (tab: TabKey) => void;
 }
 
@@ -50,11 +29,9 @@ export function useParametersMutations({
   researchQuestions,
   inclusionCriteria,
   exclusionCriteria,
-  facets,
   onOverviewSaved,
   onResearchQuestionsSaved,
   onCriteriaSaved,
-  onFacetsSaved,
   onSaveSuccess,
 }: UseParametersMutationsProps) {
   const queryClient = useQueryClient();
@@ -84,6 +61,7 @@ export function useParametersMutations({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           researchQuestions: validQuestions.map((rq, index) => ({
+            id: rq.id,
             question: rq.question,
             order: index,
           })),
@@ -130,104 +108,6 @@ export function useParametersMutations({
     },
   });
 
-  const saveClassificationMutation = useMutation({
-    mutationFn: async () => {
-      const validFacets = facets.filter((f) => f.name.trim() !== "");
-
-      // Get RQ ID mapping
-      const rqIdMapping: Record<string, string> = {};
-      researchQuestions.forEach((rq) => {
-        if (rq.id) {
-          rqIdMapping[rq.id] = rq.id;
-          rqIdMapping[`temp-${rq.order}`] = rq.id;
-        }
-      });
-
-      // Get existing facets
-      const existingFacetsResponse = await fetch(`/api/studies/${studyId}/facets`);
-      const existingFacetsData = await existingFacetsResponse.json();
-      const existingFacets: ApiFacet[] = existingFacetsData.data || [];
-      const existingFacetIds = new Set(existingFacets.map((f) => f.id));
-
-      // Process each facet
-      for (let i = 0; i < validFacets.length; i++) {
-        const facet = validFacets[i];
-        const mappedRqIds = facet.researchQuestionIds.map((id) => rqIdMapping[id] || id);
-        const categories = facet.categories.map((cat, idx) => ({
-          id: cat.id,
-          name: cat.name,
-          description: cat.description,
-          order: idx,
-        }));
-
-        if (facet.id && existingFacetIds.has(facet.id)) {
-          await fetch(`/api/studies/${studyId}/facets/${facet.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: facet.name,
-              description: facet.description,
-              type: facet.type,
-              required: facet.required,
-              order: i,
-              researchQuestionIds: mappedRqIds,
-              categories: categories,
-              metadataField: facet.metadataField,
-              metadataTransform: facet.metadataTransform,
-            }),
-          });
-        } else {
-          await fetch(`/api/studies/${studyId}/facets`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: facet.name,
-              description: facet.description,
-              type: facet.type,
-              required: facet.required,
-              researchQuestionIds: mappedRqIds,
-              categories: categories.map((c) => ({ name: c.name, description: c.description })),
-              metadataField: facet.metadataField,
-              metadataTransform: facet.metadataTransform,
-            }),
-          });
-        }
-      }
-
-      // Delete removed facets
-      const currentFacetIds = new Set(validFacets.filter((f) => f.id).map((f) => f.id));
-      for (const existingFacet of existingFacets) {
-        if (!currentFacetIds.has(existingFacet.id)) {
-          await fetch(`/api/studies/${studyId}/facets/${existingFacet.id}`, {
-            method: "DELETE",
-          });
-        }
-      }
-    },
-    onSuccess: async () => {
-      queryClient.invalidateQueries({ queryKey: ["facets", studyId] });
-      onFacetsSaved();
-      onSaveSuccess("classification");
-
-      // Trigger reclassification of existing sources in the background
-      try {
-        const reclassifyResponse = await fetch(`/api/studies/${studyId}/reclassify`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "all" }),
-        });
-
-        if (reclassifyResponse.ok) {
-          const result = await reclassifyResponse.json();
-          console.log("[parameters] Reclassification triggered:", result);
-          queryClient.invalidateQueries({ queryKey: ["sources", studyId] });
-        }
-      } catch (error) {
-        console.error("[parameters] Reclassification failed:", error);
-      }
-    },
-  });
-
   const handleSaveTab = (tab: TabKey) => {
     switch (tab) {
       case "overview":
@@ -238,9 +118,6 @@ export function useParametersMutations({
         break;
       case "criteria":
         saveCriteriaMutation.mutate();
-        break;
-      case "classification":
-        saveClassificationMutation.mutate();
         break;
     }
   };
@@ -253,8 +130,6 @@ export function useParametersMutations({
         return saveResearchQuestionsMutation.isPending;
       case "criteria":
         return saveCriteriaMutation.isPending;
-      case "classification":
-        return saveClassificationMutation.isPending;
       default:
         return false;
     }
@@ -268,8 +143,6 @@ export function useParametersMutations({
         return saveResearchQuestionsMutation.isError;
       case "criteria":
         return saveCriteriaMutation.isError;
-      case "classification":
-        return saveClassificationMutation.isError;
       default:
         return false;
     }

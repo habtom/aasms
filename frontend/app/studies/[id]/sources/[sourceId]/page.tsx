@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -31,12 +32,16 @@ import { SourceHeader } from "@/components/source/detail/source-header";
 import { SourceMetadataReviewSection } from "@/components/source/detail/source-metadata-review-section";
 import { useMetadataReview } from "@/hooks/use-metadata-review";
 import { screeningProvenance } from "@/lib/screening-provenance";
+import { isIncluded } from "@/lib/source-groups";
+import { needsPdfAction } from "@/lib/source-pdf-actions";
 import { AuditDecisionCard } from "@/components/source/audit/audit-decision-card";
+import { PaperClassification } from "@/components/classification/paper-classification";
 
 export default function SourceDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const studyId = params.id as string;
   const sourceId = params.sourceId as string;
   const tabParam = searchParams.get("filter") || "all";
@@ -94,11 +99,9 @@ export default function SourceDetailPage() {
     deleteMutation,
     reparseMutation,
     patchMutation,
-    classifyMutation,
     reparseLoading,
     autoAnalyzeError,
     loadingInclusionAnalysis,
-    loadingClassificationAnalysis,
   } = useSourceDetails(studyId, sourceId);
 
   const metadataReviewState = useMetadataReview({
@@ -132,49 +135,27 @@ export default function SourceDetailPage() {
     );
   }
 
-  // Parse classification schema from study parameters
-  let facets: any[] = [];
-  const studyParams = source.study?.parameters as Record<string, unknown> | undefined;
-  if (studyParams?.classificationSchema) {
-    if (Array.isArray(studyParams.classificationSchema)) {
-      facets = studyParams.classificationSchema;
-    }
-  }
-
   const provenance = screeningProvenance(source.screeningVerdict, source.personDecisions?.[0]);
 
-  const loadingInclusion =
-    !!source && (source.status === "ANALYZING_INCLUSION" || loadingInclusionAnalysis);
-  const loadingClassifications =
-    !!source && (source.status === "ANALYZING_CLASSIFICATION" || loadingClassificationAnalysis);
+  // While the paper is screened, the panel shows that it is
+  const derivedAnalysis: AnalysisData | null =
+    analysisData?.data ??
+    (loadingInclusionAnalysis
+      ? {
+          inclusionRecommendation: false,
+          inclusionReasoning: "",
+          exclusionReasoning: "",
+          confidenceScore: 0,
+          inclusionCriteria: [],
+          exclusionCriteria: [],
+        }
+      : null);
 
-  const derivedAnalysis: AnalysisData | null = (() => {
-    if (analysisData?.data) return analysisData.data;
-    if (!source) return null;
-    // Show placeholder panel while analysis is running
-    if (
-      source.status === "ANALYZING_INCLUSION" ||
-      source.status === "ANALYZING_CLASSIFICATION" ||
-      loadingInclusionAnalysis ||
-      loadingClassificationAnalysis
-    ) {
-      return {
-        inclusionRecommendation: false,
-        inclusionReasoning: "",
-        exclusionReasoning: "",
-        confidenceScore: 0.0,
-        classifications: [],
-        inclusionCriteria: [],
-        exclusionCriteria: [],
-      };
-    }
-    return null;
-  })();
-
-  const inclusionRecommendation = analysisData?.data?.inclusionRecommendation ?? false;
-  const showClassifications = !!analysisData?.data && inclusionRecommendation && !loadingInclusion;
-  const canEditInclusion = !loadingInclusion;
-  const canEditClassifications = showClassifications && !loadingClassifications;
+  // Its PDF is worth having once the paper has passed title and abstract
+  const offersPdf =
+    source.type === "PDF" &&
+    needsPdfAction(source) &&
+    (source.status === "PENDING" || isIncluded(source));
 
   const batchId = searchParams.get("batchId");
 
@@ -274,9 +255,6 @@ export default function SourceDetailPage() {
                     metadataReviewState.setSelectedFields({});
                     metadataReviewState.setApplyAll(false);
                   }}
-                  classifyMutation={classifyMutation}
-                  loadingInclusionAnalysis={loadingInclusionAnalysis}
-                  loadingClassificationAnalysis={loadingClassificationAnalysis}
                 />
 
                 {/* Separator for cleaner UI */}
@@ -307,36 +285,47 @@ export default function SourceDetailPage() {
             reviewState={metadataReviewState}
           />
 
-          {source.needsPdf && (
+          {offersPdf && (
             <PdfUploadCard
               studyId={studyId}
               sourceId={sourceId}
-              onUploadSuccess={() => {
-                window.location.reload();
-              }}
+              included={isIncluded(source)}
+              onDone={() => queryClient.invalidateQueries()}
             />
           )}
 
-          {/* Analysis Results */}
+          {autoAnalyzeError && (
+            <p className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {autoAnalyzeError}
+            </p>
+          )}
           {analysisIsError && (
-            <div className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              Failed to load analysis:{" "}
-              {analysisError instanceof Error ? analysisError.message : "Unknown error"}
-            </div>
+            <p className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              The screening result could not be loaded:{" "}
+              {analysisError instanceof Error ? analysisError.message : "unknown error"}
+            </p>
+          )}
+          {!derivedAnalysis && source.status === "ANALYZING_INCLUSION" && (
+            <p className="text-sm text-muted-foreground">
+              Not screened yet. The{" "}
+              <Link
+                href={`/studies/${studyId}/sources`}
+                className="underline underline-offset-2"
+              >
+                Sources page
+              </Link>{" "}
+              screens the papers of an import that are left.
+            </p>
           )}
           {derivedAnalysis && (
             <SourceAnalysisPanel
               studyId={studyId}
               sourceId={sourceId}
               analysis={derivedAnalysis}
-              facets={facets}
-              loadingInclusion={loadingInclusion}
-              loadingClassifications={loadingClassifications}
-              canEditInclusion={canEditInclusion}
-              canEditClassifications={canEditClassifications}
-              showClassifications={showClassifications}
+              loadingInclusion={loadingInclusionAnalysis}
             />
           )}
+          <PaperClassification studyId={studyId} sourceId={sourceId} />
         </div>
 
         {/* Delete Confirmation Dialog */}

@@ -6,12 +6,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Edit, RefreshCw, FileText, MoreHorizontal, Trash2 } from "lucide-react";
 import { UseMutationResult } from "@tanstack/react-query";
+import { statusWords } from "@/lib/source-groups";
+import { DecisionButton } from "./decision-dialog";
 
 interface SourceHeaderProps {
   source: any; // Ideally we should use the Source type
@@ -21,9 +22,6 @@ interface SourceHeaderProps {
   onDeleteRequest: () => void;
   reparseMutation: UseMutationResult<any, any, void, unknown>;
   onReparseSuccess?: (data: any) => void;
-  classifyMutation: UseMutationResult<any, any, void, unknown>;
-  loadingInclusionAnalysis: boolean;
-  loadingClassificationAnalysis: boolean;
 }
 
 export function SourceHeader({
@@ -34,10 +32,8 @@ export function SourceHeader({
   onDeleteRequest,
   reparseMutation,
   onReparseSuccess,
-  classifyMutation,
-  loadingInclusionAnalysis,
-  loadingClassificationAnalysis,
 }: SourceHeaderProps) {
+  const hasPdf = Boolean(source.storagePath?.toLowerCase().endsWith(".pdf"));
   return (
     <CardHeader className="space-y-4 pb-2">
       <div className="flex items-start justify-between gap-4">
@@ -49,7 +45,7 @@ export function SourceHeader({
         {/* Consolidated Actions Toolbar */}
         <div className="flex items-center gap-2">
           {/* Primary Action: Open PDF (Only if PDF exists) */}
-          {source.storagePath && source.storagePath.toLowerCase().endsWith(".pdf") && (
+          {hasPdf && (
             <Button variant="outline" size="sm" asChild className="h-8">
               <a
                 href={`/api/studies/${studyId}/sources/${sourceId}/content`}
@@ -61,6 +57,8 @@ export function SourceHeader({
               </a>
             </Button>
           )}
+
+          <DecisionButton studyId={studyId} source={source} />
 
           {/* Edit Metadata */}
           <Button variant="outline" size="sm" onClick={onEdit} className="h-8">
@@ -77,27 +75,12 @@ export function SourceHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Analysis Actions</DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={() => reparseMutation.mutate(undefined, { onSuccess: onReparseSuccess })}
-                disabled={reparseMutation.isPending}
+                disabled={reparseMutation.isPending || !hasPdf}
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
-                {reparseMutation.isPending ? "Parsing..." : "Re-parse with LLM"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => classifyMutation.mutate()}
-                disabled={
-                  classifyMutation.isPending ||
-                  loadingInclusionAnalysis ||
-                  loadingClassificationAnalysis ||
-                  !["ANALYZING_CLASSIFICATION", "CLASSIFIED", "READY_FOR_ANALYSIS"].includes(
-                    source.status,
-                  )
-                }
-              >
-                <FileText className="h-4 w-4 mr-2" />
-                {classifyMutation.isPending ? "Classifying..." : "Run Classification"}
+                {reparseMutation.isPending ? "Reading the PDF" : "Read the metadata from the PDF"}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -121,12 +104,14 @@ export function SourceHeader({
               source.status === "NEEDS_REVIEW" ? "border-amber-400 bg-amber-50 text-amber-800" : ""
             }
           >
-            {source.status.replace(/_/g, " ")}
+            {statusWords(source)}
           </Badge>
           <div className="h-4 w-px bg-border" />
-          <Badge variant="secondary">{source.type}</Badge>
-          <Badge variant={source.sourceCategory === "FORMAL" ? "default" : "secondary"}>
-            {source.sourceCategory}
+          <Badge variant="secondary">
+            {source.type !== "PDF" ? "Web page" : hasPdf ? "PDF" : "No PDF yet"}
+          </Badge>
+          <Badge variant="secondary">
+            {source.sourceCategory === "FORMAL" ? "Formal literature" : "Grey literature"}
           </Badge>
         </div>
 

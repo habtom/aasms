@@ -3,14 +3,11 @@
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { ResearchQuestion } from "@/components/parameters/research-questions-editor";
 import { Criterion } from "@/components/parameters/criteria-editor";
-import { Facet } from "@/components/parameters/classification-schema-editor";
-import { CodingWizard } from "@/components/facets";
 import { UnsavedChangesDialog } from "@/components/parameters/unsaved-changes-dialog";
 import { useParametersData } from "@/hooks/use-parameters-data";
 import { useParametersMutations } from "@/hooks/use-parameters-mutations";
@@ -22,13 +19,11 @@ import {
   ResearchQuestionsTab,
   CriteriaTab,
   SearchProtocolTab,
-  ClassificationTab,
 } from "@/components/parameters/tabs";
 
 export default function ParametersPage() {
   const params = useParams();
   const studyId = params.id as string;
-  const queryClient = useQueryClient();
 
   // Form state
   const [title, setTitle] = useState<string>("");
@@ -37,7 +32,6 @@ export default function ParametersPage() {
   const [researchQuestions, setResearchQuestions] = useState<ResearchQuestion[]>([]);
   const [inclusionCriteria, setInclusionCriteria] = useState<Criterion[]>([]);
   const [exclusionCriteria, setExclusionCriteria] = useState<Criterion[]>([]);
-  const [facets, setFacets] = useState<Facet[]>([]);
   const [motivation, setMotivation] = useState<string>("");
   const [isInitialized, setIsInitialized] = useState(false);
   const [initialState, setInitialState] = useState<{
@@ -48,12 +42,9 @@ export default function ParametersPage() {
     researchQuestions: ResearchQuestion[];
     inclusionCriteria: Criterion[];
     exclusionCriteria: Criterion[];
-    facets: Facet[];
   } | null>(null);
 
   // UI state
-  const [codingWizardOpen, setCodingWizardOpen] = useState(false);
-  const [codingFacet, setCodingFacet] = useState<Facet | null>(null);
   // ?tab=criteria opens a tab directly, e.g. from the Screening page
   const askedTab = useSearchParams().get("tab");
   const [activeTab, setActiveTab] = useState<TabKey>(
@@ -62,12 +53,11 @@ export default function ParametersPage() {
   const [saveSuccess, setSaveSuccess] = useState<TabKey | null>(null);
 
   // Data fetching
-  const { study, apiFacets, isLoading, studyError, initialFormData, facetsFetching } =
-    useParametersData(studyId);
+  const { study, isLoading, studyError, initialFormData } = useParametersData(studyId);
 
   // Initialize form state when data is loaded
   useEffect(() => {
-    if (initialFormData && !isInitialized && !facetsFetching) {
+    if (initialFormData && !isInitialized) {
       setTitle(initialFormData.title);
       setDescription(initialFormData.description);
       setStatus(initialFormData.status);
@@ -75,11 +65,10 @@ export default function ParametersPage() {
       setResearchQuestions(initialFormData.researchQuestions);
       setInclusionCriteria(initialFormData.inclusionCriteria);
       setExclusionCriteria(initialFormData.exclusionCriteria);
-      setFacets(initialFormData.facets);
       setInitialState(initialFormData);
       setIsInitialized(true);
     }
-  }, [initialFormData, isInitialized, facetsFetching]);
+  }, [initialFormData, isInitialized]);
 
   // Unsaved changes tracking
   const { tabChanges, showUnsavedDialog, handleConfirmLeave, handleCancelLeave } =
@@ -92,7 +81,6 @@ export default function ParametersPage() {
         researchQuestions,
         inclusionCriteria,
         exclusionCriteria,
-        facets,
       },
       initialData: initialState,
     });
@@ -107,7 +95,6 @@ export default function ParametersPage() {
     researchQuestions,
     inclusionCriteria,
     exclusionCriteria,
-    facets,
     onOverviewSaved: (data) => {
       if (initialState) {
         setInitialState({ ...initialState, ...data });
@@ -123,9 +110,6 @@ export default function ParametersPage() {
       if (initialState) {
         setInitialState({ ...initialState, inclusionCriteria: inc, exclusionCriteria: exc });
       }
-    },
-    onFacetsSaved: () => {
-      setIsInitialized(false); // Refetch to get updated facet IDs
     },
     onSaveSuccess: (tab) => {
       setSaveSuccess(tab);
@@ -158,17 +142,6 @@ export default function ParametersPage() {
     );
   }
 
-  // Tab content indicators
-  const tabHasContent = {
-    overview: title.trim().length > 0 || motivation.trim().length > 0,
-    "research-questions": researchQuestions.some((rq) => rq.question.trim().length > 0),
-    criteria:
-      inclusionCriteria.some((c) => c.criterion.trim().length > 0) ||
-      exclusionCriteria.some((c) => c.criterion.trim().length > 0),
-    "search-protocol": true, // Content is fetched dynamically by component
-    classification: facets.some((f) => f.name.trim().length > 0),
-  };
-
   return (
     <StudyLayout studyId={studyId} studyTitle={study.title} studyStatus={study.status}>
       <div className="container mx-auto px-4 py-6">
@@ -176,7 +149,12 @@ export default function ParametersPage() {
         <div className="mb-6">
           <h1 className="text-2xl font-bold">Study Parameters</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Configure your systematic mapping study settings
+            What the study asks, which papers it takes and how they were searched. The facets it
+            sorts them by are on the{" "}
+            <Link href={`/studies/${studyId}/classification`} className="underline">
+              Classification
+            </Link>{" "}
+            page.
           </p>
         </div>
 
@@ -186,7 +164,6 @@ export default function ParametersPage() {
             {(Object.entries(TAB_CONFIG) as [TabKey, (typeof TAB_CONFIG)[TabKey]][]).map(
               ([key, config]) => {
                 const Icon = config.icon;
-                const hasContent = tabHasContent[key];
                 const hasChanges = tabChanges[key];
 
                 return (
@@ -253,26 +230,6 @@ export default function ParametersPage() {
           <TabsContent value="search-protocol" className="mt-0">
             <SearchProtocolTab studyId={studyId} />
           </TabsContent>
-
-          {/* Classification Tab */}
-          <TabsContent value="classification" className="mt-0">
-            <ClassificationTab
-              facets={facets}
-              onFacetsChange={setFacets}
-              researchQuestions={researchQuestions}
-              studyId={studyId}
-              onOpenCodingWizard={(facet) => {
-                setCodingFacet(facet);
-                setCodingWizardOpen(true);
-              }}
-              hasChanges={tabChanges.classification}
-              isSaving={isSaving("classification")}
-              showSuccess={saveSuccess === "classification"}
-              hasError={hasError("classification")}
-              onSave={() => handleSaveTab("classification")}
-            />
-          </TabsContent>
-
         </Tabs>
 
         {/* Unsaved Changes Dialog */}
@@ -281,22 +238,6 @@ export default function ParametersPage() {
           onCancel={handleCancelLeave}
           onConfirm={handleConfirmLeave}
         />
-
-        {/* Coding Wizard Modal */}
-        {codingFacet && codingFacet.id && (
-          <CodingWizard
-            open={codingWizardOpen}
-            onOpenChange={setCodingWizardOpen}
-            studyId={studyId}
-            facetId={codingFacet.id}
-            facetName={codingFacet.name}
-            onSuccess={() => {
-              queryClient.invalidateQueries({ queryKey: ["facets", studyId] });
-              setIsInitialized(false);
-              setCodingFacet(null);
-            }}
-          />
-        )}
       </div>
     </StudyLayout>
   );

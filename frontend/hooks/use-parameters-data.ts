@@ -4,8 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ResearchQuestion } from "@/components/parameters/research-questions-editor";
 import { Criterion } from "@/components/parameters/criteria-editor";
-import { Facet } from "@/components/parameters/classification-schema-editor";
-
 
 // API Types
 interface Study {
@@ -32,24 +30,6 @@ interface Parameters {
   }>;
 }
 
-interface ApiFacet {
-  id: string;
-  name: string;
-  description: string | null;
-  type: "CLOSED" | "OPEN" | "OPEN_CODED";
-  required: boolean;
-  order: number;
-  categories: Array<{
-    id: string;
-    name: string;
-    description: string | null;
-    order: number;
-  }>;
-  researchQuestionIds: string[];
-  metadataField?: string | null;
-  metadataTransform?: string | null;
-}
-
 // Fetch functions
 async function fetchStudy(id: string): Promise<Study> {
   const response = await fetch(`/api/studies/${id}`);
@@ -65,32 +45,6 @@ async function fetchParameters(studyId: string): Promise<Parameters | null> {
   return data.data;
 }
 
-async function fetchFacets(studyId: string): Promise<ApiFacet[]> {
-  const response = await fetch(`/api/studies/${studyId}/facets`);
-  if (!response.ok) throw new Error("Failed to fetch facets");
-  const data = await response.json();
-  return data.data || [];
-}
-
-// Convert API facets to editor format
-function convertApiFacetToEditorFacet(apiFacet: ApiFacet): Facet {
-  return {
-    id: apiFacet.id,
-    name: apiFacet.name,
-    description: apiFacet.description || undefined,
-    type: apiFacet.type,
-    required: apiFacet.required,
-    categories: apiFacet.categories.map((cat) => ({
-      id: cat.id,
-      name: cat.name,
-      description: cat.description || undefined,
-    })),
-    researchQuestionIds: apiFacet.researchQuestionIds,
-    metadataField: apiFacet.metadataField,
-    metadataTransform: apiFacet.metadataTransform,
-  };
-}
-
 export interface ParametersFormData {
   title: string;
   description: string;
@@ -99,21 +53,17 @@ export interface ParametersFormData {
   researchQuestions: ResearchQuestion[];
   inclusionCriteria: Criterion[];
   exclusionCriteria: Criterion[];
-  facets: Facet[];
 }
 
 export interface UseParametersDataResult {
   // Raw API data
   study: Study | undefined;
   parameters: Parameters | null | undefined;
-  apiFacets: ApiFacet[] | undefined;
 
   // Loading states
   isLoading: boolean;
   studyLoading: boolean;
   parametersLoading: boolean;
-  facetsLoading: boolean;
-  facetsFetching: boolean;
 
   // Errors
   studyError: Error | null;
@@ -124,7 +74,7 @@ export interface UseParametersDataResult {
 
 /**
  * Custom hook for fetching all parameters page data.
- * Handles study, parameters, and facets data fetching.
+ * Handles study and parameters data fetching.
  */
 export function useParametersData(studyId: string): UseParametersDataResult {
   const {
@@ -147,23 +97,8 @@ export function useParametersData(studyId: string): UseParametersDataResult {
     enabled: !!study,
   });
 
-  const {
-    data: apiFacets,
-    isLoading: facetsLoading,
-    isRefetching: facetsFetching,
-  } = useQuery({
-    queryKey: ["facets", studyId],
-    queryFn: () => fetchFacets(studyId),
-    enabled: !!study,
-  });
-
   // The form starts from what is stored now, not from what an earlier visit left in memory
-  const settled =
-    !studyFetching &&
-    !parametersFetching &&
-    !facetsFetching &&
-    !parametersLoading &&
-    !facetsLoading;
+  const settled = !studyFetching && !parametersFetching && !parametersLoading;
   const initialFormData = useMemo<ParametersFormData | null>(() => {
     if (!study || !settled) return null;
 
@@ -189,24 +124,20 @@ export function useParametersData(studyId: string): UseParametersDataResult {
             order: ec.order,
           }))
         : [],
-      facets: (apiFacets || []).map(convertApiFacetToEditorFacet),
     };
-  }, [study, parameters, apiFacets, settled]);
+  }, [study, parameters, settled]);
 
-  const isLoading = studyLoading || parametersLoading || facetsLoading;
+  const isLoading = studyLoading || parametersLoading;
 
   return {
     study,
     parameters,
-    apiFacets,
     isLoading,
     studyLoading,
     parametersLoading,
-    facetsLoading,
-    facetsFetching,
     studyError,
     initialFormData,
   };
 }
 
-export type { Study, Parameters, ApiFacet };
+export type { Study, Parameters };

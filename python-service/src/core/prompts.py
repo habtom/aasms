@@ -10,132 +10,13 @@ def format_research_questions(questions: list) -> str:
     return "\n".join([f"{i + 1}. {q}" for i, q in enumerate(questions)])
 
 
-def _get_category_name(cat) -> str:
-    """Extract category name from either a string or object with name field."""
-    if isinstance(cat, str):
-        return cat
-    elif isinstance(cat, dict) and cat.get("name"):
-        return cat["name"]
-    return str(cat)
-
-
-def format_classification_schema(schema: dict) -> str:
-    """Format classification schema with different instructions for closed vs open facets."""
-    if not schema:
-        return "No classification schema specified"
-
-    formatted = []
-
-    # Support both dict-based and list-based schemas
-    if isinstance(schema, list):
-        for facet in schema:
-            facet_name = facet.get("name") or facet.get("facet_name") or "Unknown facet"
-            facet_type = facet.get("type", "closed")  # Default to closed for backward compatibility
-            if facet_type == "open_coded":
-                facet_type = "closed"
-            categories = facet.get("categories", [])
-            required = facet.get("required", False)
-
-            req_str = "REQUIRED" if required else "OPTIONAL"
-            formatted.append(f"\n{facet_name}:\n  Status: {req_str}")
-            if facet.get("description"):
-                formatted.append(f"  Description: {facet['description']}")
-
-            if facet_type == "open":
-                # Open-set: instruct LLM to extract keywords
-                formatted.append(
-                    "  Type: OPEN-SET (Extract keywords/phrases that appear in the document)"
-                )
-                if categories:  # If examples provided
-                    cat_names = [_get_category_name(c) for c in categories]
-                    formatted.append(f"  Example categories (for guidance): {', '.join(cat_names)}")
-                if required:
-                    formatted.append(
-                        "  Instructions: You MUST extract relevant keywords/phrases found in the document. Do not invent terms."
-                    )
-                else:
-                    formatted.append(
-                        "  Instructions: Extract keywords/phrases if relevant info is present. If none, return an empty list."
-                    )
-            else:
-                # Closed-set: must choose from list
-                formatted.append("  Type: CLOSED-SET (Must select ONE from the predefined list)")
-                if categories:
-                    formatted.append("  Allowed categories:")
-                    for cat in categories:
-                        formatted.append(f"    - {_get_category_name(cat)}")
-                else:
-                    formatted.append("  ERROR: No categories defined for closed-set facet")
-
-                if not required:
-                    formatted.append(
-                        "  Note: This facet is optional. If the document does not contain enough information, you MUST select 'Not Applicable' and provide reasoning."
-                    )
-    else:
-        for facet_name, facet_data in schema.items():
-            # Legacy dict support or new dict format
-            formatted.append(f"\n{facet_name}:")
-
-            if isinstance(facet_data, dict):
-                facet_type = facet_data.get("type", "closed")
-                if facet_type == "open_coded":
-                    facet_type = "closed"
-                categories = facet_data.get("categories", [])
-                required = facet_data.get("required", False)
-
-                req_str = "REQUIRED" if required else "OPTIONAL"
-                formatted.append(f"  Status: {req_str}")
-
-                if "description" in facet_data:
-                    formatted.append(f"  Description: {facet_data['description']}")
-
-                if facet_type == "open":
-                    formatted.append(
-                        "  Type: OPEN-SET (Extract keywords/phrases that appear in the document)"
-                    )
-                    if categories:
-                        cat_names = [_get_category_name(c) for c in categories]
-                        formatted.append(
-                            f"  Example categories (for guidance): {', '.join(cat_names)}"
-                        )
-                    if required:
-                        formatted.append(
-                            "  Instructions: You MUST extract relevant keywords/phrases found in the document."
-                        )
-                    else:
-                        formatted.append(
-                            "  Instructions: Extract keywords/phrases if relevant info is present. If none, return an empty list."
-                        )
-
-                else:
-                    formatted.append(
-                        "  Type: CLOSED-SET (Must select ONE from the predefined list)"
-                    )
-                    if categories:
-                        formatted.append("  Allowed categories:")
-                        for cat in categories:
-                            formatted.append(f"    - {_get_category_name(cat)}")
-
-                        if not required:
-                            formatted.append(
-                                "  Note: This facet is optional. If not applicable, select 'Not Applicable'."
-                            )
-            elif isinstance(facet_data, list):
-                # Old format: assume closed-set with list of categories
-                formatted.append("  Type: CLOSED-SET (Must select ONE from the predefined list)")
-                formatted.append("  Allowed categories:")
-                for cat in facet_data:
-                    formatted.append(f"    - {_get_category_name(cat)}")
-
-    return "\n".join(formatted)
-
-
 def format_document_context(source_content: dict) -> str:
     """The paper as the models read it.
 
     Without its authors: a name says nothing about a criterion or a category, but may
     remind a model of the authors' other work. Fields that are empty are left out, and a
-    missing abstract is named, so that no model takes the gap for a finding.
+    missing abstract is named, so that no model takes the gap for a finding. Only a
+    classification is given the authors' own keywords.
     """
     title = source_content.get("title") or "Unknown title"
     abstract = (source_content.get("abstract") or "").strip()
@@ -150,6 +31,8 @@ def format_document_context(source_content: dict) -> str:
     if venue:
         lines.append(f"Venue: {venue}")
     lines.append(f"Abstract: {abstract or '(not available)'}")
+    if source_content.get("keywords"):
+        lines.append(f"Authors' keywords: {'; '.join(source_content['keywords'])}")
     if excerpt:
         lines.append(f"Text of the paper: {excerpt}")
     return "\n".join(lines) + "\n"
@@ -306,139 +189,174 @@ Reply with JSON and nothing else, with exactly {total} evaluations, one per crit
 """
 
 
+# How a model answers the questions of a classification, for one paper and all its facets.
+HOW_TO_CLASSIFY = """How to answer, for each id:
+- Judge only from the text of the paper above, not from anything else you know about it.
+- quote: the words of the paper your answer rests on, copied exactly, from one place, at most 40 words. Leave it empty when no words settle the question.
+- reasoning: one or two sentences on why these words lead to your answer.
+- confidence: how sure you are of your answer, from 0.0 to 1.0.
+- answer, for a facet with categories:
+  "assigned": the paper fits at least one category by its definition. Give the ids in categories.
+  "none fits": the paper does say something on this facet, but no category covers it. Name the missing category in suggestion, in at most six words.
+  "not applicable": the facet makes no sense for this paper.
+  "unclear": the text leaves it open. Do not guess: more of the paper is read, or a person looks at it.
+- answer, for a facet with keywords: "assigned" with the keywords, each with its own quote; "not applicable" or "unclear" as above.
+- answer, for a question: "yes", "no" or "unclear".
+- Leave categories, keywords and suggestion empty where they do not belong."""
+
+
+def _facet_block(facet_id: str, facet: dict) -> str:
+    """One facet as the models see it, with ids for the facet and its categories."""
+    lines = [f"{facet_id}. {facet['name']}"]
+    if facet.get("description"):
+        lines.append(f"What it captures: {facet['description']}")
+    if facet["kind"] == "keywords":
+        lines.append(
+            "Keywords: name each concept of the paper that answers this, up to eight. Use the "
+            "paper's own terms, one to five words each, specific rather than general, and no "
+            "concept twice."
+        )
+        return "\n".join(lines)
+    lines.append(
+        "Categories, choose every one that applies:"
+        if facet.get("multiple")
+        else "Categories, choose the one that fits best:"
+    )
+    for number, category in enumerate(facet["categories"], start=1):
+        definition = f": {category['description']}" if category.get("description") else ""
+        lines.append(f"{facet_id}.{number} {category['name']}{definition}")
+    return "\n".join(lines)
+
+
 def build_classification_prompt(
     source_content: dict,
-    classification_schema: dict,
+    questions: list[tuple[str, dict]],
     research_questions: list,
 ) -> str:
-    """Create a prompt for classifying a source across facets."""
-    rq_text = format_research_questions(research_questions)
-    doc_context = format_document_context(source_content)
-    schema_text = format_classification_schema(classification_schema)
+    """One prompt that asks for a paper's place on several facets.
 
+    questions: (id, question) in order. A question is a facet with categories or keywords
+    ("kind"), or a condition to judge with yes or no ("condition", with its "question").
+    """
+    facets = [_facet_block(i, q) for i, q in questions if q["kind"] != "condition"]
+    conditions = [f"{i}. {q['question']}" for i, q in questions if q["kind"] == "condition"]
+    parts = []
+    if facets:
+        parts.append(
+            "Classify the paper on each of these facets, each on its own.\n\n" + "\n\n".join(facets)
+        )
+    if conditions:
+        parts.append(
+            "Is each of these true of the paper? Judge each on its own.\n\n" + "\n".join(conditions)
+        )
     return f"""
-You are classifying a research document for a systematic mapping study.
+You are classifying papers for a systematic mapping study.
 
-Research Questions:
-{rq_text}
+Research questions of the study:
+{format_research_questions(research_questions)}
 
-Document:
-{doc_context}
+Paper:
+{format_document_context(source_content)}
+{(chr(10) * 2).join(parts)}
 
-Classification Schema:
-{schema_text}
+{HOW_TO_CLASSIFY}
 
-Task:
-Classify the document according to each facet in the schema above.
-
-IMPORTANT INSTRUCTIONS:
-- For CLOSED-SET facets: You MUST select exactly ONE category from the predefined list of allowed categories.
-- For OPEN-SET facets: Extract ALL relevant keywords/phrases that appear in the document. Do not invent terms.
-
-Return JSON with a list of classifications per facet:
+Reply with JSON and nothing else, with exactly {len(questions)} answers, one per id:
 {{
-  "classifications": [
+  "answers": [
     {{
-      "facet_name": "exact facet name from schema",
-      "category": "selected category (closed-set facets only)",
-      "keywords": ["keyword1", "keyword2"],  // open-set facets only
-      "confidence": 0.0-1.0,
-      "reasoning": "brief evidence from the document"
+      "id": "{questions[0][0]}",
+      "quote": "the exact words, or empty",
+      "reasoning": "one or two sentences",
+      "answer": "one of the answers above",
+      "categories": ["ids of the categories"],
+      "keywords": [{{"keyword": "a concept", "quote": "the exact words"}}],
+      "suggestion": "a missing category, or empty",
+      "confidence": 0.0 to 1.0
     }}
   ]
 }}
-
-Respond ONLY with JSON, no additional text.
 """
 
 
-def build_per_facet_prompt(
-    facet_data: dict,
-    source_content: dict,
+# ---- Coding ---------------------------------------------------------------------------
+
+
+def _coding_intro(facet: dict, research_questions: list) -> str:
+    about = f"\nWhat it is about: {facet['description']}" if facet.get("description") else ""
+    return f"""You help researchers with the open coding of a systematic mapping study. The concepts below
+were read from the papers for the facet "{facet["name"]}".{about}
+
+Research questions of the study:
+{format_research_questions(research_questions)}
+"""
+
+
+def _category_line(category: dict) -> str:
+    definition = f": {category['definition']}" if category.get("definition") else ""
+    return f"{category['name']}{definition}"
+
+
+def build_category_proposal_prompt(
+    facet: dict,
     research_questions: list,
+    categories: list[dict],
+    codes: list[dict],
+    max_new: int,
 ) -> str:
-    """Create a prompt for classifying a source against a SINGLE facet."""
-    rq_text = format_research_questions(research_questions)
-    doc_context = format_document_context(source_content)
+    """Asks which categories are missing for the concepts found."""
+    existing = (
+        "These categories exist and stay as they are:\n"
+        + "\n".join(f"- {_category_line(c)}" for c in categories)
+        + "\n\nPropose only categories for concepts that fit none of them; if every concept fits, "
+        "propose none."
+        if categories
+        else "There are no categories yet. Propose the ones these concepts fall into."
+    )
+    concepts = "\n".join(f"- {c['label']} ({c['papers']})" for c in codes)
+    return f"""{_coding_intro(facet, research_questions)}
+Concepts, with the number of papers that have them:
+{concepts}
 
-    # Format just this single facet's schema
-    # We wrap it in a list to reuse the existing formatter's logic for a single item
-    schema_text = format_classification_schema([facet_data])
-    facet_type = facet_data.get("type", "closed")
-    if facet_type == "open_coded":
-        facet_type = "closed"
+{existing}
 
-    # Build response schema based on facet type
-    facet_name = facet_data.get("name") or facet_data.get("facet_name") or "Unknown"
-    facet_description = facet_data.get("description", "")
+Guidelines:
+- At most {max_new} new categories; fewer, broader ones are better than many narrow ones.
+- Each holds concepts that say the same kind of thing about the papers, at one level of
+  abstraction, and does not overlap with another.
+- The name is short and could be a row of a table in the paper. The definition says in one
+  sentence what belongs into it, so that two people would sort the same way.
+- Build them from the concepts, not from what one would expect to find. No category for
+  leftovers such as "Other".
 
-    if facet_type == "open":
-        # For OPEN facets, emphasize answering the question in the description
-        open_instructions = ""
-        if facet_description:
-            open_instructions = f"""
-IMPORTANT: This facet asks "{facet_description}"
-Your keywords should be SPECIFIC ANSWERS to this question. Extract only the concrete concepts, techniques, or methods that directly answer what is being asked.
-Do NOT extract general related terms - only extract specific answers found in the document."""
-        else:
-            open_instructions = """
-Extract specific concepts, techniques, or methods mentioned in the document that are relevant to this facet.
-Be specific and precise - extract only terms that directly relate to the facet's purpose."""
+Reply with JSON and nothing else:
+{{"categories": [{{"name": "the name", "definition": "what belongs into it"}}]}}
+"""
 
-        response_schema_text = f"""
-Return JSON:
-{{
-  "facet_name": "{facet_name}",
-  "keywords": ["specific_answer_1", "specific_answer_2"],
-  "confidence": 0.0-1.0,
-  "reasoning": "brief evidence from the document"
-}}"""
 
-        task_instructions = f"""
-Task:
-Classify the document according to the target facet above.
-{open_instructions}
+def build_code_placing_prompt(
+    facet: dict,
+    research_questions: list,
+    categories: list[tuple[str, dict]],
+    codes: list[tuple[str, dict]],
+) -> str:
+    """Asks for the category of each concept, both by number."""
+    choices = "\n".join(f"{number}. {_category_line(c)}" for number, c in categories)
+    concepts = "\n".join(
+        f"{number}. {c['label']}" + (f' (in a paper: "{c["quote"]}")' if c.get("quote") else "")
+        for number, c in codes
+    )
+    return f"""{_coding_intro(facet, research_questions)}
+Categories:
+{choices}
 
-IMPORTANT INSTRUCTIONS:
-- Extract SPECIFIC keywords/phrases that directly ANSWER the facet's question or purpose.
-- Keywords should be concise (1-4 words each) and specific.
-- Do not invent terms - only extract what appears or is clearly implied in the document.
-- If the facet is OPTIONAL and the document has no relevant info, return an empty keywords list.
-{response_schema_text}
+Concepts:
+{concepts}
 
-Respond ONLY with JSON, no additional text."""
-    else:
-        response_schema_text = f"""
-Return JSON:
-{{
-  "facet_name": "{facet_name}",
-  "category": "selected category",
-  "confidence": 0.0-1.0,
-  "reasoning": "brief evidence from the document"
-}}"""
+Say for every concept which category it belongs to, by its definition. Give "none" when it
+fits none of them or says nothing about the facet: a concept forced into a category is
+worse than one left to the researchers. The reason is a few words.
 
-        task_instructions = f"""
-Task:
-Classify the document according to the target facet above.
-
-IMPORTANT INSTRUCTIONS:
-- You MUST select exactly ONE category from the predefined list.
-- If the facet is OPTIONAL and the document has no relevant info, select 'Not Applicable'.
-{response_schema_text}
-
-Respond ONLY with JSON, no additional text."""
-
-    return f"""
-You are classifying a research document for a systematic mapping study.
-
-Research Questions:
-{rq_text}
-
-Document:
-{doc_context}
-
-Target Classification Facet:
-{schema_text}
-
-{task_instructions}
+Reply with JSON and nothing else, with exactly {len(codes)} places, one per concept:
+{{"places": [{{"id": "{codes[0][0]}", "category": "{categories[0][0]} or none", "reason": "a few words"}}]}}
 """

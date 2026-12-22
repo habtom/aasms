@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, HelpCircle, Filter, Tags, Search } from "lucide-react";
+import { FileText, HelpCircle, Filter, Search } from "lucide-react";
 
 // Tab configuration with colors and labels
 export const TAB_CONFIG = {
@@ -27,12 +27,6 @@ export const TAB_CONFIG = {
     label: "Search Protocol",
     color: "bg-cyan-500",
     lightColor: "bg-cyan-100 text-cyan-700",
-  },
-  classification: {
-    icon: Tags,
-    label: "Classification Schema",
-    color: "bg-orange-500",
-    lightColor: "bg-orange-100 text-orange-700",
   },
 } as const;
 

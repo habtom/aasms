@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { DuplicateIndex } from "@/lib/import-duplicates";
 import { parsePublicationDate, publicationYear, yearAlone } from "@/lib/publication-year";
+import { venueTypeOf } from "@/lib/venue-type";
 
 /**
  * Parse publication date from various formats.
@@ -133,8 +134,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             authors: source.authors,
             publicationDate,
             venue: source.venue,
+            venueType: venueTypeOf(source.database_specific, source.venue),
             doi: source.doi || null,
             abstract: source.abstract,
+            keywords: source.keywords ?? [],
             sourceOrigins: [databaseSource],
             bibtex: source.bibtex,
             status: "ANALYZING_INCLUSION", // Mark as pending analysis

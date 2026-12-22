@@ -2,6 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { downloadFile, getFileMetadata } from "@/lib/file-store";
 
+/**
+ * The header that names a file shown in the browser. Headers take plain ASCII only, and
+ * titles have dashes and quotes that are not: they go into the encoded form.
+ */
+function inlineAs(title: string, ending: string): string {
+  const plain = title
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7e]+/g, " ")
+    .replace(/["\\/:*?<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  const full = encodeURIComponent(title.slice(0, 200) + ending).replace(/['()*]/g, escape);
+  return `inline; filename="${plain || "paper"}${ending}"; filename*=UTF-8''${full}`;
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; sourceId: string }> },
@@ -39,12 +55,15 @@ export async function GET(
         // Ignore metadata error, use default
       }
 
-      // Create response with file content
-      // We explicitly cast buffer to any because NextResponse body types are strict but accept Buffer
-      return new NextResponse(buffer as any, {
+      const pdf = contentType.includes("pdf");
+      return new NextResponse(new Uint8Array(buffer), {
         headers: {
           "Content-Type": contentType,
-          "Content-Disposition": `inline; filename="${source.title || "source"}.pdf"`,
+          "Content-Disposition": inlineAs(source.title || "source", pdf ? ".pdf" : ""),
+          // A stored web page is shown as it looked, but nothing in it runs in this app
+          ...(pdf
+            ? {}
+            : { "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff" }),
         },
       });
     } catch (error) {

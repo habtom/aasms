@@ -10,7 +10,14 @@ import type { ModelUsage } from "@/lib/services/screening/usage";
  * that never ends is still on record, and every vote it casts points to it.
  */
 
-export type RunTrigger = "import" | "resume" | "again" | "single" | "full_text" | "stability";
+export type RunTrigger =
+  | "import"
+  | "resume"
+  | "again"
+  | "single"
+  | "full_text"
+  | "stability"
+  | "classification";
 export type RunOutcome = "include" | "exclude" | "review" | "failed";
 
 export interface RunCriteria {

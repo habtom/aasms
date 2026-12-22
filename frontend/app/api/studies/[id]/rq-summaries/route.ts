@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-import { Decision, SourceStatus } from "@prisma/client";
+import { frequency, loadStudyMap } from "@/lib/services/analysis";
+import { INCLUDED_WHERE } from "@/lib/source-groups";
 import type { RQSummaryData, RQSummaryItem } from "@/types/analysis";
 
 const GENERATION_FAILED = "Generating summaries failed. Nothing was changed.";
@@ -80,74 +81,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
-    // Build facet data with classification counts
-    const facetData = await Promise.all(
-      study.facets.map(async (facet) => {
-        const classifications = await prisma.classification.findMany({
-          where: {
-            facetId: facet.id,
-            analysis: {
-              source: {
-                studyId,
-                status: SourceStatus.CLASSIFIED,
-                finalDecision: Decision.INCLUDE,
-              },
-            },
-          },
-          include: {
-            category: true,
-            analysis: { select: { sourceId: true } },
-          },
-        });
-
-        // Count unique sources per category
-        const categoryMap = new Map<string, { name: string; sourceIds: Set<string> }>();
-
-        if (facet.type === "CLOSED" || facet.type === "OPEN_CODED") {
-          for (const cat of facet.categories) {
-            categoryMap.set(cat.id, { name: cat.name, sourceIds: new Set() });
-          }
-          for (const c of classifications) {
-            if (c.categoryId) {
-              const entry = categoryMap.get(c.categoryId);
-              if (entry) entry.sourceIds.add(c.analysis.sourceId);
-            }
-          }
-        } else {
-          // OPEN facets: group by value
-          for (const c of classifications) {
-            const val = c.value || "Unknown";
-            if (!categoryMap.has(val)) {
-              categoryMap.set(val, { name: val, sourceIds: new Set() });
-            }
-            categoryMap.get(val)!.sourceIds.add(c.analysis.sourceId);
-          }
-        }
-
-        const totalSources = new Set(classifications.map((c) => c.analysis.sourceId)).size;
-        const categories = Array.from(categoryMap.entries()).map(([, { name, sourceIds }]) => ({
-          name,
-          count: sourceIds.size,
-          percentage: totalSources > 0 ? (sourceIds.size / totalSources) * 100 : 0,
-        }));
-
-        return {
-          id: facet.id,
-          name: facet.name,
-          type: facet.type,
-          research_question_ids: facet.researchQuestions.map((frq) => frq.researchQuestionId),
-          categories,
-        };
-      }),
-    );
+    // How the included papers spread over each facet's categories
+    const map = await loadStudyMap(studyId);
+    const facetData = study.facets.map((facet) => ({
+      id: facet.id,
+      name: facet.name,
+      type: facet.type,
+      research_question_ids: facet.researchQuestions.map((frq) => frq.researchQuestionId),
+      categories: frequency(map, { type: "facet", facetId: facet.id }).items.map((item) => ({
+        name: item.label,
+        count: item.count,
+        percentage: item.percentage,
+      })),
+    }));
 
     // Fetch included sources with classifications for evidence
     const sources = await prisma.source.findMany({
-      where: {
-        studyId,
-        status: SourceStatus.CLASSIFIED,
-        finalDecision: Decision.INCLUDE,
-      },
+      where: { studyId, ...INCLUDED_WHERE, status: "CLASSIFIED" },
       include: {
         analysis: {
           include: {
@@ -168,8 +118,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const classifications: Record<string, string> = {};
       if (source.analysis) {
         for (const c of source.analysis.classifications) {
-          const facetName = c.facet.name;
-          classifications[facetName] = c.category?.name || c.value || "Unknown";
+          const word = c.category?.name ?? c.value;
+          if (!word) continue;
+          const before = classifications[c.facet.name];
+          classifications[c.facet.name] = before ? `${before}; ${word}` : word;
         }
       }
       return {

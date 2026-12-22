@@ -97,15 +97,21 @@ export function estimateNotes(estimate: ScreeningEstimate): string[] {
   return notes;
 }
 
+const MODE_WORDS: Record<ScreeningEstimate["mode"], string> = {
+  per_criterion: "one per criterion",
+  all_criteria: "all criteria in one call",
+  all_facets: "all facets in one call",
+};
+
 /** Cost and time of a screening before it runs, by model. */
 export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
   const cost = estimate.cost_usd;
   return (
     <div className="space-y-3 text-sm">
       <p className="text-muted-foreground">
-        {estimate.papers.toLocaleString("en-US")} papers,{" "}
-        {estimate.calls.toLocaleString("en-US")} model calls (
-        {estimate.mode === "per_criterion" ? "one per criterion" : "all criteria in one call"}
+        {estimate.papers.toLocaleString("en-US")} {estimate.papers === 1 ? "paper" : "papers"},{" "}
+        {estimate.calls.toLocaleString("en-US")} model {estimate.calls === 1 ? "call" : "calls"} (
+        {MODE_WORDS[estimate.mode]}
         {estimate.voting ? ", every model votes" : ", one model"})
       </p>
       <div className="grid grid-cols-2 gap-3">
@@ -124,10 +130,15 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
         </div>
         <div className="rounded-md border p-3">
           <p className="text-xs text-muted-foreground">Time</p>
-          <p className="text-lg font-semibold">about {formatMinutes(estimate.minutes.mid)}</p>
-          <p className="text-xs text-muted-foreground">
-            up to {formatMinutes(estimate.minutes.high)}
+          <p className="text-lg font-semibold">
+            {estimate.minutes.mid >= 1 && "about "}
+            {formatMinutes(estimate.minutes.mid)}
           </p>
+          {estimate.minutes.high >= 1 && (
+            <p className="text-xs text-muted-foreground">
+              up to {formatMinutes(estimate.minutes.high)}
+            </p>
+          )}
         </div>
       </div>
       <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">

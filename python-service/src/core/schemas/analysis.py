@@ -6,19 +6,6 @@ from pydantic import BaseModel, Field
 from pydantic.config import ConfigDict
 
 
-class ClassificationResult(BaseModel):
-    """Classification result for a single facet."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    facet_name: str = Field(alias="facetName")
-    category: str | None = None
-    keywords: list[str] | None = None
-    confidence: float
-    reasoning: str | None = None
-    is_manual_override: bool | None = Field(default=False, alias="isManualOverride")
-
-
 class VoteDetail(BaseModel):
     """Single LLM's vote on a criterion."""
 
@@ -84,24 +71,6 @@ class CriterionEvaluation(BaseModel):
     quote_found: bool | None = Field(default=None, alias="quoteFound")
 
 
-class ClassificationResponse(BaseModel):
-    """Response model for classification-only invocation."""
-
-    model_config = ConfigDict(populate_by_name=True)
-    classifications: list[ClassificationResult]
-
-
-class ClassificationTextRequest(BaseModel):
-    """Request model for text-based classification."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    source_id: str | None = Field(default=None, alias="sourceId")
-    study_parameters: dict[str, Any] = Field(alias="studyParameters")
-    source_content: dict[str, Any] = Field(alias="sourceContent")
-    previous_response_id: str | None = Field(default=None, alias="classificationThreadId")
-
-
 class InclusionAnalysisResponse(BaseModel):
     """Response model for inclusion/exclusion-only analysis."""
 
@@ -136,27 +105,6 @@ class InclusionAnalysisTextRequest(BaseModel):
     source_id: str | None = Field(default=None, alias="sourceId")
     study_parameters: dict[str, Any] = Field(alias="studyParameters")
     source_content: dict[str, Any] = Field(alias="sourceContent")
-    previous_response_id: str | None = Field(default=None, alias="classificationThreadId")
-
-
-class FullAnalysisResponse(BaseModel):
-    """Response model for combined analysis."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    recommendation: str
-    needs_review: bool = Field(default=False, alias="needsReview")
-    inclusion_reasoning: str = Field(alias="inclusionReasoning")
-    exclusion_reasoning: str = Field(alias="exclusionReasoning")
-    confidence: float
-    inclusion_criteria: list[CriterionEvaluation] = Field(alias="inclusionCriteria")
-    exclusion_criteria: list[CriterionEvaluation] = Field(alias="exclusionCriteria")
-    classifications: list[ClassificationResult] | None = None
-    # Voting-specific fields
-    voting_enabled: bool = Field(default=False, alias="votingEnabled")
-    voting_summary: VotingSummary | None = Field(default=None, alias="votingSummary")
-    # Calls and tokens per model of the inclusion analysis
-    usage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ============ RQ Summary Models ============

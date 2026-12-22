@@ -221,7 +221,6 @@ class InclusionEvaluationService:
         inclusion_criteria: list[Any],
         exclusion_criteria: list[Any],
         research_questions: list[str] | None = None,
-        previous_response_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Evaluate source against inclusion/exclusion criteria.
@@ -234,7 +233,6 @@ class InclusionEvaluationService:
             inclusion_criteria: List of inclusion criteria
             exclusion_criteria: List of exclusion criteria
             research_questions: List of research questions for context
-            previous_response_id: Optional context ID for conversation continuity
 
         Returns:
             Dictionary containing recommendation, reasoning, per-criterion results,
@@ -255,7 +253,6 @@ class InclusionEvaluationService:
                     inclusion_criteria=inclusion_criteria,
                     exclusion_criteria=exclusion_criteria,
                     research_questions=research_questions,
-                    previous_response_id=previous_response_id,
                 )
         result["usage"] = meter.as_list()
         return result
@@ -433,7 +430,6 @@ class InclusionEvaluationService:
         inclusion_criteria: list[Any],
         exclusion_criteria: list[Any],
         research_questions: list[str] | None = None,
-        previous_response_id: str | None = None,
     ) -> dict[str, Any]:
         """Evaluate using a single LLM (original implementation)."""
         research_questions = research_questions or []
@@ -459,7 +455,7 @@ class InclusionEvaluationService:
 
         # Context caching for OpenAI
         context_id, eval_source_content = await initialize_context(
-            self.llm_provider, source_content, previous_response_id, purpose="questions about it"
+            self.llm_provider, source_content, purpose="questions about it"
         )
         reuse_context = context_id is not None
 

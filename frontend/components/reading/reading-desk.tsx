@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -277,9 +277,22 @@ export function ReadingDesk({
                     Keywords: {record.keywords.join(", ")}
                   </p>
                 )}
+                {record.hasPdf && (
+                  <a
+                    href={`/api/studies/${studyId}/sources/${record.id}/content`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm underline underline-offset-2"
+                  >
+                    <FileText className="h-4 w-4" />
+                    Open the PDF
+                  </a>
+                )}
                 {showTool && (
                   <div className="space-y-2 border-t pt-4">
-                    <h4 className="text-sm font-semibold">What the tool said</h4>
+                    <h4 className="text-sm font-semibold">
+                      What the tool said{record.onFullText && " after reading the full text"}
+                    </h4>
                     <ToolView paper={record} />
                   </div>
                 )}

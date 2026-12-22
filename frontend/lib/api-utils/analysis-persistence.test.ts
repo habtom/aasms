@@ -11,7 +11,6 @@ import {
   inclusionOutcome,
   normalizeInclusionResult,
   persistVotingData,
-  updateSourceStatusAfterAnalysis,
 } from "./analysis-persistence";
 
 const criteria = [
@@ -154,21 +153,5 @@ describe("the outcome of a full-text inclusion analysis", () => {
       inclusionCriteria: [{ criterion: "IC1", decision: true }],
     };
     expect(inclusionOutcome(kept, normalizeInclusionResult(kept))).toBe("include");
-  });
-
-  it("sets the status that goes with each outcome", async () => {
-    expect(await updateSourceStatusAfterAnalysis("s1", "review", null)).toBe("NEEDS_REVIEW");
-    expect(mockPrisma.source.update).toHaveBeenLastCalledWith({
-      where: { id: "s1" },
-      data: { status: "NEEDS_REVIEW" },
-    });
-    expect(await updateSourceStatusAfterAnalysis("s1", "include", "resp-1")).toBe(
-      "ANALYZING_CLASSIFICATION",
-    );
-    expect(mockPrisma.source.update).toHaveBeenLastCalledWith({
-      where: { id: "s1" },
-      data: { status: "ANALYZING_CLASSIFICATION", classificationThreadId: "resp-1" },
-    });
-    expect(await updateSourceStatusAfterAnalysis("s1", "exclude", null)).toBe("EXCLUDED");
   });
 });

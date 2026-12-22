@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { generateBibTeXFile } from "@/lib/services/export/bibtex-generator";
 import { generateRISFile } from "@/lib/services/export/ris-generator";
-import { Decision, SourceStatus } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -39,36 +40,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Study not found" }, { status: 404 });
     }
 
-    // Build where clause based on filter
-    let whereClause: any = { studyId };
-
-    if (filter === "included") {
-      // Include sources that have been explicitly marked INCLUDE
-      whereClause = {
-        ...whereClause,
-        OR: [{ finalDecision: Decision.INCLUDE }, { status: SourceStatus.INCLUDED }],
-      };
-    } else if (filter === "excluded") {
-      // Exclude sources that have been explicitly marked EXCLUDE
-      whereClause = {
-        ...whereClause,
-        OR: [
-          { finalDecision: Decision.EXCLUDE },
-          {
-            status: {
-              in: [SourceStatus.EXCLUDED],
-            },
-          },
-        ],
-      };
-    } else if (filter === "pending") {
-      // Pending sources (not yet classified)
-      whereClause = {
-        ...whereClause,
-        status: SourceStatus.PENDING,
-      };
-    }
-    // For "all", use the basic studyId filter
+    const only: Record<string, Prisma.SourceWhereInput> = {
+      included: INCLUDED_WHERE,
+      excluded: EXCLUDED_WHERE,
+      pending: { status: "PENDING" },
+    };
+    const whereClause: Prisma.SourceWhereInput = { studyId, ...only[filter] };
 
     // Fetch sources
     const sources = await prisma.source.findMany({

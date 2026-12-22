@@ -18,7 +18,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 ### 📚 Study Management
 - Create and manage multiple studies with research questions
 - Define inclusion/exclusion criteria for systematic screening
-- Configure classification schemas with facets and categories
+- Set up a classification scheme of facets and categories, with standard facets ready to use
 - **Search Protocol**: record each database search (query string, date, publication date range, number of hits, notes) and link it to its import
 - Track study progress and status
 - **Setup check** (header, and the foot of the sidebar): database, file store, python service, code versions, API keys, each model with its settings, price and rate limits, and open-access PDF settings, with what to do where something is off. "Test the models" asks each model one real screening question about a made-up paper, shows the answer with its quote and which model version answered, and reads your account's rate limits
@@ -48,9 +48,10 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Search check against known papers**: Upload papers known to be relevant before the search (a quasi-gold standard) and the Screening page shows how many the search found, and what the screening decided on them
 - **Team server**: HTTPS and ORCID sign-in in front of the app, for the people you list; decisions and runs record who made them (see [Running on a Team Server](#running-on-a-team-server-orcid-sign-in))
 - **Version in the app**: The sidebar shows the commit the installation runs, and warns when the two services run different versions or the code has uncommitted changes
-- **Classification**: Automatic categorization according to your facet schema
-- **Open Coding**: LLM suggests categories from free-text responses.
-- **Coding Wizard**: Interactive interface to refine and organize open codes into a structured schema.
+- **Classification**: Every included paper is placed on the facets of your scheme by the definitions you wrote, each answer with the words of the paper it rests on, read as deep as needed (abstract, then introduction and conclusion, then the full text). What stays open, rests on words that are not in the paper, or divides the models waits for a person, and no later run changes what a person set or confirmed (see [How Classification Works](#how-classification-works))
+- **Standard facets**: Research type, settled by the decision table of Petersen et al. (2015) from six yes or no questions, contribution type, research method, and the topic
+- **Keywording and open coding** after Petersen et al. (2008): the papers' own concepts are collected first, each with its quote; people group them into categories with definitions, with suggestions by a model that count only once accepted. Merge, split, set aside and undo; every step is on record
+- **A second classification**: Another person, or the same one some weeks later, classifies a random sample without seeing any answer; Cohen's kappa for each facet
 - **RQ Answers**: LLM summaries per research question, written from the classified sources (summary, key findings, evidence quality, gaps)
 - Supports **Claude** (Anthropic), **OpenAI GPT**, and **Google Gemini** models.
 
@@ -233,7 +234,7 @@ DATABASE_URL="postgresql://sms_user:sms_password@localhost:5432/sms_db"
 ANTHROPIC_API_KEY="your-anthropic-key-here"
 OPENAI_API_KEY="your-openai-key-here"
 GOOGLE_API_KEY="your-google-key-here"
-# Model for one-model tasks such as classification. With two or more keys,
+# Model for one-model tasks such as the classification. With two or more keys,
 # screening always votes with all configured providers.
 LLM_PROVIDER="claude"
 # Required for Unpaywall lookups when fetching open-access PDFs
@@ -339,6 +340,7 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `OPENAI_RPM`, `OPENAI_TPM`, `ANTHROPIC_RPM`, `ANTHROPIC_TPM`, `GEMINI_RPM`, `GEMINI_TPM` | Rate limits the service keeps to, per minute: requests, and tokens, where every call counts its prompt and its reply cap (4,000 tokens; OpenAI counts it the same way). Unset: 90% of what OpenAI and Anthropic report for your account in their answers (with `RATE_LIMITS_AUTO`), else the defaults in `src/core/rate_limiter.py`. Only the speed depends on them: set too high, the provider refuses some calls, which are retried up to six times before the vote counts as failed | - |
 | `RATE_LIMITS_AUTO` | Read the account's limits from OpenAI's and Anthropic's answers and keep to 90% of them. Google reports none, so Gemini keeps its setting or default | `true` |
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
+| `FULL_TEXT_CONCURRENCY` | Papers the full-text screening and the classification work on at the same time | `3` |
 | `LLM_TIMEOUT_SECONDS` | Seconds one call to a model may take before it is given up and tried again | `180` |
 | `OA_CONTACT_EMAIL` | Contact email for Unpaywall and the OpenAlex polite pool. Without it, open-access PDF retrieval skips Unpaywall | - |
 | `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per open-access API call and PDF download | `30` |
@@ -398,9 +400,9 @@ frontend/
 │   └── page.tsx            # Home page
 ├── components/
 │   ├── analysis/           # Charts, tables, drilldowns
-│   ├── facets/             # Facet configuration, coding wizard
+│   ├── classification/     # Scheme, runs, checking the answers, coding concepts
 │   ├── layout/             # Header, sidebar, study layout
-│   ├── parameters/         # Criteria, search protocol & schema editors
+│   ├── parameters/         # Criteria, research questions, search protocol
 │   ├── reading/            # Reading papers one by one, and two reviewers compared
 │   ├── screening/          # Run records and the comparison with a person
 │   ├── shared/             # Components used on several pages
@@ -440,8 +442,12 @@ python-service/src/
 │   ├── version.py          # Commit, models and prompt fingerprint for run records
 │   └── schemas/            # Request and response models
 └── services/
-    ├── classification_service.py      # Facet classification
-    ├── coding_service.py              # Open coding categories
+    ├── classification_service.py      # Places a paper on the facets, with one model or several
+    ├── classification_answers.py      # The form of an answer, and how it is read
+    ├── classification_estimate.py     # Cost and time of a classification before it runs
+    ├── reading_depth.py               # Abstract, introduction and conclusion, or full text
+    ├── research_type.py               # The research type by the decision table
+    ├── coding_service.py              # Suggests categories and places for concepts
     ├── document_parser.py             # PDF text extraction
     ├── export_service.py              # Excel export
     ├── inclusion_evaluation_service.py # Inclusion/exclusion decision per paper
@@ -488,29 +494,34 @@ chrome-extension/
 
 - **Study**: A systematic mapping study with title, description, research questions
 - **Source**: A research paper or document with metadata and PDF
-- **Facet**: A classification dimension (CLOSED, OPEN, or OPEN_CODED type)
-- **FacetCategory**: Predefined or emergent categories for classification
-- **Classification**: A source's assignment to a facet category
+- **Facet**: One question of the classification scheme, with its kind (see below)
+- **FacetCategory**: A category of a facet with its definition
+- **FacetResult**: What is known of one paper on one facet: assigned, no category fits, not applicable, unclear or failed; the quote, the reasoning, how deep was read, each model's answer, why a person should look at it, and whether a person set or confirmed it
+- **Classification**: A paper's place in a category, following from its result
+- **FacetKeyword** / **FacetKeywordMapping**: A concept found in a paper, with its quote; and the category a concept belongs to, or that it was set aside
+- **SchemeChange**: One change of the scheme or step of the coding: what, when, who, and what is needed to undo it
+- **ReferenceClassification**: One person's own answer to a facet of a paper in a sample classified a second time
 - **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning and the vote summary
-- **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision (yes, no or unclear), quote and whether it was found, confidence, reasoning, error, stage (`SCREENING` for the import, `FULL_TEXT` for "Screen All Pending"), and whether a later screening of the paper has superseded it
+- **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision (yes, no or unclear), quote and whether it was found, confidence, reasoning, error, stage (`SCREENING` for title and abstract, `FULL_TEXT`), and whether a later screening of the paper has superseded it
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
 - **PersonDecision**: A status a person set on a paper, with the status before, the criterion and note given as the reason, the time and, on a team server, the person's ORCID iD
-- **ScreeningRun**: One screening of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models with their prices, prompt fingerprint), the criteria as sent, the counts of each outcome, the tokens each model used, the cost and time expected at its start, start, end and status, and on a team server who started it
+- **ScreeningRun**: One screening or classification of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models with their prices, prompt fingerprint), the criteria as sent, the counts of each outcome, the tokens each model used, the cost and time expected at its start, start, end and status, and on a team server who started it
 - **ScreeningRunResult**: What one run said about one paper: its verdict and the outcome of each criterion. Kept when the paper is screened again
 - **ReferenceDecision**: A person's own decision on a paper (include, uncertain or exclude, with reason, note and reading time), uploaded or made in the app, and the cause noted where the tool and the person differ
-- **ReviewSet** / **ReviewSetPaper**: Papers for reviewers to read on their own: all of the study or a random sample, in a random order that depends only on the seed
+- **ReviewSet** / **ReviewSetPaper**: Papers for people to screen or classify on their own: all of the study or a random sample, in a random order that depends only on the seed
 - **KnownPaper**: A paper known to be relevant before the search (title, DOI, year, note), for the search check
 - **StabilityCheck** / **StabilityPaper**: A sample of screened papers screened once more: the seed, the populations it was drawn from, and for each paper the stored first result and the second
 - **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time, a note and, on a team server, who gave it
 - **SearchProtocolEntry**: One documented database search, linked to its import
 
-### Classification Facet Types
+### Kinds of Facets
 
-| Type | Description |
-|------|-------------|
-| **CLOSED** | Must choose from predefined categories |
-| **OPEN** | Free text / LLM-generated value |
-| **OPEN_CODED** | Start as open, then cluster into categories via coding wizard |
+| Kind | In the database | Description |
+|------|-----------------|-------------|
+| **One category** | `CLOSED` | Every paper belongs to one of the categories |
+| **Several categories** | `CLOSED`, `multiple` | A paper may belong to more than one |
+| **Concepts, coded later** | `OPEN`, and `OPEN_CODED` once it has categories | The papers' own words first, then the categories people make of them |
+| **From the record** | `CLOSED`, `metadataField` | Year, type or name of the venue, taken from the record without a model |
 
 ---
 
@@ -518,38 +529,40 @@ chrome-extension/
 
 1. **Check the Set-up**: The Setup check (in the header) shows whether the database, the file store, the python service, the API keys and the models work; "Test the models" calls each model once
 2. **Create Study**: Define research questions, title, and motivation
-3. **Configure Parameters**: Set inclusion/exclusion criteria and classification schema
+3. **Configure Parameters**: Set the inclusion and exclusion criteria
 4. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run, once you have seen the cost and time estimate
 5. **Review**: "Read papers" shows the papers the tool left open one by one, to include, exclude or mark as uncertain with one key. The "Exclusion check" tab on the Sources page draws 10% of the agreed exclusions for a person to read
 6. **Measure the Screening** (optional): Let one or two people read a random set on their own under "Read papers" and compare them; on the Screening page, compare the tool with a person's decisions, change the wording and screen again, screen a sample twice (stability check), and check the search against papers known to be relevant
 7. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
-8. **Full-Text Screening**: "Screen All Pending" screens the papers that passed again, on the full text where a PDF is stored
-9. **AI Classification**: LLM categorizes sources according to your facets
-10. **Code Open Facets** (optional): use the **Coding Wizard** to refine and cluster open responses
-11. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
+8. **Full-Text Screening**: "Screen the full texts" (Sources page, Batch Actions) screens the papers that passed again, on their full text
+9. **Set up the Scheme and Classify**: On the Classification page, add the facets, try them on a few papers, classify the included papers and check the answers that wait for you
+10. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
+11. **Classify a Sample Again**: A second person, or you some weeks later, for the agreement on each facet
+12. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
 
 ## How Screening Works
 
-**Two passes.** Bulk Upload screens every new record on title and abstract once you confirm it ("Checking relevance...", five records at a time); see the cost and time estimate below. Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished (the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen All Pending" on the Sources page screens the papers that passed again, on the full text where a PDF is stored, otherwise on the title and abstract.
+**Two passes.** Bulk Upload screens every new record on title and abstract once you confirm it ("Checking relevance...", five records at a time); see the cost and time estimate below. Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished (the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen the full texts" under Batch Actions on the Sources page screens the papers that passed again, on their text: the stored PDF or web page, three papers at a time (`FULL_TEXT_CONCURRENCY`), in the server, so that the page may be closed. A paper whose text is missing waits for it, since asking the abstract the same questions again would add nothing; "Fetch PDFs" looks for open-access copies, and on its page you can upload the PDF or include the paper without it, as your decision. A paper on which the models fail stays where it was, to be screened again.
 
-**Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and answers "yes", "no" or "unclear" (the text leaves it open); an answer that more than half of the valid votes give decides the criterion. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion without such a majority for yes or no, or with fewer than two valid votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; "unclear" or a failed call leaves that criterion undecided, with the same consequence. A criterion may say itself how to answer when the text leaves it open; the models then follow it. The full-text analysis follows the same rule, whether it runs from "Screen All Pending", from Analyze on a paper page or after a PDF upload, and each of them is recorded as a screening run.
+**Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and answers "yes", "no" or "unclear" (the text leaves it open); an answer that more than half of the valid votes give decides the criterion. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion without such a majority for yes or no, or with fewer than two valid votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; "unclear" or a failed call leaves that criterion undecided, with the same consequence. A criterion may say itself how to answer when the text leaves it open; the models then follow it. The full-text screening follows the same rule, whether it runs for all papers or for one after its PDF was uploaded, and each is recorded as a screening run.
 
-**Evidence.** Before it answers, each model copies the words of the paper its answer rests on (at most 40, from one place) and gives its reasoning. The app looks the quote up in the text the model was given; case, punctuation and typographic variants do not matter, and a long quote may differ in a word or two. The paper page marks the quotes in the abstract with the criteria they stand for. A quote that is not there is flagged, and the vote summary counts such quotes; the vote still counts, so read these papers with care. The models see the title, venue, date and abstract (and the text, for a full-text analysis), but not the authors.
+**Evidence.** Before it answers, each model copies the words of the paper its answer rests on (at most 40, from one place) and gives its reasoning. The app looks the quote up in the text the model was given; case, punctuation and typographic variants do not matter, and a long quote may differ in a word or two. The paper page marks the quotes in the abstract with the criteria they stand for. A quote that is not there is flagged, and the vote summary counts such quotes; the vote still counts, so read these papers with care. The models see the title, venue, date and abstract (and the text, for the full-text screening), but not the authors.
 
-**Status after the import screening:**
+**Status after the screenings:**
 
 | Status | On the Sources page | Meaning |
 |--------|---------------------|---------|
-| `PENDING` | Kept | Passed: goes on to the full-text screening |
-| `EXCLUDED` | Excluded | Excluded by the screening |
+| `PENDING` | Kept | Passed title and abstract: goes on to the full-text screening |
+| `INCLUDED` | Included | Passed on its full text, or included by a person: part of the study |
+| `EXCLUDED` | Excluded | Excluded by either screening, or by a person |
 | `NEEDS_REVIEW` | Needs review | No decision: at least one criterion stayed open (unclear, no majority, or failed votes) |
 | `ANALYZING_INCLUSION` | Not screened yet | Its screening was put off, or a stopped screening left it behind. The Sources page offers to screen it |
 
-**The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, with the verdict in plain words under it (which criteria excluded the paper or stayed undecided, and how the models voted on them), and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`, and on a team server `person_decided_by`, the person's ORCID iD).
+**The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. The full-text screening's own verdict is stored apart as well (`fullTextVerdict`). A person decides under "Read papers" or with "Decide" on the paper's page: include, exclude (with a criterion or a note), keep for the full text, or leave open. Each decision is logged as a `PersonDecision` and settles the final decision; moving a paper back to Kept lifts an earlier exclusion. The paper page shows both, with the verdict in plain words under it (which criteria excluded the paper or stayed undecided, and how the models voted on them), and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`, and on a team server `person_decided_by`, the person's ORCID iD).
 
-**Record of each run.** Every screening, from an import, a resumed screening, a single paper or "Screen All Pending", is recorded when it starts: the commit of both services and whether either had uncommitted changes, the python service's set-up (one call per criterion or all criteria in one call, voting or one model, each model with its temperature and reasoning effort), a fingerprint of the screening prompts (a hash of the prompts rendered for a fixed made-up paper, which changes only when their wording or the form of the answers does), and the research questions and criteria exactly as sent to the models. It counts the outcomes as they come and is marked finished, or stopped when fewer papers came back than were sent. The Screening page lists the runs and downloads them as JSON; the votes CSV names each vote's run (`run_id`). The python service reports the same set-up at `GET /api/screening-config`.
+**Record of each run.** Every screening, from an import, a resumed screening, a single paper or the full texts, is recorded when it starts: the commit of both services and whether either had uncommitted changes, the python service's set-up (one call per criterion or all criteria in one call, voting or one model, each model with its temperature and reasoning effort), a fingerprint of the screening prompts (a hash of the prompts rendered for a fixed made-up paper, which changes only when their wording or the form of the answers does), and the research questions and criteria exactly as sent to the models. It counts the outcomes as they come and is marked finished, or stopped when fewer papers came back than were sent. The Screening page lists the runs and downloads them as JSON; the votes CSV names each vote's run (`run_id`). The python service reports the same set-up at `GET /api/screening-config`.
 
-**Cost and time before each run.** Before a screening starts (after an import, for papers left unscreened, and for "Screen All Pending"), the app shows what it should cost and how long it should take, by model, and starts only when you confirm; after an import, "Later" leaves the papers unscreened for the Sources page. The python service renders the prompts the papers would get with the set-up of now and counts their tokens (no model is called). The tokens a model writes per call come from earlier finished runs with the same stage, mode and models; without them, from rough figures per provider, which the dialog says, because reasoning models bill their hidden reasoning as output and its length varies. The time is the larger of the rate limits in `python-service/src/core/rate_limiter.py` (where every call counts its reply cap of 4,000 tokens) and the papers at the screening's pace (five at once for the import screening, one after the other for the full text, or the pace measured in earlier runs); the dialog names the limit that sets the pace. For the full text, a PDF not read yet counts as the longest text the analysis reads (100,000 characters), so that estimate is an upper bound. Every run records the tokens each model reported, paper by paper (`usage`), and the estimate made when it started (`estimate`); the Screening page shows the cost at the list prices of the run's start next to what was expected, and the progress card shows the cost so far. Prices are the providers' list prices in US dollars, dated in `python-service/src/core/pricing.py`; correct or add one with `MODEL_PRICES`. The python service also answers `POST /api/screening-estimate`.
+**Cost and time before each run.** Before a screening starts (after an import, for papers left unscreened, and for the full texts), the app shows what it should cost and how long it should take, by model, and starts only when you confirm; after an import, "Later" leaves the papers unscreened for the Sources page. The python service renders the prompts the papers would get with the set-up of now and counts their tokens (no model is called). The tokens a model writes per call come from earlier finished runs with the same stage, mode and models; without them, from rough figures per provider, which the dialog says, because reasoning models bill their hidden reasoning as output and its length varies. The time is the larger of the rate limits in `python-service/src/core/rate_limiter.py` (where every call counts its reply cap of 4,000 tokens) and the papers at the screening's pace (five at once for the import screening, three for the full text, or the pace measured in earlier runs); the dialog names the limit that sets the pace. For the full text, a PDF not read yet counts as the longest text the analysis reads (100,000 characters), so that estimate is an upper bound. Every run records the tokens each model reported, paper by paper (`usage`), and the estimate made when it started (`estimate`); the Screening page shows the cost at the list prices of the run's start next to what was expected, and the progress card shows the cost so far. Prices are the providers' list prices in US dollars, dated in `python-service/src/core/pricing.py`; correct or add one with `MODEL_PRICES`. The python service also answers `POST /api/screening-estimate`.
 
 **Measuring the screening.** Under the runs, the Screening page compares the tool with one person's own decisions on the study's papers, made without the tool: read in the app ("Read papers"), or uploaded as a CSV with a DOI or Title column and a Decision column (include, uncertain or exclude; Reason and Note columns are optional). Against them the page shows recall (the share of the papers the person passed on that the tool passed on too), the share of the person's exclusions the tool passed on anyway, precision, agreement and Cohen's kappa, each with a 95% interval (Wilson for shares, large-sample standard error for kappa), and the full table. A paper sent to review, or that the person was uncertain about, counts as passed on, because a person reads it further. Every paper on which the two differ is listed, those the tool would have lost first; opened, it shows title and abstract with the quotes marked, each model's vote and the person's reason, and takes the cause of the difference (the wording of a criterion, an ambiguous paper, the tool or the person was wrong) with a note. "Per paper (CSV)" downloads the comparison, "Report for the protocol" the figures, the criteria and the noted differences as Markdown.
 
@@ -573,9 +586,27 @@ chrome-extension/
 
 ---
 
+## How Classification Works
+
+**The scheme.** The Classification page holds the facets of the study: the questions every included paper is sorted by. A facet has a question and either categories with definitions (a paper takes one, or several), concepts that are coded later, or a field of the record (year, venue, type of venue). "Standard facets" adds the ones most mapping studies need: research type, contribution type, research method and topic. The models are given the question and the definitions exactly as you write them. The scheme may change while you classify, as it should (Petersen et al. 2008): change a definition, add, merge or remove categories at any time. A change that would take papers out of their place says so first, nothing is asked again by itself, and answers given under other words are marked, so that a run can renew just those. "How the scheme came about" lists every change with its date and downloads as CSV for the paper.
+
+**A run.** Choose the papers (the included ones, or also those kept on title and abstract, to try the scheme out), what to ask (what has no answer yet, also what was asked in other words, or everything), how deep to read, and whether one model answers or every configured model votes; the page shows how many papers that takes, what it should cost and how long it should take. All facets of a paper are asked in one call. The run goes on in the server when the page is closed, can be stopped, and is on record like a screening run, with the scheme as it was sent.
+
+**How deep.** "As deep as needed" starts with title and abstract and reads on only for the facets that stay open: first introduction and conclusion, then the full text. Petersen et al. (2008) propose to read this way; most papers need no more than the abstract. Each answer says what it was read from. The other choices read title and abstract only, or every text in full.
+
+**An answer** is one or more categories, "no category fits" (the model then names the missing one), "not applicable", or "unclear"; with the words of the paper it rests on, which the app looks up as it does for the screening, and the reasoning. With several models, each category needs more than half of them. An answer waits for a person when it is unclear, no category fits, the quote is not in the text or missing, the model was unsure, the models differ, or a facet that every paper should have is said not to apply. "Check the answers" goes through these papers one by one, with the quoted words marked in the text: confirm an answer, change it, or say that the paper leaves it open. What a person set or confirmed stays, whatever later runs say; what the tool had said is kept next to it.
+
+**Research type.** Reviewers often disagree on the research types of Wieringa et al. because the definitions overlap. The standard facet therefore asks six yes or no questions (used in practice, novel solution, empirical evaluation, conceptual framework, opinion, authors' experience) and takes the type from the decision table of Petersen, Vakkalanka and Kuzniarz (2015, Table 7). A person who answers by hand gets the same six questions, or picks the type directly.
+
+**Keywording and open coding.** A facet with concepts collects what the papers call things, up to eight concepts each, in their own words and with a quote. "Group them into categories" opens the coding: concepts on the left with the number of papers and their quotes, categories on the right. Mark concepts and make a category of them, put them into one, or set them aside with a reason; give every category a definition; merge and split. Different spellings of a concept count as one. "Suggest places" asks a model for categories and places; nothing counts until a person accepts it. The papers follow the concepts at once. Every step can be undone and is listed under "History", and a curve shows whether the last papers still brought new concepts, which tells when the scheme has settled.
+
+**A second classification.** "Classify a sample a second time" draws a random sample of the included papers. Another person, or you again some weeks later, places them on the facets without seeing any answer. The page then compares any two: the share of equal answers and Cohen's kappa for each facet (pooled over the categories where a paper may have several), with every paper on which they differ. Petersen et al. (2015) count this among the ways to make the extraction reliable.
+
+---
+
 ## Documentation
 
-- [Methodology Reference](docs/methodology.md): SMS/MLR process summary (Petersen et al. 2015, Garousi et al. 2019)
+- [Methodology Reference](docs/methodology.md): SMS/MLR process summary (Petersen et al. 2008 and 2015, Garousi et al. 2019)
 - [Platform Workflows & Gap Analysis](docs/workflows.md): maps methodology phases to platform features
 
 ## Current Limitations / Work in Progress

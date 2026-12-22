@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -26,8 +26,6 @@ import {
   RqAnswersTab,
 } from "@/components/analysis/tabs";
 import { SourceDrilldown } from "@/components/analysis";
-
-import { CodingWizard } from "@/components/facets";
 import { useAnalysisPage, type Facet } from "@/hooks/use-analysis-page";
 import { useExport } from "@/hooks/use-export";
 
@@ -82,6 +80,7 @@ type TabKey = keyof typeof TAB_CONFIG;
 export default function AnalysisPage() {
   const params = useParams();
   const studyId = params.id as string;
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
 
   const analysis = useAnalysisPage({ studyId });
@@ -101,8 +100,7 @@ export default function AnalysisPage() {
       analysis.frequency.handleDimensionChange(`facet:${facet.id}`);
       setActiveTab("frequency");
     } else if (facet.type === "OPEN") {
-      // Open coding wizard
-      analysis.codingWizard.open(facet);
+      router.push(`/studies/${studyId}/classification/coding/${facet.id}`);
     }
   };
 
@@ -280,23 +278,6 @@ export default function AnalysisPage() {
           title={analysis.drilldown.data.title}
           description={analysis.drilldown.data.description}
           sourceIds={analysis.drilldown.data.sourceIds}
-        />
-      )}
-
-      {/* Coding Wizard Modal */}
-      {analysis.codingWizard.facet && (
-        <CodingWizard
-          open={analysis.codingWizard.isOpen}
-          onOpenChange={(open) => {
-            if (!open) analysis.codingWizard.close();
-          }}
-          studyId={studyId}
-          facetId={analysis.codingWizard.facet.id}
-          facetName={analysis.codingWizard.facet.name}
-          onSuccess={() => {
-            analysis.refetchFacets();
-            analysis.codingWizard.close();
-          }}
         />
       )}
     </StudyLayout>

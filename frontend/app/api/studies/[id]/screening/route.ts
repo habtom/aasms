@@ -15,7 +15,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       where: { studyId, status: "ANALYZING_INCLUSION" },
       select: { id: true, status: true, updatedAt: true, analysis: { select: { id: true } } },
     });
-    const live = liveScreeningRuns(studyId);
+    const live = liveScreeningRuns(studyId, Date.now(), "screening");
     const screened = await stabilityCandidates(studyId);
 
     return NextResponse.json({

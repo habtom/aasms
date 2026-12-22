@@ -56,6 +56,7 @@ export async function stabilityCandidates(studyId: string) {
     where: {
       studyId,
       screeningVerdict: { not: null },
+      fullTextVerdict: null,
       status: { notIn: ["ANALYZING_INCLUSION", "ANALYZING_CLASSIFICATION", "CLASSIFIED"] },
       analysis: { is: { votes: { none: { stage: "FULL_TEXT" } } } },
     },

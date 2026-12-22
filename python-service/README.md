@@ -31,26 +31,13 @@ API documentation: `http://localhost:8000/docs`
 
 ## Environment
 
-Required variables (example values):
+The settings are read from `.env`; the main [README](../README.md#python-service-env) lists them all with their defaults. The service needs `DATABASE_URL` and at least one API key:
 
-- `DATABASE_URL` - Postgres connection string
-- `LLM_PROVIDER` - `auto` (default), `claude`, or `openai`
-- `ANTHROPIC_API_KEY` - required for `claude` or when `auto` prefers Anthropic
-- `OPENAI_API_KEY` - required for `openai` or fallback when Anthropic key missing
-- `CLAUDE_MODEL` / `OPENAI_MODEL` (optional) - override default model names
-- `CLAUDE_SMALL_MODEL` / `OPENAI_SMALL_MODEL` (optional) - small models for parsing
-- `MAX_TOKENS`, `TEMPERATURE` (optional) - tuning knobs
-
-Example `.env`:
 ```env
-DATABASE_URL=postgresql://user:password@localhost:5432/sms
-LLM_PROVIDER=auto
+DATABASE_URL=postgresql://sms_user:sms_password@localhost:5432/sms_db
 ANTHROPIC_API_KEY=your_anthropic_key
 OPENAI_API_KEY=your_openai_key
-CLAUDE_MODEL=claude-3-5-sonnet-20241022
-OPENAI_MODEL=gpt-4o-mini
-MAX_TOKENS=4000
-TEMPERATURE=0.1
+GOOGLE_API_KEY=your_google_key
 ```
 
 To check connectivity without exposing keys, call:
@@ -62,7 +49,16 @@ Response includes `active_provider`, `model`, and `available_providers` without 
 
 ## Key endpoints
 
-- `POST /api/analyze` — runs per-criterion inclusion/exclusion checks and classification; returns structured reasoning and confidence.
-- `POST /api/parse-pdf` — extracts text (first N pages) and uses the small LLM to return metadata JSON (title, authors, abstract, venue, doi, publicationDate, excerpt, confidence).
-- `GET /api/test-llm` — verifies provider configuration without exposing secrets.
+- `POST /api/import/parse`: reads a database export and returns its records
+- `POST /api/import/process-batch-stream`: screens titles and abstracts, with progress as it goes
+- `POST /api/analyze-inclusion/file` and `/text`: the criteria against a paper's full text
+- `POST /api/classify/file` and `/text`: a paper's place on the facets of a scheme
+- `POST /api/coding/suggest`: categories and places for the concepts of an open facet
+- `POST /api/parse-pdf`: text and metadata of a PDF
+- `GET /api/screening-config`, `GET /api/classification-config`: models, settings and prompt fingerprints of now
+- `POST /api/screening-estimate`, `POST /api/classification-estimate`: cost and time before a run
+- `GET /api/test-llm`: checks the provider set-up without exposing secrets
 
+Replies that take long are kept alive: blanks are sent every 15 seconds until the JSON is ready. A failure then comes as `{"error": "..."}` with status 200.
+
+The prompts are in `src/core/prompts.py`. A change of the screening prompts changes their fingerprint, and results from before and after are no longer comparable.

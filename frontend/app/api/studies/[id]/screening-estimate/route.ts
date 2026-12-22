@@ -5,7 +5,7 @@ import { EstimateError, estimateScreening } from "@/lib/services/screening/estim
  * What screening papers of this study should cost and how long it should take,
  * before it starts. Body: { stage: "SCREENING", sourceIds } for the title and
  * abstract screening of those papers, or { stage: "FULL_TEXT" } for the full-text
- * analysis of every pending paper ("Screen All Pending"). No model is called.
+ * screening of every kept paper whose text is stored. No model is called.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {

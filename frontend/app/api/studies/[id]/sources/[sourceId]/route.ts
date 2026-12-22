@@ -148,8 +148,14 @@ export async function PATCH(
     // whole update fails, so drop it in every case.
     delete dataToUpdate.year;
 
-    // When metadataChosen is provided and status not explicitly set, move to READY_FOR_ANALYSIS
-    if (validation.data.metadataChosen !== undefined && validation.data.status === undefined) {
+    // Settled metadata make a paper that waited for them ready to screen; on any other
+    // paper they correct its record and decide nothing
+    const awaited = ["PENDING_METADATA", "EXTRACTING_METADATA"].includes(existingSource.status);
+    if (
+      awaited &&
+      validation.data.metadataChosen !== undefined &&
+      validation.data.status === undefined
+    ) {
       dataToUpdate.status = "READY_FOR_ANALYSIS";
     }
 

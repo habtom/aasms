@@ -66,7 +66,7 @@ export async function readingOverview(studyId: string) {
       select: { id: true },
     }),
     prisma.reviewSet.findMany({
-      where: { studyId },
+      where: { studyId, purpose: "SCREENING" },
       orderBy: { createdAt: "asc" },
       include: { papers: { select: { sourceId: true } } },
     }),

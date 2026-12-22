@@ -44,16 +44,14 @@ export function useMetadataReview({
   const [selectedFields, setSelectedFields] = useState<Record<string, boolean>>({});
 
   const showMetadataReviewStatuses = ["PENDING_METADATA", "EXTRACTING_METADATA"];
-  const showMetadataReview = showMetadataReviewStatuses.includes(source?.status as string);
+  const awaited = showMetadataReviewStatuses.includes(source?.status as string);
+  // Also for any other paper, once its PDF was read again
+  const showMetadataReview = awaited || parsedSuggestion !== null;
   const isExtractingMetadata = source?.status === "EXTRACTING_METADATA";
 
   useEffect(() => {
-    if (showMetadataReview && source?.metadataParsed) {
-      setParsedSuggestion(source.metadataParsed);
-    } else {
-      setParsedSuggestion(null);
-    }
-  }, [showMetadataReview, source?.metadataParsed]);
+    setParsedSuggestion(awaited && source?.metadataParsed ? source.metadataParsed : null);
+  }, [awaited, source?.metadataParsed]);
 
   const originalMeta: Record<string, any> = source
     ? source.metadataExtension
@@ -109,7 +107,7 @@ export function useMetadataReview({
     patchMutation.mutate(
       {
         ...payload,
-        status: "READY_FOR_ANALYSIS",
+        ...(awaited && { status: "READY_FOR_ANALYSIS" }),
         metadataChosen: payload,
         metadataChosenSource: chosenSource,
       },

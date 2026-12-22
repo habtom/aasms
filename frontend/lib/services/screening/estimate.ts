@@ -4,6 +4,8 @@ import { buildSourceContent, getChosenMetadata } from "@/lib/api-utils/source-pr
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { parseUsage, type ModelPrice } from "@/lib/services/screening/usage";
 import { publicationYear } from "@/lib/publication-year";
+import { hasText } from "@/lib/source-groups";
+import { fullTextCandidates } from "./full-text-papers";
 
 /**
  * What a screening should cost and how long it should take, worked out before it
@@ -33,9 +35,9 @@ export interface ModelEstimate {
 }
 
 export interface ScreeningEstimate {
-  stage: "screening" | "full_text";
+  stage: "screening" | "full_text" | "classification";
   papers: number;
-  mode: "per_criterion" | "all_criteria";
+  mode: "per_criterion" | "all_criteria" | "all_facets";
   voting: boolean;
   criteria: number;
   calls_per_paper: number;
@@ -158,26 +160,11 @@ export async function papersForEstimate(
     }));
   }
 
-  // The full-text analysis takes every pending paper (sources/batch-analyze)
-  const sources = await prisma.source.findMany({
-    where: { studyId, status: "PENDING", ...(sourceIds ? { id: { in: sourceIds } } : {}) },
-    select: {
-      title: true,
-      authors: true,
-      abstract: true,
-      venue: true,
-      doi: true,
-      publicationDate: true,
-      storagePath: true,
-      metadataChosen: true,
-      metadataParsed: true,
-      metadataExtension: true,
-    },
-  });
+  const sources = await fullTextCandidates(studyId, sourceIds);
   return sources.map((s) => {
     const content = buildSourceContent(s, getChosenMetadata(s), { includePublicationDate: true });
-    // With a PDF, the analysis reads its text, whose length is not known yet
-    const hasPdf = Boolean(s.storagePath);
+    // The analysis reads a stored text, whose length is not known yet
+    const hasPdf = hasText(s);
     return {
       title: content.title,
       abstract: content.abstract,
@@ -222,7 +209,7 @@ export class EstimateError extends Error {
 
 /**
  * The estimate for screening these papers of a study now. Without source ids, the
- * full-text stage takes every pending paper, as "Screen All Pending" does.
+ * full-text stage takes every paper that waits for it and whose text is there.
  */
 export async function estimateScreening(
   studyId: string,

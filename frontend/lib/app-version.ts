@@ -26,6 +26,12 @@ export interface ScreeningConfig {
   test_mode: boolean;
   /** The date of the list prices */
   prices_as_of?: string;
+  /** Whether several models could vote on a classification */
+  voting_available?: boolean;
+  /** How many papers a classification works on at the same time */
+  concurrency?: number;
+  /** The same for the full-text screening */
+  full_text_concurrency?: number;
 }
 
 // Files whose local edits change what the frontend does
@@ -131,9 +137,15 @@ export function versionWarnings(frontend: CodeVersion, service: CodeVersion | nu
 }
 
 /** What the python service would screen with now; null when it does not answer. */
-export async function fetchScreeningConfig(): Promise<ScreeningConfig | null> {
+export const fetchScreeningConfig = () => fetchConfig("screening-config");
+
+/** What the python service would classify with now; null when it does not answer. */
+export const fetchClassificationConfig = (voting: boolean) =>
+  fetchConfig(`classification-config?voting=${voting}`);
+
+async function fetchConfig(endpoint: string): Promise<ScreeningConfig | null> {
   try {
-    const res = await fetch(`${PYTHON_SERVICE_URL}/api/screening-config`, {
+    const res = await fetch(`${PYTHON_SERVICE_URL}/api/${endpoint}`, {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;

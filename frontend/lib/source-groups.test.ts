@@ -7,6 +7,7 @@ import {
   missesPdf,
   needsPdf,
   needsReview,
+  readyForFullText,
   statusWords,
   type GroupedSource,
 } from "./source-groups";
@@ -23,7 +24,22 @@ describe("source groups", () => {
     expect(groupsOf({ status: "EXCLUDED" })).toEqual(["isExcluded"]);
     // A paper the tool left open is not included: it once showed as "Included"
     expect(groupsOf({ status: "NEEDS_REVIEW", needsPdf: false })).toEqual(["needsReview"]);
-    expect(groupsOf({ status: "ANALYZING_INCLUSION" })).toEqual(["isAnalyzing"]);
+    // An imported paper is marked as lacking its PDF, but is not asked for it before it is kept
+    expect(groupsOf({ status: "ANALYZING_INCLUSION", needsPdf: true })).toEqual(["isAnalyzing"]);
+  });
+
+  it("sends kept papers with a text to the full-text screening", () => {
+    const kept = {
+      status: "PENDING",
+      needsPdf: false,
+      storagePath: "study/paper.pdf",
+      hasPdf: true,
+    };
+    expect(readyForFullText(kept)).toBe(true);
+    expect(readyForFullText({ ...kept, storagePath: "study/page.html", hasPdf: false })).toBe(true);
+    expect(readyForFullText({ ...kept, storagePath: null, hasPdf: false })).toBe(false);
+    expect(readyForFullText({ ...kept, finalDecision: "INCLUDE" })).toBe(false);
+    expect(readyForFullText({ ...kept, status: "NEEDS_REVIEW" })).toBe(false);
   });
 
   it("follows a person's decision whatever the status says", () => {

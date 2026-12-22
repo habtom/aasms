@@ -49,9 +49,11 @@ export function getSourceConfidence(
   const analysis = source.analysis;
   if (!analysis) return EMPTY;
 
+  // A paper that was classified without having been screened has a row with confidence 0
+  const score = analysis.confidenceScore;
   const confidence =
-    typeof analysis.confidenceScore === "number" && Number.isFinite(analysis.confidenceScore)
-      ? analysis.confidenceScore
+    typeof score === "number" && Number.isFinite(score) && (score > 0 || analysis.votingEnabled)
+      ? score
       : null;
 
   const summary = (analysis.votingSummary ?? null) as Record<string, unknown> | null;

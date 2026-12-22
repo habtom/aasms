@@ -5,5 +5,4 @@ export { OverviewTab } from "./overview-tab";
 export { ResearchQuestionsTab } from "./research-questions-tab";
 export { CriteriaTab } from "./criteria-tab";
 export { SearchProtocolTab } from "./search-protocol-tab";
-export { ClassificationTab } from "./classification-tab";
 

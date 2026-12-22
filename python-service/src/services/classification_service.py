@@ -1,513 +1,464 @@
-"""Classification service for organizing sources according to schema."""
+"""Where a paper stands on the facets of the classification scheme.
+
+One call per model asks for all facets of a paper at once. Each answer quotes the words it
+rests on, and the quote is looked up in the text the model was given. Reading starts at the
+abstract and goes on to the introduction and conclusion, and then to the full text, only
+for the facets that stay open (see reading_depth.py). With several models, more than half of
+the valid answers decide. Whatever stays open, fails, or rests on words that are not in the
+paper is marked for a person.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import logging
-import time
+from collections import Counter
+from statistics import mean
 from typing import Any
 
-from src.core.context_cache import initialize_context
 from src.core.llm_provider import LLMProvider
-from src.core.prompts import build_per_facet_prompt
+from src.core.prompts import build_classification_prompt
+from src.services import research_type
+from src.services.classification_answers import (
+    ASSIGNED,
+    CLASSIFICATION_SCHEMA,
+    FAILED,
+    NONE_FITS,
+    NOT_APPLICABLE,
+    UNCLEAR,
+    FacetAnswer,
+    read_facet_answer,
+    replies_by_id,
+)
+from src.services.reading_depth import content_at, depths_for
 
 logger = logging.getLogger(__name__)
 
+# Questions in one call: with more of them, answers get shallow and replies long
+MAX_QUESTIONS_PER_CALL = 12
+# An answer less sure than this goes to a person
+LOW_CONFIDENCE = 0.5
+
+_BASIS = {"abstract": "ABSTRACT", "introduction": "INTRODUCTION", "full": "FULL_TEXT"}
+
+
+def reply_tokens(questions: int) -> int:
+    """Room for the reply to one call; reasoning models spend part of it on thinking."""
+    return min(16_000, 3_000 + 450 * questions)
+
+
+def normalize_facets(schema: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The facets as the app sends them, checked and in one form.
+
+    kind: "categories", "keywords", or "research type" (six conditions and a rule).
+    Raises ValueError for a facet that nothing can be answered on.
+    """
+    if not isinstance(schema, list):
+        raise ValueError("The classification schema must be a list of facets")
+    facets = []
+    for facet in schema:
+        name = str(facet.get("name") or "").strip()
+        if not name:
+            raise ValueError("A facet has no name")
+        kind = "keywords" if str(facet.get("type", "closed")).lower() == "open" else "categories"
+        categories = [
+            {
+                "id": str(c.get("id") or c.get("name")),
+                "name": str(c.get("name") or "").strip(),
+                "description": str(c.get("description") or "").strip(),
+                "standardKey": c.get("standardKey"),
+            }
+            for c in facet.get("categories") or []
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ]
+        if kind == "categories" and not categories:
+            raise ValueError(f"The facet '{name}' has no categories to choose from")
+        if facet.get("standardKey") == research_type.STANDARD_KEY and kind == "categories":
+            kind = "research type"
+        facets.append(
+            {
+                "id": str(facet.get("id") or name),
+                "name": name,
+                "description": str(facet.get("description") or "").strip(),
+                "kind": kind,
+                "multiple": bool(facet.get("multiple")),
+                "required": bool(facet.get("required")),
+                "categories": categories,
+            }
+        )
+    return facets
+
+
+def questions_of(facets: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """The questions the facets make: F1, F2, ... and Q1 to Q6 for the research type."""
+    questions: list[tuple[str, dict[str, Any]]] = []
+    asked = 0
+    for number, facet in enumerate(facets, start=1):
+        if facet["kind"] != "research type":
+            questions.append((f"F{number}", {**facet, "facet": facet["id"]}))
+            continue
+        for condition in research_type.CONDITIONS:
+            asked += 1
+            question = {
+                "kind": "condition",
+                "facet": facet["id"],
+                "key": condition.key,
+                "question": condition.question,
+            }
+            questions.append((f"Q{asked}", question))
+    return questions
+
+
+def _majority(answers: list[FacetAnswer], value: Any) -> bool:
+    """Whether more than half of the valid answers share a property."""
+    valid = [a for a in answers if a.answer != FAILED]
+    return bool(valid) and sum(1 for a in valid if value(a)) * 2 > len(valid)
+
+
+def _best(answers: list[FacetAnswer]) -> FacetAnswer:
+    """The answer to show for several that agree: with words from the paper, and sure."""
+    return max(answers, key=lambda a: (a.quote_found is True, a.confidence))
+
 
 class ClassificationService:
-    """Service for classifying research sources."""
+    """Classifies papers with one model, or with several that vote."""
 
-    def __init__(self, llm_provider: LLMProvider):
-        self.llm_provider = llm_provider
+    def __init__(self, providers: LLMProvider | list[LLMProvider]):
+        self.providers = providers if isinstance(providers, list) else [providers]
 
-    @staticmethod
-    def validate_classification_schema(schema: dict[str, Any] | list[dict[str, Any]]) -> bool:
-        """
-        Validate classification schema structure.
+    # ---- Asking -------------------------------------------------------------------------
 
-        Args:
-            schema: Classification schema to validate
-
-        Returns:
-            True if valid, raises exception otherwise
-
-        """
-        if isinstance(schema, list):
-            facets = schema
-        elif isinstance(schema, dict):
-            facets = [
-                {"name": name, **(data if isinstance(data, dict) else {})}
-                for name, data in schema.items()
-            ]
-        else:
-            raise ValueError("Classification schema must be a dictionary or list")
-
-        for facet in facets:
-            name = facet.get("name") or facet.get("facet_name") or "unnamed"
-            facet_type = facet.get("type", "closed")  # Default to closed for backward compatibility
-            if facet_type == "open_coded":
-                facet_type = "closed"
-            categories = facet.get("categories", [])
-
-            # Validate facet type
-            if facet_type not in ["closed", "open"]:
-                raise ValueError(
-                    f"Facet '{name}' has invalid type: {facet_type}. "
-                    f"Must be 'closed' (predefined categories) or 'open' (LLM-generated categories)."
-                )
-
-            # Validate required flag (optional, defaults to False)
-            required = facet.get("required", False)
-            if not isinstance(required, bool):
-                raise ValueError(
-                    f"Facet '{name}' has invalid 'required' field. Must be a boolean (True/False)."
-                )
-
-            if facet_type == "closed":
-                # Closed-set: require predefined categories
-                if not categories:
-                    raise ValueError(
-                        f"Closed-set facet '{name}' is missing the 'categories' field. "
-                        f"Closed-set facets must have at least one predefined category. "
-                        f"Use type='open' if you want the LLM to generate categories freely."
-                    )
-                if not isinstance(categories, list):
-                    raise ValueError(
-                        f"Facet '{name}' has invalid 'categories' field (type: {type(categories).__name__}). "
-                        f"Expected a list of categories."
-                    )
-                if len(categories) == 0:
-                    raise ValueError(
-                        f"Closed-set facet '{name}' has an empty 'categories' array. "
-                        f"Please add at least one category, or change type to 'open'."
-                    )
-                # Categories can be either strings or objects with id/name
-                for cat in categories:
-                    if not isinstance(cat, (str, dict)):
-                        raise ValueError(
-                            f"All categories for facet '{name}' must be strings or objects. "
-                            f"Found: {type(cat).__name__}"
-                        )
-
-            elif facet_type == "open":
-                # Open-set: categories can be empty (LLM will generate)
-                pass
-
-        return True
-
-    @staticmethod
-    def format_classifications(
-        raw_classifications: list[dict[str, Any]],
-        schema: dict[str, Any] | list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """
-        Format and validate LLM classification results.
-        Returns classifications with both name-based and ID-based fields for compatibility.
-        """
-        ClassificationService.validate_classification_schema(schema)
-
-        # Normalize schema to dict for easier lookup, including ID mappings
-        normalized_schema: dict[str, dict[str, Any]] = {}
-        facet_name_to_id: dict[str, str] = {}
-        category_name_to_id: dict[str, dict[str, str]] = {}  # facet_name -> {cat_name -> cat_id}
-
-        if isinstance(schema, list):
-            for facet in schema:
-                name = facet.get("name") or facet.get("facet_name")
-                if name:
-                    normalized_schema[name] = facet
-                    # Track facet ID if present
-                    if facet.get("id"):
-                        facet_name_to_id[name] = facet["id"]
-                    # Track category IDs if present
-                    categories = facet.get("categories", [])
-                    cat_id_map = {}
-                    for cat in categories:
-                        if isinstance(cat, dict) and cat.get("id") and cat.get("name"):
-                            cat_id_map[cat["name"]] = cat["id"]
-                    if cat_id_map:
-                        category_name_to_id[name] = cat_id_map
-        else:
-            normalized_schema = schema
-
-        formatted: list[dict[str, Any]] = []
-        for raw in raw_classifications:
-            facet_name = raw.get("facet_name") or raw.get("facet") or raw.get("name")
-            category = raw.get("category")
-            keywords = raw.get("keywords")
-            confidence = float(raw.get("confidence", 0.0))
-            reasoning = raw.get("reasoning", "")
-
-            if facet_name not in normalized_schema:
-                logger.warning(f"Facet '{facet_name}' not found in schema, skipping")
-                continue
-
-            facet_config = normalized_schema[facet_name]
-            facet_type = facet_config.get("type", "closed")
-            if facet_type == "open_coded":
-                facet_type = "closed"
-            categories = facet_config.get("categories", [])
-            required = facet_config.get("required", False)
-
-            # Get category names for validation (handle both string and object categories)
-            allowed_category_names = []
-            for cat in categories:
-                if isinstance(cat, str):
-                    allowed_category_names.append(cat)
-                elif isinstance(cat, dict) and cat.get("name"):
-                    allowed_category_names.append(cat["name"])
-
-            # Determine final category value
-            final_category = category
-            category_id = None
-
-            if facet_type == "closed":
-                # Validate against allowed categories for closed-set
-                if category not in allowed_category_names and category != "Not Applicable":
-                    # Support "Not Applicable" even if not in schema (LLM fallback)
-                    if required:
-                        logger.warning(
-                            f"Invalid category '{category}' for required closed-set facet '{facet_name}'. "
-                            f"Allowed: {allowed_category_names}. Using 'unknown'."
-                        )
-                        final_category = "unknown"
-                    else:
-                        final_category = "Not Applicable"
-
-                # Look up category ID
-                if (
-                    facet_name in category_name_to_id
-                    and final_category in category_name_to_id[facet_name]
-                ):
-                    category_id = category_name_to_id[facet_name][final_category]
-
-            elif facet_type == "open":
-                cleaned_keywords: list[str] = []
-                if isinstance(keywords, list):
-                    for item in keywords:
-                        if isinstance(item, str) and item.strip():
-                            cleaned_keywords.append(item.strip())
-                elif isinstance(category, str) and category.strip():
-                    cleaned_keywords.append(category.strip())
-
-                seen = set()
-                deduped: list[str] = []
-                for item in cleaned_keywords:
-                    key = item.lower()
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    deduped.append(item)
-
-                final_category = None
-                keywords = deduped
-
-            # Build result with both name-based (legacy) and ID-based fields
-            result = {
-                "facetName": facet_name,  # camelCase for frontend
-                "facet_name": facet_name,  # snake_case for backward compat
-                "category": final_category,
-                "confidence": confidence,
-                "reasoning": reasoning,
-            }
-
-            # Add IDs if available
-            if facet_name in facet_name_to_id:
-                result["facetId"] = facet_name_to_id[facet_name]
-            if category_id:
-                result["categoryId"] = category_id
-
-            # For open facets, include keywords list
-            if facet_type == "open":
-                result["keywords"] = keywords or []
-                result["categoryId"] = None  # Explicitly null for open facets
-
-            formatted.append(result)
-
-        return formatted
-
-    async def classify_source(
+    async def _call(
         self,
-        source_content: dict[str, Any],
-        classification_schema: dict[str, Any] | list[dict[str, Any]],
-        research_questions: list[str] | None = None,
-        previous_response_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """
-        Classify a source according to the provided schema using the configured LLM.
-        Uses parallel execution with context caching for performance.
-        Supports metadata-bound facets for direct/hybrid classification.
-        """
-        research_questions = research_questions or []
-        self.validate_classification_schema(classification_schema)
-
-        # Normalize schema to list
-        facets = []
-        if isinstance(classification_schema, list):
-            facets = classification_schema
-        else:
-            facets = [
-                {"name": name, **(data if isinstance(data, dict) else {})}
-                for name, data in classification_schema.items()
-            ]
-
-        # Separate facets by binding mode
-        direct_facets = []  # metadataField + transform (e.g., year from date)
-        hybrid_facets = []  # metadataField only (LLM maps value to category)
-        llm_facets = []  # No binding, full LLM classification
-
-        for facet in facets:
-            metadata_field = facet.get("metadataField")
-            metadata_transform = facet.get("metadataTransform")
-
-            if metadata_field:
-                # Check if direct extraction is possible
-                if (
-                    metadata_field == "publicationDate"
-                    and metadata_transform in ("year", "month")
-                    or metadata_field == "venueType"
-                ):
-                    direct_facets.append(facet)
-                else:
-                    # Hybrid: LLM maps metadata value to category
-                    hybrid_facets.append(facet)
-            else:
-                llm_facets.append(facet)
-
-        raw_results = []
-
-        # 1. Handle direct facets (no LLM needed)
-        for facet in direct_facets:
-            result = self._extract_from_metadata(facet, source_content)
-            if result:
-                raw_results.append(result)
-
-        # 2. Handle hybrid and LLM facets with parallel execution
-        if hybrid_facets or llm_facets:
-            # Context caching for OpenAI
-            context_id, eval_source_content = await initialize_context(
-                self.llm_provider,
-                source_content,
-                previous_response_id,
-                purpose="classification questions",
+        provider: LLMProvider,
+        questions: list[tuple[str, dict[str, Any]]],
+        content: dict[str, Any],
+        research_questions: list[str],
+    ) -> dict[str, FacetAnswer]:
+        """One call; questions the reply leaves out are missing from the result."""
+        try:
+            result = await provider.generate_structured_output(
+                prompt=build_classification_prompt(content, questions, research_questions),
+                response_schema=CLASSIFICATION_SCHEMA,
+                max_tokens=reply_tokens(len(questions)),
             )
-            reuse_context = context_id is not None
-
-            # Create parallel tasks
-            tasks = []
-
-            # Hybrid facets: use metadata value in prompt
-            for facet in hybrid_facets:
-                metadata_field = facet.get("metadataField")
-                metadata_value = source_content.get(metadata_field, "")
-                prompt = self._build_hybrid_prompt(facet, metadata_value, research_questions)
-                tasks.append(
-                    self._classify_single_facet(
-                        prompt, facet, context_id if reuse_context else None
-                    )
-                )
-
-            # Regular LLM facets
-            for facet in llm_facets:
-                prompt = build_per_facet_prompt(
-                    facet_data=facet,
-                    source_content=eval_source_content,
-                    research_questions=research_questions,
-                )
-                tasks.append(
-                    self._classify_single_facet(
-                        prompt, facet, context_id if reuse_context else None
-                    )
-                )
-
-            if tasks:
-                start_time = time.perf_counter()
-                llm_results = await asyncio.gather(*tasks)
-                duration = time.perf_counter() - start_time
-
-                logger.info(
-                    "classification_service.classify success",
-                    extra={
-                        "count": len(llm_results),
-                        "duration": round(duration, 2),
-                        "parallel": True,
-                        "reused_context": reuse_context,
-                        "direct_count": len(direct_facets),
-                        "hybrid_count": len(hybrid_facets),
-                    },
-                )
-                raw_results.extend(llm_results)
-
-        return self.format_classifications(raw_results, classification_schema)
-
-    def _extract_from_metadata(
-        self, facet: dict[str, Any], source_content: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        """Extract classification directly from source metadata."""
-        facet_name = facet.get("name") or facet.get("facet_name")
-        metadata_field = facet.get("metadataField")
-        metadata_transform = facet.get("metadataTransform")
-
-        value = source_content.get(metadata_field)
-        if not value:
-            return {
-                "facet_name": facet_name,
-                "category": "Not Applicable",
-                "confidence": 1.0,
-                "reasoning": f"No {metadata_field} in source metadata",
-            }
-
-        # Apply transform
-        extracted_value = str(value)
-        if metadata_field == "publicationDate" and metadata_transform == "year":
-            # 1. Try standard date parsing
-            if value:
-                try:
-                    if isinstance(value, str) and "-" in value:
-                        extracted_value = value.split("-")[0]
-                    else:
-                        extracted_value = str(value)[:4]
-                    if extracted_value.isdigit() and len(extracted_value) == 4:
-                        return {
-                            "facet_name": facet_name,
-                            "category": extracted_value,
-                            "confidence": 1.0,
-                            "reasoning": f"Extracted from publicationDate ({value})",
-                        }
-                except (ValueError, TypeError, IndexError) as e:
-                    logger.debug("Date parsing fallback for '%s': %s", value, e)
-
-            # 2. Try metadata_extension fallback (year, or database_specific.year)
-            ext = source_content.get("metadata_extension") or {}
-
-            # Direct year field
-            if ext.get("year"):
-                return {
-                    "facet_name": facet_name,
-                    "category": str(ext["year"]),
-                    "confidence": 1.0,
-                    "reasoning": "Extracted from metadata extension (year)",
-                }
-
-            # Database specific year
-            db_spec = ext.get("database_specific") or {}
-            if db_spec.get("year"):
-                return {
-                    "facet_name": facet_name,
-                    "category": str(db_spec["year"]),
-                    "confidence": 1.0,
-                    "reasoning": "Extracted from metadata extension (database_specific.year)",
-                }
-
-        # Generic extraction for other fields
-        extracted_value = str(value) if value else None
-
-        if (
-            metadata_field == "publicationDate"
-            and metadata_transform == "month"
-            and isinstance(value, str)
-            and "-" in value
-        ):
-            parts = value.split("-")
-            extracted_value = parts[1] if len(parts) > 1 else "01"
-
-        if not extracted_value:
-            return {
-                "facet_name": facet_name,
-                "category": "Not Applicable",
-                "confidence": 1.0,
-                "reasoning": f"No {metadata_field} in source metadata",
-            }
-
+        except Exception as e:
+            logger.warning(f"classification: {getattr(provider, 'model', provider)} failed: {e}")
+            error = f"{type(e).__name__}: {e}"[:300]
+            return {i: FacetAnswer.failure(error) for i, _ in questions}
+        replies = replies_by_id(result, [i for i, _ in questions])
         return {
-            "facet_name": facet_name,
-            "category": extracted_value,
-            "confidence": 1.0,
-            "reasoning": f"Extracted from source metadata ({metadata_field})",
+            i: read_facet_answer(replies[i], i, question, content)
+            for i, question in questions
+            if i in replies
         }
 
-    def _build_hybrid_prompt(
-        self, facet: dict[str, Any], metadata_value: str, research_questions: list[str]
-    ) -> str:
-        """Build prompt for hybrid classification (LLM maps metadata value to category)."""
-        facet_name = facet.get("name") or facet.get("facet_name")
-        categories = facet.get("categories", [])
+    async def _ask(
+        self,
+        provider: LLMProvider,
+        questions: list[tuple[str, dict[str, Any]]],
+        content: dict[str, Any],
+        research_questions: list[str],
+    ) -> dict[str, FacetAnswer]:
+        """All questions to one model. What a reply leaves out or garbles is asked once more."""
+        groups = [
+            questions[i : i + MAX_QUESTIONS_PER_CALL]
+            for i in range(0, len(questions), MAX_QUESTIONS_PER_CALL)
+        ]
+        parts = await asyncio.gather(
+            *(self._call(provider, group, content, research_questions) for group in groups)
+        )
+        answers = {i: answer for part in parts for i, answer in part.items()}
+        # A model that cannot be reached has been retried already (llm_client)
+        again = [(i, q) for i, q in questions if i not in answers or answers[i].malformed]
+        if again:
+            second = await self._call(provider, again, content, research_questions)
+            for i, _ in again:
+                answers[i] = second.get(i) or answers.get(
+                    i, FacetAnswer.failure("the reply left this facet out")
+                )
+        return answers
 
-        cat_names = []
-        for cat in categories:
-            if isinstance(cat, str):
-                cat_names.append(cat)
-            elif isinstance(cat, dict) and cat.get("name"):
-                cat_names.append(cat["name"])
+    # ---- Combining ----------------------------------------------------------------------
 
-        return f"""
-You are classifying a metadata value into a predefined category.
+    def _combine(self, question: dict[str, Any], answers: list[FacetAnswer]) -> dict[str, Any]:
+        """One result from the models' answers to a facet with categories or keywords."""
+        valid = [a for a in answers if a.answer != FAILED]
+        if not valid:
+            error = answers[0].error if answers else "no model answered"
+            return {"answer": FAILED, "reasoning": error or "", "review": "failed"}
 
-Facet: {facet_name}
-Metadata Value: "{metadata_value}"
+        if question["kind"] == "keywords":
+            return self._combine_keywords(answers, valid)
 
-Available Categories:
-{chr(10).join(f"- {c}" for c in cat_names)}
+        chosen = [
+            c["id"]
+            for c in question["categories"]
+            if _majority(answers, lambda a, c=c: c["id"] in a.categories)
+        ]
+        agreeing = [a for a in valid if set(a.categories) & set(chosen)]
+        answer = ASSIGNED if chosen else None
+        for word in (NONE_FITS, NOT_APPLICABLE, UNCLEAR):
+            if answer is None and _majority(answers, lambda a, w=word: a.answer == w):
+                answer = word
+                agreeing = [a for a in valid if a.answer == word]
+        review = None
+        if answer is None:
+            answer, agreeing, review = UNCLEAR, valid, "models_disagree"
+        elif len(valid) * 2 <= len(answers):
+            review = "failed"  # too few models answered to rely on them
 
-Task:
-Based on the metadata value above, select the most appropriate category.
+        best = _best(agreeing)
+        return {
+            "answer": answer,
+            "categories": chosen,
+            "quote": best.quote,
+            "quote_found": best.quote_found,
+            "reasoning": best.reasoning,
+            "suggestion": next((a.suggestion for a in agreeing if a.suggestion), ""),
+            "confidence": mean(a.confidence for a in agreeing),
+            "review": review,
+        }
 
-Return JSON:
-{{
-  "facet_name": "{facet_name}",
-  "category": "selected category",
-  "confidence": 0.0-1.0,
-  "reasoning": "brief explanation"
-}}
-
-Respond ONLY with JSON, no additional text.
-"""
-
-    async def _classify_single_facet(
-        self, prompt: str, facet: dict[str, Any], context_id: str | None
+    def _combine_keywords(
+        self, answers: list[FacetAnswer], valid: list[FacetAnswer]
     ) -> dict[str, Any]:
-        """Classify a single facet (helper for parallel execution)."""
-        facet_name = facet.get("name") or facet.get("facet_name")
-        facet_type = facet.get("type", "closed")
-        if facet_type == "open_coded":
-            facet_type = "closed"
-        try:
-            response_schema = {
-                "facet_name": "string",
-                "confidence": "number",
-                "reasoning": "string",
-            }
-            if facet_type == "open":
-                response_schema["keywords"] = ["string"]
-            else:
-                response_schema["category"] = "string"
+        """Every concept any model named, with the models that named it."""
+        merged: dict[str, dict[str, Any]] = {}
+        for model, answer in zip(self._models(), answers, strict=True):
+            for k in answer.keywords:
+                entry = merged.setdefault(
+                    k.keyword.casefold(),
+                    {
+                        "keyword": k.keyword,
+                        "quote": k.quote,
+                        "quoteFound": k.quote_found,
+                        "models": [],
+                    },
+                )
+                entry["models"].append(model)
+                if entry["quoteFound"] is not True and k.quote_found:
+                    entry.update(quote=k.quote, quoteFound=True)
+        naming = [a for a in valid if a.keywords]
+        if not naming:
+            words = Counter(a.answer for a in valid).most_common()
+            answer = words[0][0] if len(words) == 1 or words[0][1] > words[1][1] else UNCLEAR
+            naming = [a for a in valid if a.answer == answer] or valid
+        else:
+            answer = ASSIGNED
+        best = _best(naming)
+        return {
+            "answer": answer,
+            "keywords": sorted(merged.values(), key=lambda k: -len(k["models"])),
+            "quote": best.quote,
+            "quote_found": best.quote_found,
+            "reasoning": best.reasoning,
+            "confidence": mean(a.confidence for a in naming),
+            "review": "models_disagree" if 0 < len(naming) * 2 <= len(valid) else None,
+        }
 
-            result = await self.llm_provider.generate_structured_output(
-                prompt=prompt, response_schema=response_schema, previous_response_id=context_id
+    def _combine_condition(self, answers: list[FacetAnswer]) -> dict[str, Any]:
+        """yes, no or open for one condition, by more than half of the valid answers."""
+        valid = [a for a in answers if a.answer != FAILED]
+        for word in ("yes", "no"):
+            if _majority(answers, lambda a, w=word: a.answer == w):
+                best = _best([a for a in valid if a.answer == word])
+                return {"value": word == "yes", "best": best, "failed": False}
+        best = _best(valid) if valid else FacetAnswer.failure("no model answered")
+        return {"value": None, "best": best, "failed": not valid}
+
+    def _research_type(
+        self,
+        facet: dict[str, Any],
+        questions: list[tuple[str, dict[str, Any]]],
+        answers: dict[str, list[FacetAnswer]],
+    ) -> dict[str, Any]:
+        """The type by the decision table, with the six conditions behind it."""
+        combined = {q["key"]: self._combine_condition(answers[i]) for i, q in questions}
+        kind, possible = research_type.research_type({k: c["value"] for k, c in combined.items()})
+        conditions = [
+            {
+                "key": q["key"],
+                "question": q["question"],
+                "answer": {True: "yes", False: "no", None: "unclear"}[combined[q["key"]]["value"]],
+                "quote": combined[q["key"]]["best"].quote,
+                "quoteFound": combined[q["key"]]["best"].quote_found,
+                "reasoning": combined[q["key"]]["best"].reasoning,
+                "models": [
+                    {"model": m, "answer": a.answer}
+                    for m, a in zip(self._models(), answers[i], strict=True)
+                ],
+            }
+            for i, q in questions
+        ]
+        names = {c["standardKey"]: c for c in facet["categories"] if c.get("standardKey")}
+        result: dict[str, Any] = {"conditions": conditions, "categories": [], "review": None}
+        if all(c["failed"] for c in combined.values()):
+            first = next(iter(combined.values()))["best"]
+            return {**result, "answer": FAILED, "reasoning": first.error, "review": "failed"}
+        if kind and kind in names:
+            rule = research_type.RULES[kind]
+            # The words that show what the paper did, not those for what it did not do
+            shown = [combined[k]["best"] for k, wanted in rule.items() if wanted]
+            best = _best(shown)
+            return {
+                **result,
+                "answer": ASSIGNED,
+                "categories": [names[kind]["id"]],
+                "quote": best.quote,
+                "quote_found": best.quote_found,
+                "reasoning": best.reasoning,
+                "confidence": mean(combined[k]["best"].confidence for k in rule),
+            }
+        if possible and not kind:
+            types = " or ".join(names[p]["name"] if p in names else p for p in possible)
+            return {
+                **result,
+                "answer": UNCLEAR,
+                "reasoning": f"Still possible: {types}. The conditions that are unclear decide.",
+            }
+        return {
+            **result,
+            "answer": NONE_FITS,
+            "reasoning": "No rule of the decision table covers this combination of conditions."
+            if not kind
+            else f"The rules give '{kind}', which the facet has no category for.",
+            "suggestion": kind or "",
+        }
+
+    # ---- The whole paper ----------------------------------------------------------------
+
+    def _models(self) -> list[str]:
+        return [
+            getattr(p, "vote_name", None) or getattr(p, "model", None) or type(p).__name__
+            for p in self.providers
+        ]
+
+    async def classify_paper(
+        self,
+        source_content: dict[str, Any],
+        schema: list[dict[str, Any]],
+        research_questions: list[str] | None = None,
+        depth: str = "adaptive",
+    ) -> list[dict[str, Any]]:
+        """One result per facet, in the order of the schema."""
+        facets = normalize_facets(schema)
+        questions = questions_of(facets)
+        if not questions:
+            return []
+        rq = research_questions or []
+        # The latest answer of each model to each question, and the depth it was given at
+        answers: dict[str, list[FacetAnswer]] = {}
+        basis: dict[str, str] = {}
+        results: dict[str, dict[str, Any]] = {}
+
+        open_questions = questions
+        for level in depths_for(depth, source_content):
+            content = content_at(level, source_content)
+            replies = await asyncio.gather(
+                *(self._ask(p, open_questions, content, rq) for p in self.providers)
             )
-            if facet_type == "open":
-                return {
-                    "facet_name": facet_name,
-                    "keywords": result.get("keywords", []),
-                    "confidence": float(result.get("confidence", 0.0)),
-                    "reasoning": result.get("reasoning", ""),
+            for i, question in open_questions:
+                fresh = [reply[i] for reply in replies]
+                earlier = answers.get(i)
+                # A model that fails on more text keeps what it said on less
+                answers[i] = [
+                    old if new.answer == FAILED and old is not None else new
+                    for new, old in zip(fresh, earlier or [None] * len(fresh), strict=True)
+                ]
+                basis[question["facet"]] = level
+            for facet in facets:
+                own = [(i, q) for i, q in questions if q["facet"] == facet["id"]]
+                results[facet["id"]] = (
+                    self._research_type(facet, own, answers)
+                    if facet["kind"] == "research type"
+                    else self._combine(own[0][1], answers[own[0][0]])
+                )
+            still_open = {i for i, r in results.items() if r["answer"] in (UNCLEAR, FAILED)}
+            open_questions = [
+                (i, q)
+                for i, q in questions
+                if q["facet"] in still_open
+                and (
+                    q["kind"] != "condition" or self._combine_condition(answers[i])["value"] is None
+                )
+            ]
+            if not open_questions:
+                break
+
+        return [
+            self._result(facet, results[facet["id"]], questions, answers, basis[facet["id"]])
+            for facet in facets
+        ]
+
+    def _result(
+        self,
+        facet: dict[str, Any],
+        result: dict[str, Any],
+        questions: list[tuple[str, dict[str, Any]]],
+        answers: dict[str, list[FacetAnswer]],
+        level: str,
+    ) -> dict[str, Any]:
+        """A facet's result in the form the app stores."""
+        review = result.get("review") or self._review(facet, result)
+        details = []
+        if facet["kind"] != "research type":
+            own = next(i for i, q in questions if q["facet"] == facet["id"])
+            details = [
+                {
+                    "model": model,
+                    "outcome": _code(a.answer),
+                    "categoryIds": a.categories,
+                    "keywords": [k.keyword for k in a.keywords],
+                    "quote": a.quote,
+                    "quoteFound": a.quote_found,
+                    "reasoning": a.reasoning,
+                    "suggestion": a.suggestion,
+                    "confidence": a.confidence,
+                    "error": a.error,
                 }
-            return {
-                "facet_name": facet_name,
-                "category": result.get("category", "unknown"),
-                "confidence": float(result.get("confidence", 0.0)),
-                "reasoning": result.get("reasoning", ""),
-            }
-        except Exception as e:
-            logger.error(f"Failed to classify facet '{facet_name}': {e}")
-            if facet_type == "open":
-                return {
-                    "facet_name": facet_name,
-                    "keywords": [],
-                    "confidence": 0.0,
-                    "reasoning": f"Error: {str(e)}",
-                }
-            return {
-                "facet_name": facet_name,
-                "category": "unknown",
-                "confidence": 0.0,
-                "reasoning": f"Error: {str(e)}",
-            }
+                for model, a in zip(self._models(), answers[own], strict=True)
+            ]
+        return {
+            "facetId": facet["id"],
+            "facetName": facet["name"],
+            "outcome": _code(result["answer"]),
+            "categoryIds": result.get("categories") or [],
+            "keywords": result.get("keywords") or [],
+            "quote": result.get("quote") or "",
+            "quoteFound": result.get("quote_found"),
+            "reasoning": result.get("reasoning") or "",
+            "suggestion": result.get("suggestion") or "",
+            "confidence": round(float(result.get("confidence") or 0.0), 3),
+            "basis": _BASIS[level],
+            "review": review,
+            "models": self._models(),
+            "answers": details,
+            "conditions": result.get("conditions") or [],
+        }
+
+    @staticmethod
+    def _review(facet: dict[str, Any], result: dict[str, Any]) -> str | None:
+        """Why a person should look at this result; None when nothing speaks against it."""
+        answer = result["answer"]
+        if answer == FAILED:
+            return "failed"
+        if answer == UNCLEAR:
+            return "unclear"
+        if answer == NONE_FITS:
+            return "none_fits"
+        if answer == NOT_APPLICABLE:
+            return "required" if facet["required"] else None
+        if result.get("quote_found") is False or any(
+            k["quoteFound"] is False for k in result.get("keywords") or []
+        ):
+            return "quote_not_found"
+        if result.get("quote_found") is None:
+            return "no_quote"
+        if (result.get("confidence") or 0) < LOW_CONFIDENCE:
+            return "low_confidence"
+        return None
+
+
+def _code(answer: str) -> str:
+    return answer.upper().replace(" ", "_")

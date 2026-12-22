@@ -1,76 +1,132 @@
-import { test, expect } from "@playwright/test";
-import { createStudyWithFacets, addSourceViaAPI } from "./helpers";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { addSourceViaAPI, createStudyWithCriteria, createStudyWithFacets } from "./helpers";
+
+/** A study with two facets and papers that a person has included. */
+async function studyWithIncludedPapers(request: APIRequestContext, title: string, papers = 3) {
+  const study = await createStudyWithFacets(request, title);
+  for (let i = 1; i <= papers; i++) {
+    const source = await addSourceViaAPI(request, study.id, {
+      title: `Planning Paper ${i}`,
+      abstract: `Paper ${i} combines symbolic planning with a language model and evaluates it in simulation.`,
+    });
+    const included = await request.patch(`/api/studies/${study.id}/sources/${source.id}`, {
+      data: { status: "INCLUDED" },
+    });
+    expect(included.ok()).toBeTruthy();
+  }
+  return study;
+}
+
+async function classify(page: Page, studyId: string, papers: number) {
+  await page.goto(`/studies/${studyId}/classification`);
+  await page.getByRole("button", { name: `Classify ${papers} papers` }).click();
+  // The run goes on in the server; the counts of the scheme come with its end
+  await expect(page.getByTestId("to-check")).toBeVisible({ timeout: 60_000 });
+}
 
 test.describe("Classification", () => {
-  test("study parameters page shows classification schema", async ({
+  test("a standard facet is added and changed, and every change is on record", async ({
     page,
     request,
   }) => {
-    const study = await createStudyWithFacets(
-      request,
-      "Classification Schema Test",
-    );
+    const study = await createStudyWithCriteria(request, "Scheme Test");
+    await page.goto(`/studies/${study.id}/classification`);
 
-    // Navigate to parameters page, classification tab
-    await page.goto(`/studies/${study.id}/parameters`);
+    await page.getByRole("button", { name: "Standard facets" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("listitem")
+      .filter({ hasText: "Research type" })
+      .getByRole("button", { name: "Add" })
+      .click();
+    await page.getByRole("button", { name: "Save" }).click();
+    const facet = page.getByTestId("scheme-Research type");
+    await expect(facet).toContainText("Validation research");
 
-    // Click on the Classification Schema tab
-    await page.getByRole("tab", { name: /Classification/ }).click();
-
-    // Verify facets are displayed in the facet list sidebar
-    // First facet is expanded (heading), second is in the list (button)
-    await expect(
-      page.getByRole("heading", { name: "Research Type" }),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(
-      page.getByRole("button", { name: /Key Contribution/ }),
-    ).toBeVisible();
+    await facet.getByRole("button", { name: "Change Research type" }).click();
+    await page.getByRole("dialog").getByLabel("Name").fill("Kind of research");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("scheme-Kind of research")).toBeVisible();
+    await expect(page.getByText(/New facet "Research type"/)).toBeVisible();
+    await expect(page.getByText(/Kind of research/).last()).toBeVisible();
   });
 
-  test("source detail page shows classification section", async ({
+  test("papers are classified, a person corrects one, and the correction stays", async ({
     page,
     request,
   }) => {
-    const study = await createStudyWithFacets(
-      request,
-      "Source Classification Test",
-    );
+    const study = await studyWithIncludedPapers(request, "Classification Run Test");
+    await classify(page, study.id, 3);
 
-    // Add a source
-    const source = await addSourceViaAPI(request, study.id, {
-      title: "Classifiable Paper",
-      abstract:
-        "A paper about software architecture patterns and their evaluation in industry.",
-    });
+    await page.goto(`/studies/${study.id}/classification/check?all=1`);
+    const facet = page.getByTestId("facet-Contribution");
+    await facet.getByRole("button", { name: /^(Change|Answer)$/ }).click();
+    await facet.getByText("Tool", { exact: true }).click();
+    await facet.getByRole("button", { name: "Save" }).click();
+    await expect(facet).toContainText("Set by a person");
 
-    // Navigate to source detail
-    await page.goto(`/studies/${study.id}/sources/${source.id}`);
-
-    // Verify source is displayed
-    await expect(page.getByText("Classifiable Paper")).toBeVisible();
+    // Everything is asked again, but not what a person has set
+    await page.goto(`/studies/${study.id}/classification`);
+    await page.getByText("Everything again").click();
+    await page.getByRole("button", { name: "Classify 3 papers" }).click();
+    await expect(page.getByTestId("live-classification")).toHaveCount(0, { timeout: 60_000 });
+    await page.goto(`/studies/${study.id}/classification/check?all=1`);
+    await expect(page.getByTestId("facet-Contribution")).toContainText("Set by a person");
   });
 
-  test("parameters page allows adding a new facet", async ({
+  test("concepts are grouped into categories, and a step can be undone", async ({
     page,
     request,
   }) => {
-    const study = await createStudyWithFacets(request, "Add Facet Test");
+    const study = await studyWithIncludedPapers(request, "Coding Test");
+    await classify(page, study.id, 3);
 
-    // Navigate to parameters page, classification tab
-    await page.goto(`/studies/${study.id}/parameters`);
-    await page.getByRole("tab", { name: /Classification/ }).click();
+    await page.getByRole("link", { name: "Group them into categories" }).click();
+    const counts = page.getByTestId("coding-counts");
+    await expect(counts).toContainText("0 placed");
 
-    // Verify existing facets are visible in the facet list
-    await expect(
-      page.getByRole("heading", { name: "Research Type" }),
-    ).toBeVisible({ timeout: 10_000 });
-    await expect(
-      page.getByRole("button", { name: /Key Contribution/ }),
-    ).toBeVisible();
+    const concepts = page.getByRole("region", { name: "Concepts" });
+    await concepts.getByRole("listitem").first().getByRole("checkbox").check();
+    await page.getByRole("button", { name: "New category from 1" }).click();
+    await page.getByRole("dialog").getByLabel("Name").fill("Symbolic planning");
+    await page.getByRole("dialog").getByLabel("Definition").fill("Plans made of symbols.");
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expect(counts).toContainText("1 placed");
+    await expect(page.getByRole("region", { name: "Categories" })).toContainText(
+      "Symbolic planning",
+    );
 
-    // Verify the "Add Facet" button exists
-    await expect(
-      page.getByRole("button", { name: "Add Facet" }),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(counts).toContainText("0 placed");
+
+    await page.getByRole("button", { name: "Suggest places" }).click();
+    await page
+      .getByRole("button", { name: /Take all/ })
+      .first()
+      .click();
+    await expect(counts).not.toContainText(" 0 placed");
+  });
+
+  test("a second person classifies a sample, and the agreement is shown", async ({
+    page,
+    request,
+  }) => {
+    const study = await studyWithIncludedPapers(request, "Second Person Test", 2);
+    await classify(page, study.id, 2);
+
+    await page.getByLabel("Your name").fill("Second Reader");
+    await page.getByLabel("Papers in a new sample").fill("2");
+    await page.getByRole("button", { name: "Draw" }).click();
+    await page.getByRole("button", { name: "Start" }).click();
+    for (let i = 1; i <= 2; i++) {
+      await expect(page.getByTestId("again-progress")).toContainText(`Paper ${i} of 2`);
+      const facet = page.getByRole("region", { name: "Contribution" });
+      await facet.getByText("Method", { exact: true }).click();
+      // The facet with concepts has no categories yet: there is nothing to answer
+      await page.getByRole("button", { name: "Save and go on" }).click();
+    }
+    await expect(page.getByText("All 2 papers are classified")).toBeVisible();
+    await page.getByRole("link", { name: "Done" }).click();
+    await expect(page.getByRole("row", { name: /Contribution/ })).toContainText("2");
   });
 });

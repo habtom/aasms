@@ -287,21 +287,6 @@ export function useAnalysisPage({ studyId }: UseAnalysisPageOptions) {
     setDrilldownData(null);
   }, []);
 
-  // ============ Coding Wizard State ============
-
-  const [codingWizardOpen, setCodingWizardOpen] = useState(false);
-  const [codingFacet, setCodingFacet] = useState<Facet | null>(null);
-
-  const openCodingWizard = useCallback((facet: Facet) => {
-    setCodingFacet(facet);
-    setCodingWizardOpen(true);
-  }, []);
-
-  const closeCodingWizard = useCallback(() => {
-    setCodingWizardOpen(false);
-    setCodingFacet(null);
-  }, []);
-
   // ============ Trends Tab State ============
 
   const [trendsDimension, setTrendsDimension] = useState<DimensionConfig | null>(null);
@@ -529,14 +514,6 @@ export function useAnalysisPage({ studyId }: UseAnalysisPageOptions) {
       data: drilldownData,
       open: openDrilldown,
       close: closeDrilldown,
-    },
-
-    // Coding wizard
-    codingWizard: {
-      isOpen: codingWizardOpen,
-      facet: codingFacet,
-      open: openCodingWizard,
-      close: closeCodingWizard,
     },
 
     // Export

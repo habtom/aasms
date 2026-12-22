@@ -56,7 +56,7 @@ export function ClassificationSchemaTable({
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-sm text-center py-8">
-            No classification schema defined yet. Go to Parameters to add facets.
+            No facets yet. Set up the scheme on the Classification page.
           </p>
         </CardContent>
       </Card>

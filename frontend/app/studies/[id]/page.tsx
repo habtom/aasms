@@ -12,11 +12,11 @@ import { StudyLayout } from "@/components/layout/study-layout";
 import { CriteriaTable } from "@/components/study/criteria-table";
 import { ClassificationSchemaTable } from "@/components/study/classification-schema-table";
 import { StudySummaryStats } from "@/components/shared/study-summary-stats";
-import { StudyProgressStepper } from "@/components/study/study-progress-stepper";
+import { StudySteps } from "@/components/study/study-steps";
 import { ExportStudyCard } from "@/components/study/study-transfer";
-import { computeStudyProgress } from "@/lib/services/study/progress-service";
+import { getJson } from "@/lib/client";
 import type { SummaryStats } from "@/types/analysis";
-import type { StudyProgress } from "@/lib/services/study/progress-service";
+import type { StudyStep } from "@/lib/services/study/progress-service";
 
 interface Source {
   id: string;
@@ -105,21 +105,6 @@ async function fetchSummaryStats(studyId: string): Promise<SummaryStats | null> 
   }
 }
 
-async function fetchProgress(studyId: string): Promise<StudyProgress | null> {
-  try {
-    const response = await fetch(`/api/studies/${studyId}/progress`);
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (data.data) {
-      return computeStudyProgress(data.data);
-    }
-    return null;
-  } catch (error) {
-    console.error("Error fetching progress:", error);
-    return null;
-  }
-}
-
 async function fetchSearchProtocolSummary(studyId: string) {
   try {
     const response = await fetch(`/api/studies/${studyId}/search-protocol`);
@@ -168,7 +153,7 @@ export default function StudyDetailPage() {
 
   const { data: progress, isLoading: progressLoading } = useQuery({
     queryKey: ["progress", studyId],
-    queryFn: () => fetchProgress(studyId),
+    queryFn: () => getJson<{ steps: StudyStep[] }>(`/api/studies/${studyId}/progress`),
     enabled: !!study,
   });
 
@@ -242,13 +227,12 @@ export default function StudyDetailPage() {
     <StudyLayout studyId={studyId} studyTitle={study.title} studyStatus={study.status}>
       <div className="container mx-auto px-4 py-6">
         <div className="space-y-6">
-          {/* Progress Stepper */}
           {progressLoading ? (
             <div className="space-y-4">
               <Skeleton className="h-48" />
             </div>
           ) : progress ? (
-            <StudyProgressStepper progress={progress} />
+            <StudySteps studyId={studyId} steps={progress.steps} />
           ) : null}
 
           {/* Source Statistics */}

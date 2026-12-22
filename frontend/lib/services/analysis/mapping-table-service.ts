@@ -1,7 +1,10 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import type { MappingTableResult, MappingTableSource } from "@/types/analysis";
-import { SourceStatus, Decision, Prisma } from "@prisma/client";
+import { OUTCOME_WORDS } from "@/lib/classification";
 import { publicationYear } from "@/lib/publication-year";
+import { toCsv } from "@/lib/services/export/csv";
+import { INCLUDED_WHERE } from "@/lib/source-groups";
+import type { MappingTableResult, MappingTableSource } from "@/types/analysis";
 
 interface MappingTableOptions {
   facetIds?: string[];
@@ -12,9 +15,52 @@ interface MappingTableOptions {
   sortOrder?: "asc" | "desc";
 }
 
-/**
- * Get mapping table data (sources × facets matrix)
- */
+const SELECT = {
+  id: true,
+  title: true,
+  authors: true,
+  publicationDate: true,
+  venue: true,
+  doi: true,
+  sourceCategory: true,
+  analysis: {
+    select: {
+      classifications: {
+        select: { facetId: true, value: true, category: { select: { name: true, order: true } } },
+      },
+      facetResults: { select: { facetId: true, outcome: true } },
+    },
+  },
+} satisfies Prisma.SourceSelect;
+
+/** A paper's words per facet: its categories or concepts, or in brackets why it has none. */
+function placesOf(
+  source: Prisma.SourceGetPayload<{ select: typeof SELECT }>,
+  facetIds?: string[],
+): Record<string, string[]> {
+  const places: Record<string, { word: string; order: number }[]> = {};
+  const wanted = (id: string) => !facetIds?.length || facetIds.includes(id);
+  for (const c of source.analysis?.classifications ?? []) {
+    const word = c.category?.name ?? c.value;
+    if (!word || !wanted(c.facetId)) continue;
+    const own = (places[c.facetId] ??= []);
+    if (!own.some((p) => p.word === word)) own.push({ word, order: c.category?.order ?? 0 });
+  }
+  const words = Object.fromEntries(
+    Object.entries(places).map(([id, own]) => [
+      id,
+      own.sort((a, b) => a.order - b.order).map((p) => p.word),
+    ]),
+  );
+  for (const r of source.analysis?.facetResults ?? []) {
+    if (!words[r.facetId] && wanted(r.facetId) && r.outcome !== "ASSIGNED") {
+      words[r.facetId] = [`(${OUTCOME_WORDS[r.outcome]})`];
+    }
+  }
+  return words;
+}
+
+/** The mapping table: every included paper with its place on the facets, page by page. */
 export async function getMappingTableData(
   studyId: string,
   options: MappingTableOptions = {},
@@ -27,223 +73,70 @@ export async function getMappingTableData(
     sortBy = "title",
     sortOrder = "asc",
   } = options;
-
-  // Build sort order
-  const orderBy: Prisma.SourceOrderByWithRelationInput = {};
-  if (sortBy === "year") {
-    orderBy.publicationDate = sortOrder;
-  } else if (sortBy === "venue") {
-    orderBy.venue = sortOrder;
-  } else {
-    orderBy.title = sortOrder;
-  }
-
-  // Get total count
-  const total = await prisma.source.count({
-    where: {
-      studyId,
-      status: SourceStatus.CLASSIFIED,
-      finalDecision: Decision.INCLUDE,
-    },
-  });
-
-  // Get sources with classifications
-  const sources = await prisma.source.findMany({
-    where: {
-      studyId,
-      status: SourceStatus.CLASSIFIED,
-      finalDecision: Decision.INCLUDE,
-    },
-    include: {
-      analysis: {
-        include: {
-          classifications: {
-            where: facetIds && facetIds.length > 0 ? { facetId: { in: facetIds } } : {},
-            include: {
-              facet: true,
-              category: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy,
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-  });
-
-  // Transform to mapping table format
-  const mappedSources: MappingTableSource[] = sources.map((source) => {
-    // Group classifications by facet
-    const classifications: { [facetId: string]: string[] } = {};
-
-    if (source.analysis?.classifications) {
-      for (const c of source.analysis.classifications) {
-        if (!classifications[c.facetId]) {
-          classifications[c.facetId] = [];
-        }
-
-        // Get the display value (category name or raw value)
-        const displayValue = c.category?.name || c.value || "Unknown";
-        classifications[c.facetId].push(displayValue);
-      }
-    }
-
-    // Build result object
-    const result: MappingTableSource = {
-      id: source.id,
-      classifications,
-    };
-
-    // Add requested metadata
-    if (includeMetadata.includes("title")) {
-      result.title = source.title;
-    }
-    if (includeMetadata.includes("authors")) {
-      result.authors = source.authors;
-    }
-    if (includeMetadata.includes("year")) {
-      result.year = publicationYear(source.publicationDate);
-    }
-    if (includeMetadata.includes("venue")) {
-      result.venue = source.venue;
-    }
-    if (includeMetadata.includes("sourceType")) {
-      result.sourceCategory = source.sourceCategory;
-    }
-
-    return result;
-  });
-
+  const where = { studyId, ...INCLUDED_WHERE };
+  const field = sortBy === "year" ? "publicationDate" : sortBy === "venue" ? "venue" : "title";
+  const [total, sources] = await Promise.all([
+    prisma.source.count({ where }),
+    prisma.source.findMany({
+      where,
+      select: SELECT,
+      orderBy: [{ [field]: sortOrder }, { id: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  const show = (name: (typeof includeMetadata)[number]) => includeMetadata.includes(name);
   return {
-    sources: mappedSources,
+    sources: sources.map(
+      (source): MappingTableSource => ({
+        id: source.id,
+        ...(show("title") && { title: source.title }),
+        ...(show("authors") && { authors: source.authors }),
+        ...(show("year") && { year: publicationYear(source.publicationDate) }),
+        ...(show("venue") && { venue: source.venue }),
+        ...(show("sourceType") && { sourceCategory: source.sourceCategory }),
+        classifications: placesOf(source, facetIds),
+      }),
+    ),
     total,
     page,
     pageSize,
   };
 }
 
-/**
- * Get all mapping table data for CSV export (no pagination)
- */
-export async function getMappingTableForExport(
-  studyId: string,
-  facetIds?: string[],
-): Promise<MappingTableSource[]> {
-  // Get all facets for the study
-  const facets = await prisma.facet.findMany({
-    where: {
-      studyId,
-      ...(facetIds && facetIds.length > 0 ? { id: { in: facetIds } } : {}),
-    },
-    orderBy: { order: "asc" },
-  });
-
-  // Get all sources with classifications
-  const sources = await prisma.source.findMany({
-    where: {
-      studyId,
-      status: SourceStatus.CLASSIFIED,
-      finalDecision: Decision.INCLUDE,
-    },
-    include: {
-      analysis: {
-        include: {
-          classifications: {
-            where: facetIds && facetIds.length > 0 ? { facetId: { in: facetIds } } : {},
-            include: {
-              facet: true,
-              category: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: { title: "asc" },
-  });
-
-  return sources.map((source) => {
-    const classifications: { [facetId: string]: string[] } = {};
-
-    // Initialize all facets with empty arrays
-    for (const facet of facets) {
-      classifications[facet.id] = [];
-    }
-
-    // Populate with actual values
-    if (source.analysis?.classifications) {
-      for (const c of source.analysis.classifications) {
-        const displayValue = c.category?.name || c.value || "Unknown";
-        classifications[c.facetId].push(displayValue);
-      }
-    }
-
-    return {
-      id: source.id,
-      title: source.title,
-      authors: source.authors,
-      year: publicationYear(source.publicationDate),
-      venue: source.venue,
-      sourceCategory: source.sourceCategory,
-      classifications,
-    };
-  });
-}
-
-/**
- * Generate CSV content for mapping table
- */
+/** The whole mapping table as a CSV file. */
 export async function generateMappingTableCsv(
   studyId: string,
   facetIds?: string[],
 ): Promise<string> {
-  // Get facets for headers
-  const facets = await prisma.facet.findMany({
-    where: {
-      studyId,
-      ...(facetIds && facetIds.length > 0 ? { id: { in: facetIds } } : {}),
-    },
-    orderBy: { order: "asc" },
-  });
-
-  // Get data
-  const sources = await getMappingTableForExport(studyId, facetIds);
-
-  // Build CSV header
-  const headers = [
-    "ID",
-    "Title",
-    "Authors",
-    "Year",
-    "Venue",
-    "Source Category",
-    ...facets.map((f) => f.name),
-  ];
-
-  // Build CSV rows
-  const rows = sources.map((source) => {
-    const facetValues = facets.map((f) => {
-      const values = source.classifications[f.id] || [];
-      // Escape and join multiple values with semicolon
-      return values.map((v) => v.replace(/"/g, '""')).join("; ");
-    });
-
-    return [
-      source.id,
-      source.title || "",
-      (source.authors || []).join("; "),
-      source.year?.toString() || "",
-      source.venue || "",
-      source.sourceCategory || "",
-      ...facetValues,
-    ];
-  });
-
-  // Generate CSV content
-  const csvContent = [
-    headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(","),
-    ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")),
-  ].join("\n");
-
-  return csvContent;
+  const [facets, sources] = await Promise.all([
+    prisma.facet.findMany({
+      where: { studyId, ...(facetIds?.length ? { id: { in: facetIds } } : {}) },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true },
+    }),
+    prisma.source.findMany({
+      where: { studyId, ...INCLUDED_WHERE },
+      select: SELECT,
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+    }),
+  ]);
+  return toCsv(
+    ["ID", "Title", "Authors", "Year", "Venue", "DOI", "Source category"].concat(
+      facets.map((f) => f.name),
+    ),
+    sources.map((source) => {
+      const places = placesOf(source, facetIds);
+      return [
+        source.id,
+        source.title,
+        source.authors.join("; "),
+        publicationYear(source.publicationDate),
+        source.venue,
+        source.doi,
+        source.sourceCategory,
+        ...facets.map((f) => (places[f.id] ?? []).join("; ")),
+      ];
+    }),
+  );
 }

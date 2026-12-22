@@ -1,196 +1,44 @@
-import { prisma } from "@/lib/db";
-import type { DimensionConfig, Filter, TimeSeriesResult, TimeSeriesSeries } from "@/types/analysis";
-import { buildBaseSourceWhere, applyFilters, getSourceDimensionValue } from "./dimension-utils";
-import { publicationYear } from "@/lib/publication-year";
+import type { DimensionConfig, Filter, TimeSeriesResult } from "@/types/analysis";
+import { filterMap, labelsOf, loadStudyMap, valuesOf, type StudyMap } from "./dimension-utils";
 
-/**
- * Get time series data for publication trends
- */
+/** Papers per year, in all or per value of a dimension; years without a paper count zero. */
+export function timeSeries(map: StudyMap, groupBy?: DimensionConfig): TimeSeriesResult {
+  const years = labelsOf(map, { type: "publication-year" }).map((l) => Number(l.id));
+  const dated = map.papers.filter((p) => p.year !== null);
+  const perYear = (papers: typeof dated) =>
+    years.map((year) => papers.filter((p) => p.year === year).length);
+
+  if (!groupBy) {
+    return {
+      years,
+      series: years.length ? [{ id: "total", label: "Total", data: perYear(dated) }] : [],
+      total: dated.length,
+      without: map.papers.length - dated.length,
+    };
+  }
+  const labels = labelsOf(map, groupBy);
+  const known = new Set(labels.map((l) => l.id));
+  const shown = dated.filter((p) => valuesOf(p, groupBy).some((value) => known.has(value)));
+  const size = (data: number[]) => data.reduce((sum, n) => sum + n, 0);
+  return {
+    years,
+    series: labels
+      .map(({ id, label }) => ({
+        id,
+        label,
+        data: perYear(shown.filter((p) => valuesOf(p, groupBy).includes(id))),
+      }))
+      .filter((series) => size(series.data) > 0)
+      .sort((a, b) => size(b.data) - size(a.data)),
+    total: shown.length,
+    without: map.papers.length - shown.length,
+  };
+}
+
 export async function getTimeSeriesData(
   studyId: string,
   groupBy?: DimensionConfig,
   filters?: Filter[],
 ): Promise<TimeSeriesResult> {
-  const baseWhere = buildBaseSourceWhere(studyId);
-  const where = applyFilters(baseWhere, filters);
-
-  // Get all sources with publication dates
-  const sources = await prisma.source.findMany({
-    where: {
-      ...where,
-      publicationDate: { not: null },
-    },
-    include: {
-      analysis: {
-        include: {
-          classifications: {
-            include: {
-              category: true,
-            },
-          },
-        },
-      },
-    },
-  });
-
-  // Find year range
-  let minYear = Infinity;
-  let maxYear = -Infinity;
-
-  for (const source of sources) {
-    if (source.publicationDate) {
-      const year = publicationYear(source.publicationDate)!;
-      minYear = Math.min(minYear, year);
-      maxYear = Math.max(maxYear, year);
-    }
-  }
-
-  // Handle edge case of no sources
-  if (minYear === Infinity) {
-    return {
-      years: [],
-      series: [],
-    };
-  }
-
-  // Generate full year range
-  const years: number[] = [];
-  for (let y = minYear; y <= maxYear; y++) {
-    years.push(y);
-  }
-
-  if (!groupBy) {
-    // Single series (total)
-    const countsByYear = new Map<number, number>();
-    for (const year of years) {
-      countsByYear.set(year, 0);
-    }
-
-    for (const source of sources) {
-      if (source.publicationDate) {
-        const year = publicationYear(source.publicationDate)!;
-        countsByYear.set(year, (countsByYear.get(year) || 0) + 1);
-      }
-    }
-
-    return {
-      years,
-      series: [
-        {
-          id: "total",
-          label: "Total",
-          data: years.map((y) => countsByYear.get(y) || 0),
-        },
-      ],
-    };
-  }
-
-  // Multiple series (grouped by dimension)
-  const seriesMap = new Map<string, { label: string; counts: Map<number, number> }>();
-
-  for (const source of sources) {
-    if (!source.publicationDate) continue;
-
-    const year = publicationYear(source.publicationDate)!;
-    const groupValues = getGroupValues(source, groupBy);
-
-    for (const groupValue of groupValues) {
-      if (!seriesMap.has(groupValue)) {
-        const label = getGroupLabel(groupBy, groupValue);
-        const counts = new Map<number, number>();
-        for (const y of years) {
-          counts.set(y, 0);
-        }
-        seriesMap.set(groupValue, { label, counts });
-      }
-
-      const seriesData = seriesMap.get(groupValue)!;
-      seriesData.counts.set(year, (seriesData.counts.get(year) || 0) + 1);
-    }
-  }
-
-  // Convert to array
-  const series: TimeSeriesSeries[] = Array.from(seriesMap.entries()).map(([id, data]) => ({
-    id,
-    label: data.label,
-    data: years.map((y) => data.counts.get(y) || 0),
-  }));
-
-  // Sort series by total count descending
-  series.sort((a, b) => {
-    const totalA = a.data.reduce((sum, count) => sum + count, 0);
-    const totalB = b.data.reduce((sum, count) => sum + count, 0);
-    return totalB - totalA;
-  });
-
-  return {
-    years,
-    series,
-  };
-}
-
-/**
- * Get group values for a source based on dimension
- */
-function getGroupValues(
-  source: {
-    publicationDate?: Date | null;
-    venueType?: string | null;
-    sourceCategory?: string;
-    greyLiteratureTier?: string | null;
-    analysis?: {
-      classifications: {
-        facetId: string;
-        categoryId?: string | null;
-        value?: string | null;
-        category?: { id: string; name: string } | null;
-      }[];
-    } | null;
-  },
-  dimension: DimensionConfig,
-): string[] {
-  if (dimension.type === "facet" && dimension.facetId) {
-    const classifications =
-      source.analysis?.classifications.filter((c) => c.facetId === dimension.facetId) || [];
-
-    if (classifications.length === 0) {
-      return ["Unknown"];
-    }
-
-    return classifications.map((c) => {
-      if (c.category) {
-        return c.category.name;
-      }
-      if (c.value) {
-        return c.value;
-      }
-      return "Unknown";
-    });
-  }
-
-  return [getSourceDimensionValue(source, dimension)];
-}
-
-/**
- * Get label for a group value
- */
-function getGroupLabel(dimension: DimensionConfig, value: string): string {
-  if (value === "Unknown") return "Unknown";
-
-  switch (dimension.type) {
-    case "venue-type":
-      return value
-        .split("_")
-        .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
-        .join(" ");
-
-    case "source-category":
-      return value.charAt(0) + value.slice(1).toLowerCase();
-
-    case "grey-tier":
-      return value.replace("_", " ");
-
-    default:
-      return value;
-  }
+  return timeSeries(filterMap(await loadStudyMap(studyId), filters), groupBy);
 }

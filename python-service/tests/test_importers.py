@@ -1,7 +1,9 @@
 """Importers turn empty cells into empty fields, never into the text "nan"."""
 
 import pytest
+from fastapi.testclient import TestClient
 
+from src.main import app
 from src.services.importers.acm_importer import ACMImporter
 from src.services.importers.csv_importer import CsvImporter
 from src.services.importers.fields import clean_text, clean_year, normalize_doi
@@ -183,3 +185,14 @@ def test_csv_is_offered_as_a_database_source():
     from src.services.importers.import_orchestrator import ImportOrchestrator
 
     assert isinstance(ImportOrchestrator().get_importer("CSV"), CsvImporter)
+
+
+def test_the_authors_keywords_come_with_the_parsed_file():
+    file = b"Title,Author Keywords,Year\nA paper,planning; LLM agents,2024\n"
+    reply = TestClient(app).post(
+        "/api/import/parse",
+        files={"file": ("export.csv", file, "text/csv")},
+        data={"database_source": "CSV"},
+    )
+    assert reply.status_code == 200, reply.text
+    assert reply.json()[0]["keywords"] == ["planning", "LLM agents"]

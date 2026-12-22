@@ -6,6 +6,7 @@
  */
 import { normalizeDoi, normalizeTitle } from "@/lib/import-duplicates";
 import { wilson, type Rate } from "@/lib/evaluation";
+import { isExcluded, isIncluded } from "@/lib/source-groups";
 
 export interface KnownPaperInput {
   title: string;
@@ -156,15 +157,8 @@ export interface FoundPaperState {
 
 /** Where a found paper stands now: kept, excluded, or still open. */
 export function standing(paper: FoundPaperState): "included" | "excluded" | "open" {
-  if (paper.status === "EXCLUDED" || paper.finalDecision === "EXCLUDE") return "excluded";
-  if (
-    paper.finalDecision === "INCLUDE" ||
-    paper.status === "CLASSIFIED" ||
-    paper.status === "ANALYZING_CLASSIFICATION"
-  ) {
-    return "included";
-  }
-  return "open";
+  if (isExcluded(paper)) return "excluded";
+  return isIncluded(paper) ? "included" : "open";
 }
 
 export interface SearchCheckSummary {

@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from src.api.keep_alive import keep_alive_lines
 from src.services.importers.import_orchestrator import ImportOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ class ParsedSourceResult(BaseModel):
     abstract: str | None = None
     url: str | None = None
     publication_date: str | None = None  # Added field
+    keywords: list[str] = []
     database_specific: dict[str, Any] | None = None
     bibtex: str | None = None
     raw_entry: str | None = None
@@ -104,6 +106,7 @@ async def parse_import_file(
                 url=s.url,
                 venue=s.venue,
                 publication_date=s.publication_date,
+                keywords=s.keywords,
                 bibtex=s.bibtex,
                 database_specific=s.database_specific,
                 year=int(s.publication_date)
@@ -271,11 +274,13 @@ async def process_batch_stream(request: ProcessBatchStreamRequest):
     orchestrator = ImportOrchestrator()
 
     return StreamingResponse(
-        orchestrator.stream_relevance_checks(
-            new_sources=request.sources,
-            research_questions=request.research_questions,
-            inclusion_criteria=request.inclusion_criteria,
-            exclusion_criteria=request.exclusion_criteria,
+        keep_alive_lines(
+            orchestrator.stream_relevance_checks(
+                new_sources=request.sources,
+                research_questions=request.research_questions,
+                inclusion_criteria=request.inclusion_criteria,
+                exclusion_criteria=request.exclusion_criteria,
+            )
         ),
         media_type="application/x-ndjson",
     )

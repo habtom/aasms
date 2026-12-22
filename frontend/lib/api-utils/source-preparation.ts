@@ -23,6 +23,7 @@ export function buildSourceContent(
     abstract: string | null;
     venue: string | null;
     doi: string | null;
+    keywords?: string[];
     publicationDate?: Date | null;
   },
   chosen: Record<string, any>,
@@ -34,6 +35,7 @@ export function buildSourceContent(
     abstract: chosen.abstract || source.abstract || "",
     venue: chosen.venue || source.venue || "",
     doi: chosen.doi || source.doi || "",
+    keywords: chosen.keywords || source.keywords || [],
     content_excerpt: chosen.content_excerpt || "",
   };
 
@@ -43,36 +45,6 @@ export function buildSourceContent(
   }
 
   return content;
-}
-
-/**
- * Build classification schema in the format the Python service expects.
- * For OPEN_CODED facets, the type is sent as "open" (keyword extraction mode).
- */
-export function buildClassificationSchema(
-  facets: Array<{
-    id: string;
-    name: string;
-    description: string | null;
-    type: string;
-    required: boolean;
-    categories: Array<{ id: string; name: string; description: string | null }>;
-    researchQuestions: Array<{ researchQuestionId: string }>;
-  }>,
-): Array<Record<string, any>> {
-  return facets.map((facet) => ({
-    id: facet.id,
-    name: facet.name,
-    description: facet.description,
-    type: facet.type === "OPEN_CODED" ? "open" : facet.type.toLowerCase(),
-    required: facet.required,
-    categories: facet.categories.map((cat) => ({
-      id: cat.id,
-      name: cat.name,
-      description: cat.description,
-    })),
-    researchQuestionIds: facet.researchQuestions.map((frq) => frq.researchQuestionId),
-  }));
 }
 
 /**
@@ -112,6 +84,59 @@ export async function downloadSourcePdf(
     });
     return null;
   }
+}
+
+// As much of a text as the python service reads of a PDF
+const MAX_TEXT_CHARS = 100_000;
+
+/**
+ * What there is to read of a paper beyond its record: its PDF, whose text the python
+ * service extracts, or the text of a stored web page, which goes into the content.
+ */
+export async function addStoredText(
+  content: Record<string, any>,
+  source: { hasPdf: boolean; storagePath: string | null },
+  logPrefix: string,
+): Promise<Buffer | null> {
+  const path = source.storagePath;
+  if (source.hasPdf || !path || !/\.(html|txt)$/i.test(path)) {
+    return downloadSourcePdf(source, { throwOnError: true, logPrefix });
+  }
+  // A page is stored twice, as it looked and as plain text
+  const text = await downloadFile(path.replace(/\.html$/i, ".txt")).catch(() => null);
+  if (text) content.content_excerpt = text.toString("utf8").slice(0, MAX_TEXT_CHARS);
+  return null;
+}
+
+/** The python service gave no usable answer; the message says why. */
+export class PythonServiceError extends Error {}
+
+/**
+ * Asks the python service about a paper, with its PDF where there is one. The service
+ * answers at once and keeps the connection alive while the models work, so an error may
+ * also come as part of the reply.
+ */
+export async function askPythonService<T>(
+  endpoint: string,
+  payload: Record<string, any>,
+  pdfBuffer: Buffer | null,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await callPythonService(endpoint, payload, pdfBuffer);
+  } catch (error) {
+    throw new PythonServiceError(
+      `The python service did not answer: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+  const body = await response.json().catch(() => null);
+  const said = body?.error ?? body?.detail;
+  if (!response.ok || !body || typeof body.error === "string") {
+    throw new PythonServiceError(
+      typeof said === "string" ? said : `The python service answered ${response.status}`,
+    );
+  }
+  return body as T;
 }
 
 /**

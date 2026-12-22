@@ -6,8 +6,8 @@ import { personLabel } from "@/lib/current-user";
 /**
  * The record of every screening run of a study, newest first. A run still marked as
  * running that this server is no longer working on counts as stopped: the server was
- * restarted or the computer slept before it ended. With ?download=1 the same list
- * comes as a JSON file, for the protocol or a replication package.
+ * restarted or the computer slept before it ended. With ?download=1 they come as a JSON
+ * file, classifications included, for the protocol or a replication package.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -73,7 +73,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         },
       });
     }
-    return NextResponse.json({ study, runs: records, criteriaChanged });
+    return NextResponse.json({
+      study,
+      runs: records.filter((run) => run.stage !== "CLASSIFICATION"),
+      criteriaChanged,
+    });
   } catch (error) {
     console.error("Error loading the screening runs:", error);
     return NextResponse.json({ error: "Failed to load the screening runs" }, { status: 500 });

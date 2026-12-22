@@ -20,7 +20,6 @@ def is_openai_provider(llm_provider: Any) -> bool:
 async def initialize_context(
     llm_provider: Any,
     source_content: dict[str, Any],
-    previous_response_id: str | None = None,
     purpose: str = "questions",
 ) -> tuple[str | None, dict[str, Any]]:
     """Initialize OpenAI context caching if applicable.
@@ -28,11 +27,10 @@ async def initialize_context(
     Returns (context_id, eval_source_content) where eval_source_content is either
     the original source_content or a reduced version referencing the cached context.
     """
-    context_id = previous_response_id
-    reuse_context = False
+    context_id = None
 
     excerpt = source_content.get("content_excerpt") or ""
-    if not context_id and len(excerpt) >= MIN_CACHED_CHARS and is_openai_provider(llm_provider):
+    if len(excerpt) >= MIN_CACHED_CHARS and is_openai_provider(llm_provider):
         try:
             logger.info("context_cache: initializing context with OpenAI Responses API")
             init_prompt = (
@@ -50,14 +48,10 @@ async def initialize_context(
             context_id = init_result.get("_response_id")
             if context_id:
                 logger.info(f"context_cache: context initialized, id={context_id}")
-                reuse_context = True
         except Exception as e:
             logger.warning(f"context_cache: context init failed: {e}")
 
     if context_id:
-        reuse_context = True
-
-    if reuse_context:
         eval_source_content = {
             "title": source_content.get("title"),
             "abstract": "[Refer to context]",

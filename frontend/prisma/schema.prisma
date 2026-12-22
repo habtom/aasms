@@ -27,6 +27,8 @@ model Study {
   auditDraws              AuditDraw[]
   screeningRuns           ScreeningRun[]
   referenceDecisions      ReferenceDecision[]
+  referenceClassifications ReferenceClassification[]
+  schemeChanges           SchemeChange[]
   reviewSets              ReviewSet[]
   knownPapers             KnownPaper[]
   stabilityChecks         StabilityCheck[]
@@ -126,6 +128,8 @@ model Facet {
   codingEnabled       Boolean                 @default(false)
   autoAssignThreshold Float?                  @default(0.8)
   codingCreatedAt     DateTime?
+  multiple            Boolean                 @default(false) // a paper may belong to several categories
+  standardKey         String?                 // a facet of the app's library, e.g. "research-type"
   // Metadata binding fields
   metadataField       String?                 // e.g., "publicationDate", "venue", "venueType"
   metadataTransform   String?                 // e.g., "year", "month" for date extraction
@@ -135,6 +139,9 @@ model Facet {
   classifications     Classification[]
   facetKeywords       FacetKeyword[]
   facetKeywordMappings FacetKeywordMapping[]
+  results             FacetResult[]
+  referenceClassifications ReferenceClassification[]
+  changes             SchemeChange[]
 
   @@index([studyId])
 }
@@ -143,7 +150,8 @@ model FacetCategory {
   id              String           @id @default(uuid())
   facetId         String
   name            String
-  description     String?
+  description     String?          // its definition, which the models get with its name
+  standardKey     String?          // a category of the app's library, e.g. "validation"
   order           Int              @default(0)
   facet           Facet            @relation(fields: [facetId], references: [id], onDelete: Cascade)
   classifications Classification[]
@@ -214,6 +222,7 @@ model Source {
   analysis               SourceAnalysis?
   // The title and abstract screening's own verdict, never changed by people
   screeningVerdict       ScreeningVerdict?
+  fullTextVerdict        ScreeningVerdict?   // what the full-text screening decided; null before it
   personDecisions        PersonDecision[]
   // The check of the screening's exclusions: the draw that picked this paper and a person's verdict
   auditDrawId            String?
@@ -223,6 +232,7 @@ model Source {
   auditNote              String?
   auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
   referenceDecisions     ReferenceDecision[]
+  referenceClassifications ReferenceClassification[]
   stabilityPapers        StabilityPaper[]
   runResults             ScreeningRunResult[]
   reviewSetPapers        ReviewSetPaper[]
@@ -275,6 +285,7 @@ model SourceAnalysis {
   votingSummary           Json?                // VotingSummary as JSON
   classifications         Classification[]
   facetKeywords           FacetKeyword[]
+  facetResults            FacetResult[]
   votes                   AnalysisVote[]
   source                  Source               @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
@@ -335,6 +346,7 @@ model ReviewSet {
   id         String           @id @default(uuid())
   studyId    String
   name       String
+  purpose    ReviewPurpose    @default(SCREENING)
   seed       Int?             // null when the set holds every paper it was made from
   population Int              // the papers it was made from
   createdBy  String?          // ORCID iD, on a server with sign-in
@@ -343,6 +355,11 @@ model ReviewSet {
   papers     ReviewSetPaper[]
 
   @@index([studyId])
+}
+
+enum ReviewPurpose {
+  SCREENING      // include or exclude, on title and abstract
+  CLASSIFICATION // place the paper on the facets
 }
 
 model ReviewSetPaper {
@@ -435,7 +452,7 @@ model ScreeningRun {
   studyId        String
   importBatchId  String?
   stage          AnalysisStage
-  trigger        String        // import, resume, again, single (one paper), full_text, stability
+  trigger        String        // import, resume, again, single (one paper), full_text, stability, classification
   startedBy      String?       // ORCID iD of who started it, on a server with sign-in
   status         RunStatus     @default(RUNNING)
   startedAt      DateTime      @default(now())
@@ -449,13 +466,14 @@ model ScreeningRun {
   serviceCommit  String?
   localChanges   Boolean?      // either service ran code that differs from its commit
   config         Json?         // the python service's set-up: mode, voting, models, prompt fingerprint
-  criteria       Json          // research questions and criteria as sent to the models
+  criteria       Json          // research questions and criteria, or facets, as sent to the models
   usage          Json?         // calls and tokens per model so far, as the providers reported them
   estimate       Json?         // the expected cost and time, worked out when the run started
   study          Study         @relation(fields: [studyId], references: [id], onDelete: Cascade)
   importBatch    ImportBatch?  @relation(fields: [importBatchId], references: [id])
   votes          AnalysisVote[]
   results        ScreeningRunResult[]
+  facetResults   FacetResult[]
 
   @@index([studyId])
 }
@@ -518,8 +536,83 @@ enum RunStatus {
 }
 
 enum AnalysisStage {
-  SCREENING // title and abstract screening, run at import
-  FULL_TEXT // inclusion analysis of the full text
+  SCREENING      // title and abstract screening, run at import
+  FULL_TEXT      // inclusion analysis of the full text
+  CLASSIFICATION // the paper's place on the facets of the scheme
+}
+
+// What the classification found on one facet of one paper, and on which words of the
+// paper it rests. The categories and concepts themselves are the paper's Classification
+// and FacetKeyword rows.
+model FacetResult {
+  id           String                @id @default(uuid())
+  analysisId   String
+  facetId      String
+  outcome      ClassificationOutcome
+  quote        String?
+  quoteFound   Boolean?              // whether the quote is in the text the models were given
+  reasoning    String?
+  suggestion   String?               // the category the scheme lacks, when none fits
+  confidence   Float?
+  basis        ReadingDepth?         // how much of the paper was read for it
+  review       String?               // why a person should look at it (see lib/classification.ts)
+  models       String[]              @default([])
+  details      Json?                 // each model's answer, and the conditions of a research type
+  facetVersion String?               // hash of the facet's definition it was answered with
+  runId        String?
+  isManual     Boolean               @default(false) // set by a person: no run changes it
+  checkedBy    String?               // ORCID iD, on a server with sign-in
+  checkedAt    DateTime?             // when a person confirmed or set it
+  note         String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @default(now()) @updatedAt
+  analysis     SourceAnalysis        @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  facet        Facet                 @relation(fields: [facetId], references: [id], onDelete: Cascade)
+  run          ScreeningRun?         @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@unique([analysisId, facetId])
+  @@index([facetId])
+  @@index([runId])
+}
+
+enum ClassificationOutcome {
+  ASSIGNED
+  NONE_FITS      // the paper says something on the facet, but no category covers it
+  NOT_APPLICABLE
+  UNCLEAR
+  FAILED         // no model gave a usable answer
+}
+
+enum ReadingDepth {
+  METADATA       // taken from a field of the record
+  ABSTRACT       // title and abstract
+  INTRODUCTION   // and introduction and conclusion
+  FULL_TEXT
+}
+
+// Where a person puts a paper on a facet without having seen what the tool or another
+// reader says. It measures the classification, as ReferenceDecision does the screening.
+model ReferenceClassification {
+  id          String                @id @default(uuid())
+  studyId     String
+  sourceId    String
+  facetId     String
+  rater       String
+  outcome     ClassificationOutcome
+  categoryIds String[]              @default([])
+  conditions  Json?                 // research type: the answers to its six conditions
+  note        String?
+  seconds     Int?                  // time the person spent on the paper
+  decidedBy   String?               // ORCID iD, on a server with sign-in
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @default(now()) @updatedAt
+  study       Study                 @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  source      Source                @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  facet       Facet                 @relation(fields: [facetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, facetId, rater])
+  @@index([studyId, rater])
+  @@index([facetId])
 }
 
 model Classification {
@@ -551,13 +644,38 @@ model FacetKeyword {
   facetId    String
   keyword    String
   confidence Float?
-  evidence   String?
+  evidence   String?        // the words of the paper it was taken from
+  quoteFound Boolean?       // whether they are in the text the models were given
+  models     String[]       @default([]) // the models that named it
+  isManual   Boolean        @default(false) // added by a person: no run removes it
   createdAt  DateTime       @default(now())
   analysis   SourceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
   facet      Facet          @relation(fields: [facetId], references: [id], onDelete: Cascade)
 
   @@unique([analysisId, facetId, keyword])
   @@index([analysisId])
+  @@index([facetId])
+}
+
+// A change of the classification scheme or of the coding behind it: what was done, by
+// whom and why. A scheme evolves while papers are classified, and the paper has to be
+// able to tell how.
+model SchemeChange {
+  id        String    @id @default(uuid())
+  studyId   String
+  facetId   String?   // null once the facet is gone
+  facetName String
+  action    String    // see lib/services/classification/changes.ts
+  summary   String    // in words
+  reason    String?
+  before    Json?     // the coding as it was, to undo the change
+  undoneAt  DateTime?
+  createdBy String?   // ORCID iD, on a server with sign-in
+  createdAt DateTime  @default(now())
+  study     Study     @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  facet     Facet?    @relation(fields: [facetId], references: [id], onDelete: SetNull)
+
+  @@index([studyId])
   @@index([facetId])
 }
 
@@ -571,6 +689,7 @@ model FacetKeywordMapping {
   source                     KeywordMappingSource @default(LLM)
   proposedCategoryName       String?
   proposedCategoryDescription String?
+  reason                     String?              // why the model suggests this place
   createdAt                  DateTime             @default(now())
   updatedAt                  DateTime             @updatedAt
   facet                      Facet                @relation(fields: [facetId], references: [id], onDelete: Cascade)

@@ -12,6 +12,7 @@ import {
   isExcluded,
   isIncluded,
   isPending,
+  readyForFullText,
   missesPdf,
   needsPdf,
   needsReview,
@@ -272,7 +273,6 @@ export function useSourcesPage() {
           venue: suggestion.venue,
           doi: suggestion.doi,
           publicationDate: suggestion.publicationDate,
-          status: "ANALYZED",
         }),
       });
       setSuggestions((s) => {
@@ -336,6 +336,7 @@ export function useSourcesPage() {
           // Matches what the batch actually runs on: excluded sources are skipped
           missing_pdf: study.sources.filter(missesPdf).length,
           pending: study.sources.filter(isPending).length,
+          full_text: study.sources.filter(readyForFullText).length,
           analyzing: study.sources.filter(isAnalyzing).length,
           included: study.sources.filter(isIncluded).length,
           excluded: study.sources.filter(isExcluded).length,
@@ -349,6 +350,7 @@ export function useSourcesPage() {
           needs_pdf: 0,
           missing_pdf: 0,
           pending: 0,
+          full_text: 0,
           analyzing: 0,
           included: 0,
           excluded: 0,

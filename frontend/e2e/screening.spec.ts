@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { createStudyWithCriteria, addSourceViaAPI } from "./helpers";
+import {
+  addKeptPaperWithPdf,
+  addSourceViaAPI,
+  createStudyViaAPI,
+  createStudyWithCriteria,
+} from "./helpers";
 
 test.describe("Screening", () => {
   test("view source detail and see analysis results", async ({
@@ -26,8 +31,8 @@ test.describe("Screening", () => {
     ).toBeVisible();
     await expect(page.getByText("Smith, J.")).toBeVisible();
 
-    // The source should show as PENDING initially
-    await expect(page.getByText("PENDING").first()).toBeVisible();
+    // A paper added by hand waits for a person to check its metadata
+    await expect(page.getByText("Metadata to check").first()).toBeVisible();
   });
 
   test("source list shows sources with correct status", async ({
@@ -114,23 +119,55 @@ test.describe("Screening", () => {
     await expect(page.getByRole("button", { name: /Status/ })).toBeVisible();
   });
 
-  test("manual inclusion decision can be set", async ({ page, request }) => {
-    const study = await createStudyWithCriteria(
-      request,
-      "Manual Decision Test",
-    );
+  test("a person includes a paper, and the page says so", async ({ page, request }) => {
+    const study = await createStudyWithCriteria(request, "Manual Decision Test");
     const source = await addSourceViaAPI(request, study.id, {
       title: "Paper for Manual Decision",
       abstract: "A paper that will be manually included.",
     });
 
-    // Navigate to source detail
     await page.goto(`/studies/${study.id}/sources/${source.id}`);
-    await expect(
-      page.getByText("Paper for Manual Decision"),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "Decide" }).click();
+    await page.getByText("Include it").click();
+    await page.getByRole("button", { name: "Save" }).click();
 
-    // Look for the status indicator - source should be PENDING
-    await expect(page.getByText("PENDING").first()).toBeVisible();
+    await expect(page.getByText(/A person set the status to Included/)).toBeVisible();
+    await page.goto(`/studies/${study.id}/sources?filter=included`);
+    await expect(page.getByText("Paper for Manual Decision")).toBeVisible();
+  });
+
+  test("kept papers are screened on their full text, also after the page is left", async ({
+    page,
+    request,
+  }) => {
+    // The made-up models say yes to every question, so only questions that keep a paper
+    const study = await createStudyViaAPI(request, "Full Text Test");
+    await request.post(`/api/studies/${study.id}/parameters`, {
+      data: {
+        inclusionCriteria: [{ criterion: "The agent plans over many steps", order: 0 }],
+        exclusionCriteria: [],
+      },
+    });
+    const paper = await addKeptPaperWithPdf(request, study.id, "Planning With Two Halves");
+
+    await page.goto(`/studies/${study.id}/sources`);
+    await page.getByRole("button", { name: "Batch Actions" }).click();
+    await page.getByRole("menuitem", { name: "Screen the full texts (1)" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Start" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goto("/studies");
+
+    await expect
+      .poll(
+        async () => {
+          const response = await request.get(`/api/studies/${study.id}/sources/${paper.id}`);
+          const { data } = await response.json();
+          return [data.status, data.fullTextVerdict];
+        },
+        { timeout: 60_000 },
+      )
+      .toEqual(["INCLUDED", "INCLUDE"]);
+    await page.goto(`/studies/${study.id}/sources?filter=included`);
+    await expect(page.getByText("Planning With Two Halves")).toBeVisible();
   });
 });

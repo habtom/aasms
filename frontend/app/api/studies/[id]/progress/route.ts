@@ -1,59 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { failure } from "@/lib/api-utils/failure";
+import { studyProgress } from "@/lib/services/study/progress-service";
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+/** How far the study is, step by step, and what comes next. */
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { id: studyId } = await params;
-
-    // Count sources by status
-    const [
-      totalSources,
-      includedSources,
-      excludedSources,
-      classifiedSources,
-      sourcesWithPdf,
-      sourcesNeedingPdf,
-      pendingSources,
-    ] = await Promise.all([
-      prisma.source.count({ where: { studyId } }),
-      prisma.source.count({
-        where: { studyId, finalDecision: "INCLUDE" },
-      }),
-      // An exclusion is marked by either field (see summary-service)
-      prisma.source.count({
-        where: { studyId, OR: [{ finalDecision: "EXCLUDE" }, { status: "EXCLUDED" }] },
-      }),
-      prisma.source.count({
-        where: { studyId, status: "CLASSIFIED" },
-      }),
-      prisma.source.count({
-        where: { studyId, hasPdf: true },
-      }),
-      prisma.source.count({
-        where: { studyId, needsPdf: true },
-      }),
-      prisma.source.count({
-        where: { studyId, status: "PENDING" },
-      }),
-    ]);
-
-    // Analyzed sources = included + excluded (screened)
-    const analyzedSources = includedSources + excludedSources;
-
-    return NextResponse.json({
-      data: {
-        totalSources,
-        sourcesWithPdf,
-        sourcesNeedingPdf,
-        pendingSources,
-        analyzedSources,
-        includedSources,
-        excludedSources,
-        classifiedSources,
-      },
-    });
+    const steps = await studyProgress((await params).id);
+    if (!steps) return NextResponse.json({ error: "Study not found" }, { status: 404 });
+    return NextResponse.json({ steps });
   } catch (error) {
-    console.error("Error getting progress data:", error);
-    return NextResponse.json({ error: "Failed to get progress data" }, { status: 500 });
+    return failure(error, "The study's progress could not be worked out");
   }
 }

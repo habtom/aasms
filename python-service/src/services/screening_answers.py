@@ -29,7 +29,15 @@ ANSWER_SCHEMA: dict[str, Any] = {
 ALL_ANSWERS_SCHEMA: dict[str, Any] = {"evaluations": [{"id": "string", **ANSWER_SCHEMA}]}
 
 # Fields of a paper a quote may come from
-_QUOTABLE = ("title", "abstract", "venue", "publication_date", "content_excerpt", "content")
+_QUOTABLE = (
+    "title",
+    "abstract",
+    "keywords",
+    "venue",
+    "publication_date",
+    "content_excerpt",
+    "content",
+)
 # A text longer than this many words is only searched for the exact words of a quote
 _NEAR_MATCH_MAX_WORDS = 3000
 

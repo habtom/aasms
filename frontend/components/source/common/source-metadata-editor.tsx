@@ -37,7 +37,6 @@ const metadataSchema = z.object({
   abstract: z.string().optional(),
   keywords: z.array(z.string()).optional(),
   sourceCategory: z.enum(["FORMAL", "GREY"]),
-  status: z.string().optional(),
 });
 
 type MetadataInput = z.infer<typeof metadataSchema>;
@@ -112,7 +111,6 @@ export function SourceMetadataEditor({
       abstract: source.abstract || "",
       keywords: source.keywords,
       sourceCategory: source.sourceCategory as "FORMAL" | "GREY",
-      status: source.status,
     },
   });
 
@@ -149,15 +147,12 @@ export function SourceMetadataEditor({
     setKeywords(keywords.filter((k) => k !== keyword));
   };
 
-  const onSubmit = ({ status, ...data }: MetadataInput) => {
+  const onSubmit = (data: MetadataInput) => {
     const authorsData = authors.filter((a) => a.trim() !== "");
     updateMutation.mutate({
       ...data,
       authors: authorsData.length > 0 ? authorsData : undefined,
       keywords,
-      // Only a status the person changed is their decision. The one the form opened with
-      // may be out of date by now, after a screening for example
-      ...(form.formState.dirtyFields.status && { status }),
     });
   };
 
@@ -299,43 +294,6 @@ export function SourceMetadataEditor({
                       <SelectContent>
                         <SelectItem value="FORMAL">Formal (Academic, peer-reviewed)</SelectItem>
                         <SelectItem value="GREY">Grey (Reports, blogs, white papers)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="status"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Status</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select status" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="PENDING">Pending</SelectItem>
-                        <SelectItem value="ANALYZING">Analyzing</SelectItem>
-                        <SelectItem value="ANALYZED">Analyzed</SelectItem>
-                        <SelectItem value="INCLUDED">Included</SelectItem>
-                        <SelectItem value="EXCLUDED">Excluded</SelectItem>
-                        <SelectItem value="NEEDS_REVIEW">Needs Review</SelectItem>
-                        <SelectItem value="EXTRACTING_METADATA">Extracting Metadata</SelectItem>
-                        <SelectItem value="PENDING_METADATA">Pending Metadata</SelectItem>
-                        <SelectItem value="READY_FOR_ANALYSIS">Ready for Analysis</SelectItem>
-                        <SelectItem value="ANALYZING_INCLUSION">Analyzing Inclusion</SelectItem>
-                        <SelectItem value="ANALYZING_CLASSIFICATION">
-                          Analyzing Classification
-                        </SelectItem>
-                        <SelectItem value="CLASSIFIED">Classified</SelectItem>
-                        <SelectItem value="READY_FOR_CLASSIFICATION">
-                          Ready for Classification
-                        </SelectItem>
-                        <SelectItem value="CLASSIFYING">Classifying</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />

@@ -112,32 +112,27 @@ describe("papers for the estimate", () => {
     ]);
   });
 
-  it("takes every pending paper for the full text, with the PDF still unread", async () => {
+  it("takes the papers whose text is there for the full text, with the PDF still unread", async () => {
+    const paper = {
+      authors: [],
+      abstract: "A",
+      venue: null,
+      doi: null,
+      publicationDate: null,
+      status: "PENDING",
+      finalDecision: null,
+      needsPdf: false,
+      hasPdf: false,
+      storagePath: null,
+      metadataChosen: null,
+      metadataParsed: null,
+      metadataExtension: null,
+    };
     mockPrisma.source.findMany.mockResolvedValue([
-      {
-        title: "With PDF",
-        authors: [],
-        abstract: "A",
-        venue: null,
-        doi: null,
-        publicationDate: null,
-        storagePath: "study-1/s1.pdf",
-        metadataChosen: null,
-        metadataParsed: null,
-        metadataExtension: null,
-      },
-      {
-        title: "Without",
-        authors: [],
-        abstract: "B",
-        venue: null,
-        doi: null,
-        publicationDate: null,
-        storagePath: null,
-        metadataChosen: { content_excerpt: "twelve chars" },
-        metadataParsed: null,
-        metadataExtension: null,
-      },
+      { ...paper, title: "With PDF", hasPdf: true, storagePath: "study-1/s1.pdf" },
+      { ...paper, title: "Web page", storagePath: "study-1/s2.html" },
+      { ...paper, title: "Abstract only" },
+      { ...paper, title: "Needs its PDF", needsPdf: true },
     ]);
 
     const papers = await papersForEstimate("study-1", "FULL_TEXT");
@@ -146,72 +141,9 @@ describe("papers for the estimate", () => {
       studyId: "study-1",
       status: "PENDING",
     });
+    expect(papers).toHaveLength(2);
     expect(papers[0]).toMatchObject({ title: "With PDF", has_pdf: true, text_chars: null });
-    expect(papers[1]).toMatchObject({ title: "Without", has_pdf: false, text_chars: 12 });
-  });
-});
-
-describe("estimateScreening", () => {
-  const fetchMock = vi.fn();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubGlobal("fetch", fetchMock);
-    mockPrisma.study.findUnique.mockResolvedValue({
-      researchQuestions: [{ question: "RQ1" }],
-      parameters: {
-        inclusionCriteria: [{ criterion: "IC1" }],
-        exclusionCriteria: [{ criterion: "EC1" }],
-      },
-    });
-    mockPrisma.source.findMany.mockResolvedValue([
-      { title: "T", abstract: "A", venue: null, publicationDate: null },
-    ]);
-    mockPrisma.screeningRun.findMany.mockResolvedValue([run()]);
-    mockVersion.fetchScreeningConfig.mockResolvedValue(config);
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("asks the python service with the papers, criteria and history", async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ papers: 1, calls: 4 })));
-
-    const estimate = await estimateScreening("study-1", "SCREENING", ["s1"]);
-
-    expect(estimate).toEqual({ papers: 1, calls: 4 });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toMatch(/\/api\/screening-estimate$/);
-    const body = JSON.parse(init.body);
-    expect(body).toMatchObject({
-      stage: "screening",
-      papers: [{ title: "T", abstract: "A", venue: null, publication_date: null }],
-      research_questions: ["RQ1"],
-      inclusion_criteria: ["IC1"],
-      exclusion_criteria: ["EC1"],
-    });
-    expect(body.measured).toHaveLength(2);
-    expect(body.measured_seconds_per_paper).toBeCloseTo(12);
-    // Only finished runs of the same stage
-    expect(mockPrisma.screeningRun.findMany.mock.calls[0][0].where).toEqual({
-      stage: "SCREENING",
-      status: "FINISHED",
-    });
-  });
-
-  it("fails clearly without the study or the python service", async () => {
-    mockPrisma.study.findUnique.mockResolvedValueOnce(null);
-    await expect(estimateScreening("nope", "SCREENING", ["s1"])).rejects.toMatchObject({
-      status: 404,
-    });
-
-    mockVersion.fetchScreeningConfig.mockResolvedValueOnce(null);
-    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toBeInstanceOf(
-      EstimateError,
-    );
-
-    fetchMock.mockResolvedValueOnce(new Response("down", { status: 500 }));
-    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toMatchObject({
-      status: 502,
-    });
+    // Neither is read yet: both count as the longest text
+    expect(papers[1]).toMatchObject({ title: "Web page", has_pdf: true, text_chars: null });
   });
 });

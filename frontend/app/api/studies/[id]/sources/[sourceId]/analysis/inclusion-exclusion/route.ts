@@ -46,7 +46,7 @@ export async function PUT(
 
     const source = await prisma.source.findFirst({
       where: { id: sourceId, studyId },
-      include: { analysis: { include: { classifications: true } } },
+      include: { analysis: true },
     });
 
     if (!source) {
@@ -71,7 +71,6 @@ export async function PUT(
             isUserEdited: true,
             editedFields,
           },
-          include: { classifications: true },
         })
       : await prisma.sourceAnalysis.create({
           data: {
@@ -87,11 +86,7 @@ export async function PUT(
             exclusionCriteria,
             isUserEdited: true,
             editedFields,
-            classifications: {
-              create: [],
-            },
           },
-          include: { classifications: true },
         });
 
     // Saving here is a person's decision: log it and settle the final decision

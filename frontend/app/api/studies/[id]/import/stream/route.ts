@@ -57,7 +57,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Never screen a paper twice at the same time, e.g. when a screening goes on after
     // its browser tab was closed and someone asks to screen the waiting papers again
-    const busy = new Set(liveScreeningRuns(studyId).flatMap((run) => run.sourceIds));
+    const busy = new Set(
+      liveScreeningRuns(studyId, Date.now(), "screening").flatMap((run) => run.sourceIds),
+    );
     const alreadyRunning = sources.filter((s) => busy.has(s.id)).length;
     if (alreadyRunning > 0) {
       return NextResponse.json(

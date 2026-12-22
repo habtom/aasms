@@ -164,33 +164,3 @@ export function inclusionOutcome(
   if (normalized.needsReview) return "review";
   return analysisVerdict(false, normalized.inclusionCriteria, normalized.exclusionCriteria);
 }
-
-const STATUS_AFTER: Record<
-  ScreeningOutcome,
-  "ANALYZING_CLASSIFICATION" | "EXCLUDED" | "NEEDS_REVIEW"
-> = {
-  include: "ANALYZING_CLASSIFICATION",
-  exclude: "EXCLUDED",
-  review: "NEEDS_REVIEW",
-};
-
-/**
- * Update source status after inclusion analysis: included papers go on to the
- * classification, excluded ones out, and those the votes left open to Needs review.
- */
-export async function updateSourceStatusAfterAnalysis(
-  sourceId: string,
-  outcome: ScreeningOutcome,
-  contextResponseId: string | null,
-) {
-  const newStatus = STATUS_AFTER[outcome];
-  await prisma.source.update({
-    where: { id: sourceId },
-    data: {
-      status: newStatus,
-      ...(contextResponseId ? { classificationThreadId: contextResponseId } : {}),
-    },
-  });
-  console.log(`[analysis] status -> ${newStatus}`, { sourceId });
-  return newStatus;
-}

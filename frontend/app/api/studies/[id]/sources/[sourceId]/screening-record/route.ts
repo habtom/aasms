@@ -16,7 +16,17 @@ export async function GET(
     const record = await paperRecord(studyId, sourceId, request.nextUrl.searchParams.get("run"));
     if (!record) return NextResponse.json({ error: "Paper not found" }, { status: 404 });
     if (request.nextUrl.searchParams.get("blind")) {
-      return NextResponse.json({ ...record, verdict: null, sentence: null, criteria: [] });
+      return NextResponse.json({
+        ...record,
+        verdict: null,
+        sentence: null,
+        criteria: [],
+        // The tool does not see them either: both decide on the same text
+        keywords: [],
+        // Either would tell that the paper has passed title and abstract
+        hasPdf: false,
+        onFullText: false,
+      });
     }
     return NextResponse.json(record);
   } catch (error) {

@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 /**
  * The groups the Sources page and the study overview sort papers into. Kept in one
  * place, so that a paper never counts as included on one page and as open on another.
@@ -11,15 +13,15 @@ export interface GroupedSource {
 }
 
 const PENDING_STATUSES = ["PENDING", "PENDING_METADATA", "EXTRACTING_METADATA"];
-const ANALYZING_STATUSES = [
-  "READY_FOR_ANALYSIS",
+const ANALYZING_STATUSES = ["READY_FOR_ANALYSIS", "ANALYZING", "ANALYZING_INCLUSION"];
+const INCLUDED_STATUSES = [
+  "ANALYZED",
+  "INCLUDED",
   "READY_FOR_CLASSIFICATION",
-  "ANALYZING",
-  "ANALYZING_INCLUSION",
   "ANALYZING_CLASSIFICATION",
   "CLASSIFYING",
-];
-const INCLUDED_STATUSES = ["ANALYZED", "INCLUDED", "CLASSIFIED"];
+  "CLASSIFIED",
+] as const;
 
 export const isExcluded = (s: GroupedSource) =>
   s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED";
@@ -29,15 +31,30 @@ export const needsReview = (s: GroupedSource) => s.status === "NEEDS_REVIEW" && 
 
 /** Settled as part of the study: decided, or past the full-text steps. */
 export const isIncluded = (s: GroupedSource) =>
-  s.finalDecision === "INCLUDE" || (!s.finalDecision && INCLUDED_STATUSES.includes(s.status));
+  !isExcluded(s) &&
+  (s.finalDecision === "INCLUDE" || (INCLUDED_STATUSES as readonly string[]).includes(s.status));
+
+/** The same two groups as conditions of a database query. */
+export const EXCLUDED_WHERE = {
+  OR: [{ finalDecision: "EXCLUDE" }, { status: "EXCLUDED" }],
+} satisfies Prisma.SourceWhereInput;
+export const INCLUDED_WHERE = {
+  status: { not: "EXCLUDED" },
+  OR: [
+    { finalDecision: "INCLUDE" },
+    { finalDecision: null, status: { in: [...INCLUDED_STATUSES] } },
+  ],
+} satisfies Prisma.SourceWhereInput;
+
+/** Not screened yet, or being screened. */
+export const isAnalyzing = (s: GroupedSource) => ANALYZING_STATUSES.includes(s.status);
 
 /** Kept by the title and abstract screening, but its PDF is missing. */
-export const needsPdf = (s: GroupedSource) => Boolean(s.needsPdf);
+export const needsPdf = (s: GroupedSource) =>
+  Boolean(s.needsPdf) && !isExcluded(s) && !isAnalyzing(s);
 
 /** Kept, with what the full-text step needs. */
 export const isPending = (s: GroupedSource) => PENDING_STATUSES.includes(s.status) && !s.needsPdf;
-
-export const isAnalyzing = (s: GroupedSource) => ANALYZING_STATUSES.includes(s.status);
 
 /**
  * Where a paper stands, in the words of the tabs and counts. A paper that passed the
@@ -57,11 +74,6 @@ export function statusWords(s: GroupedSource & { screeningVerdict?: string | nul
       return "Not screened yet";
     case "READY_FOR_ANALYSIS":
       return "Ready to screen";
-    case "READY_FOR_CLASSIFICATION":
-      return "Ready to classify";
-    case "ANALYZING_CLASSIFICATION":
-    case "CLASSIFYING":
-      return "Being classified";
     case "EXTRACTING_METADATA":
     case "PENDING_METADATA":
       return "Metadata to check";
@@ -69,6 +81,14 @@ export function statusWords(s: GroupedSource & { screeningVerdict?: string | nul
       return "Being analyzed";
   }
 }
+
+/** Whether there is more to read than the abstract: a stored PDF or web page. */
+export const hasText = (s: { hasPdf?: boolean | null; storagePath?: string | null }) =>
+  Boolean(s.storagePath) && (Boolean(s.hasPdf) || /\.(html|txt)$/i.test(s.storagePath!));
+
+/** Kept, and ready for the full-text screening. */
+export const readyForFullText = (s: GroupedSource & { storagePath?: string | null }) =>
+  s.status === "PENDING" && !s.finalDecision && !s.needsPdf && hasText(s);
 
 /** Papers a PDF is worth looking for: excluded ones are skipped. */
 export const missesPdf = (s: GroupedSource) => !s.hasPdf && !isExcluded(s);
