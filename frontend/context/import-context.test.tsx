@@ -12,11 +12,15 @@ vi.mock("sonner", () => ({ toast }));
 let context: ReturnType<typeof useImport>;
 let queryClient: QueryClient;
 
-/** The provider as the app mounts it, with a study loaded before the import. */
-function ImportProvider({ children }: { children: React.ReactNode }) {
+// Two studies loaded before the import
+beforeEach(() => {
   queryClient = new QueryClient();
   queryClient.setQueryData(["study", "study-1"], { sources: [] });
   queryClient.setQueryData(["study", "study-2"], { sources: [] });
+});
+
+/** The provider as the app mounts it. */
+function ImportProvider({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <Provider>{children}</Provider>

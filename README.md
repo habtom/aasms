@@ -649,7 +649,6 @@ OpenAlex needs a free key (`OPENALEX_API_KEY`); Semantic Scholar works without o
 Known issues:
 
 - [ ] Papers screened before the screening verdict was stored (December 2026) have none, so the exclusion check does not draw them
-- [ ] The code is not lint-clean yet, so linting is not part of the automatic tests
 - [ ] The Chrome extension cannot sign in, so it sends papers only to an installation on the same computer, not to a team server
 
 ---
@@ -659,13 +658,13 @@ Known issues:
 ### Running Tests
 
 ```bash
-# Frontend: unit tests (Vitest) and type check. Tests named *.db.test.ts run only when
+# Frontend: unit tests (Vitest), type check and lint. Tests named *.db.test.ts run only when
 # TEST_DATABASE_URL points to a migrated test database (they write to it and clean up).
-cd frontend && npm test && npx tsc --noEmit
+cd frontend && npm test && npx tsc --noEmit && npm run lint
 
 # Python service. Needs DATABASE_URL (from .env) but does not connect to it; three
 # export tests run only when TEST_DATABASE_URL points to a test database.
-cd python-service && uv run pytest
+cd python-service && uv run pytest && uv run ruff check src tests
 
 # Browser tests (Playwright). Needs `docker compose up -d`. Resets and uses its own
 # database sms_db_test, builds the app and starts both services with fake models.
@@ -676,7 +675,7 @@ cd frontend && npx playwright install chromium && npm run test:e2e
 cd frontend && E2E_BASE_URL=http://localhost:3000 npm run test:e2e
 ```
 
-GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema, and the tests that need a database run against it; and the whole app built and started in its containers, checked end to end and clicked through in a browser (among others a calibration from the criteria to two reviewers compared), with the sign-in gate in front turning away anyone not signed in.
+GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests, and both linters; the migrations, applied to an empty database and compared with the schema, and the tests that need a database run against it; and the whole app built and started in its containers, checked end to end and clicked through in a browser (among others a calibration from the criteria to two reviewers compared), with the sign-in gate in front turning away anyone not signed in.
 
 ### Changing the Database Schema
 
