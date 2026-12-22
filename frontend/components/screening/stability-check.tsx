@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
+import { kappaFigure } from "@/lib/agreement";
 import { getJson, sendJson } from "@/lib/client";
 import type { Rate } from "@/lib/evaluation";
 import {
@@ -273,7 +274,7 @@ export function StabilityCheck({ studyId }: { studyId: string }) {
                         agree on passed on or excluded; Cohen&apos;s kappa{" "}
                         {report.weightedKappa === null
                           ? "not defined"
-                          : report.weightedKappa.toFixed(2)}
+                          : kappaFigure(report.weightedKappa)}
                         , each half of the sample weighted by its share of the papers
                       </span>
                     </p>

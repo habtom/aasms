@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DifferenceList } from "@/components/screening/difference-list";
+import { kappaFigure } from "@/lib/agreement";
 import { getJson, RequestError, sendForm, sendJson } from "@/lib/client";
 import { HUMAN_DECISIONS, type HumanDecision, type Rate } from "@/lib/evaluation";
 import type { EvaluationData, RunComparison } from "@/lib/services/screening/evaluation-service";
@@ -127,7 +128,7 @@ function RunTable({
                 {share(run.evaluation.passedOnOfExcluded)}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {run.evaluation.kappa?.value.toFixed(2) ?? "n/a"}
+                {run.evaluation.kappa ? kappaFigure(run.evaluation.kappa.value) : "n/a"}
               </TableCell>
               <TableCell>
                 <Button
@@ -421,10 +422,10 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
               {evaluation.kappa ? (
                 <p>
                   <span className="text-xl font-semibold tabular-nums">
-                    {evaluation.kappa.value.toFixed(2)}
+                    {kappaFigure(evaluation.kappa.value)}
                   </span>{" "}
                   <span className="text-sm text-muted-foreground">
-                    (95% CI {evaluation.kappa.low.toFixed(2)} to {evaluation.kappa.high.toFixed(2)}
+                    (95% CI {kappaFigure(evaluation.kappa.low)} to {kappaFigure(evaluation.kappa.high)}
                     ), agreement {evaluation.agreement ? pct(evaluation.agreement.value) : "n/a"},
                     passed on or excluded
                   </span>

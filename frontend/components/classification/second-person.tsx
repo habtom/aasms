@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { kappaWord } from "@/lib/agreement";
+import { kappaFigure, kappaWord } from "@/lib/agreement";
 import { getJson, sendJson } from "@/lib/client";
 import { readerName, setReaderName, subscribeReaderName } from "@/lib/reader-name";
 import type { ClassificationOverview } from "@/lib/services/classification/overview";
@@ -253,13 +253,13 @@ function Row({
             <span className="text-muted-foreground">not defined: always the same answer</span>
           ) : (
             <>
-              <span className="tabular-nums">{value.toFixed(2)}</span>{" "}
+              <span className="tabular-nums">{kappaFigure(value)}</span>{" "}
               <span className="text-muted-foreground">
                 {kappaWord(value)}
                 {facet.multiple
                   ? ", pooled over the categories"
                   : facet.kappa &&
-                    ` (95% CI ${facet.kappa.low.toFixed(2)} to ${facet.kappa.high.toFixed(2)})`}
+                    ` (95% CI ${kappaFigure(facet.kappa.low)} to ${kappaFigure(facet.kappa.high)})`}
               </span>
             </>
           )}

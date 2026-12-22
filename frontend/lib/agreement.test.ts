@@ -3,6 +3,7 @@ import {
   agreementOf,
   applyRule,
   kappaOfTable,
+  kappaFigure,
   kappaWord,
   pairLetter,
   ruleOutcome,
@@ -58,6 +59,9 @@ describe("kappaOfTable", () => {
   });
 
   it("has a word for each range", () => {
+    // A hair below zero is zero, in figures and words
+    expect([-0.004, 0.004, -0.006, 1].map(kappaFigure)).toEqual(["0.00", "0.00", "-0.01", "1.00"]);
+    expect(kappaWord(-0.004)).toBe("slight");
     expect([-0.1, 0.1, 0.3, 0.5, 0.7, 0.9].map(kappaWord)).toEqual([
       "less than chance",
       "slight",

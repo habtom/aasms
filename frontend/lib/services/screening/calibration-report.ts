@@ -3,6 +3,7 @@
  * the paper: what ran, with which wording, and what came out. Numbers only; what they
  * mean for the study is for people to write.
  */
+import { kappaFigure } from "@/lib/agreement";
 import { prisma } from "@/lib/db";
 import {
   HUMAN_DECISIONS,
@@ -106,7 +107,7 @@ export function renderReport(input: ReportInput): string {
   line(`- Papers the tool excluded, which nobody has to read: ${rate(e.excludedByTool)}`);
   line(
     e.kappa
-      ? `- Cohen's kappa on passed on or excluded: ${e.kappa.value.toFixed(2)} (95% interval ${e.kappa.low.toFixed(2)} to ${e.kappa.high.toFixed(2)}); agreement ${rate(e.agreement)}`
+      ? `- Cohen's kappa on passed on or excluded: ${kappaFigure(e.kappa.value)} (95% interval ${kappaFigure(e.kappa.low)} to ${kappaFigure(e.kappa.high)}); agreement ${rate(e.agreement)}`
       : "- Cohen's kappa: not defined (one side said the same on every paper)",
   );
   line();
@@ -130,7 +131,7 @@ export function renderReport(input: ReportInput): string {
     line("|---|---:|---:|---|---|---:|---|");
     for (const r of input.runs) {
       line(
-        `| ${r.startedAt.slice(0, 16).replace("T", " ")} UTC | ${r.wording} | ${r.evaluation.compared} | ${rate(r.evaluation.recall)} | ${rate(r.evaluation.passedOnOfExcluded)} | ${r.evaluation.kappa?.value.toFixed(2) ?? "n/a"} | ${r.promptFingerprint ?? "unknown"} |`,
+        `| ${r.startedAt.slice(0, 16).replace("T", " ")} UTC | ${r.wording} | ${r.evaluation.compared} | ${rate(r.evaluation.recall)} | ${rate(r.evaluation.passedOnOfExcluded)} | ${r.evaluation.kappa ? kappaFigure(r.evaluation.kappa.value) : "n/a"} | ${r.promptFingerprint ?? "unknown"} |`,
       );
     }
     line();
@@ -246,7 +247,7 @@ export function renderReport(input: ReportInput): string {
     line(`- Same verdict (kept, review or excluded): ${rate(s.sameVerdict)}`);
     if (s.weightedAgreement !== null) {
       line(
-        `- Weighted to all screened papers: agreement ${pct(s.weightedAgreement)}, Cohen's kappa ${s.weightedKappa?.toFixed(2) ?? "not defined"}`,
+        `- Weighted to all screened papers: agreement ${pct(s.weightedAgreement)}, Cohen's kappa ${s.weightedKappa == null ? "not defined" : kappaFigure(s.weightedKappa)}`,
       );
     }
   }

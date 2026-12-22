@@ -262,6 +262,11 @@ export default function SourcesPage() {
                         All Stages
                       </a>
                     </DropdownMenuItem>
+                    <DropdownMenuItem asChild disabled={counts.all === 0}>
+                      <a href={`/api/studies/${studyId}/sources/export/votes?stage=all&runs=all`}>
+                        Every Run, with Votes since Replaced
+                      </a>
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Button variant="ghost" onClick={() => setIsEditMode(true)}>

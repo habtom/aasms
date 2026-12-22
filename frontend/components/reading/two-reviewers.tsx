@@ -27,6 +27,7 @@ import {
 import {
   CONSENSUS,
   DECISION_RULES,
+  kappaFigure,
   kappaWord,
   PAIR_LETTERS,
   PAIR_TEXT,
@@ -45,9 +46,9 @@ function KappaLine({ label, kappa }: { label: string; kappa: Kappa | null }) {
       <p className="text-xs text-muted-foreground">{label}</p>
       {kappa ? (
         <p>
-          <span className="text-xl font-semibold tabular-nums">{kappa.value.toFixed(2)}</span>{" "}
+          <span className="text-xl font-semibold tabular-nums">{kappaFigure(kappa.value)}</span>{" "}
           <span className="text-sm text-muted-foreground">
-            {kappaWord(kappa.value)} (95% CI {kappa.low.toFixed(2)} to {kappa.high.toFixed(2)})
+            {kappaWord(kappa.value)} (95% CI {kappaFigure(kappa.low)} to {kappaFigure(kappa.high)})
           </span>
         </p>
       ) : (

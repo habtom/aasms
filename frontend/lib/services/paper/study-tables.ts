@@ -5,7 +5,7 @@
  */
 import { prisma } from "@/lib/db";
 import { authorsInText } from "@/lib/author-names";
-import { kappaWord } from "@/lib/agreement";
+import { kappaFigure, kappaWord } from "@/lib/agreement";
 import { latexText, type PaperTable, type TableCell } from "@/lib/latex";
 import { PHASES } from "@/lib/method-checklist";
 import { criterionName } from "@/lib/plain-verdict";
@@ -204,8 +204,8 @@ async function reliabilityTable(studyId: string): Promise<PaperTable> {
       `${c.first}, ${c.second ?? "tool"}`,
       c.papers,
       `${pct(c.same, c.papers)}%`,
-      c.kappa.value.toFixed(2),
-      c.kappa.low === undefined ? "" : `${c.kappa.low.toFixed(2)} to ${c.kappa.high!.toFixed(2)}`,
+      kappaFigure(c.kappa.value),
+      c.kappa.low === undefined ? "" : `${kappaFigure(c.kappa.low)} to ${kappaFigure(c.kappa.high!)}`,
       kappaWord(c.kappa.value),
     ]),
     note:

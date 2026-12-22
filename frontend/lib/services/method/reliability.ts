@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { agreementOf, CONSENSUS, kappaWord, pairLetter } from "@/lib/agreement";
+import { agreementOf, CONSENSUS, kappaFigure, kappaWord, pairLetter } from "@/lib/agreement";
 import { evaluateScreening, type Kappa } from "@/lib/evaluation";
 import { classificationAgreement, STUDY } from "@/lib/services/classification/reference";
 
@@ -107,7 +107,7 @@ export async function reliability(studyId: string): Promise<Comparison[]> {
 
 /** "0.72 (substantial)", as a text reports a kappa. */
 export const kappaText = (kappa: { value: number }) =>
-  `${kappa.value.toFixed(2)} (${kappaWord(kappa.value)})`;
+  `${kappaFigure(kappa.value)} (${kappaWord(kappa.value)})`;
 
 /** Papers on which two people disagreed, and those settled in a discussion. */
 export async function disagreements(studyId: string) {

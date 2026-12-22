@@ -68,8 +68,13 @@ export function kappaOfTable(table: number[][]): Kappa | null {
   return { value, low: Math.max(-1, value - 1.96 * se), high: Math.min(1, value + 1.96 * se) };
 }
 
-/** The usual words for a kappa (Landis and Koch 1977). */
-export function kappaWord(value: number): string {
+/** Kappa with two decimals; one that rounds to zero is 0.00, never -0.00. */
+export const kappaFigure = (value: number): string =>
+  (Math.abs(value) < 0.005 ? 0 : value).toFixed(2);
+
+/** The usual words for a kappa (Landis and Koch 1977), for the figure as it is shown. */
+export function kappaWord(exact: number): string {
+  const value = Number(kappaFigure(exact));
   if (value < 0) return "less than chance";
   if (value <= 0.2) return "slight";
   if (value <= 0.4) return "fair";

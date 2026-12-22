@@ -3,6 +3,7 @@
  * was done as far as the tool can see it, and figures to discuss validity with. An action
  * without a line here is one that only the people of the study can know about.
  */
+import { kappaFigure } from "@/lib/agreement";
 import { prisma } from "@/lib/db";
 import { RESEARCH_TYPE } from "@/lib/research-type";
 import { INCLUDED_WHERE } from "@/lib/source-groups";
@@ -27,7 +28,7 @@ const agreementLine = (c: Comparison) =>
 /** "kappa 0.61 to 0.85" over several comparisons; the table of agreement has each. */
 const kappaRange = (list: Comparison[]) => {
   const values = list.map((c) => c.kappa.value).sort((a, b) => a - b);
-  const [low, high] = [values[0].toFixed(2), values.at(-1)!.toFixed(2)];
+  const [low, high] = [kappaFigure(values[0]), kappaFigure(values.at(-1)!)];
   return low === high ? `kappa ${kappaText(list[0].kappa)}` : `kappa ${low} to ${high}`;
 };
 /** Who was compared, each pair once. */
