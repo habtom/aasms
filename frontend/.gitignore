@@ -42,3 +42,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# PDFs that an earlier version of the app kept here: papers under their publishers' copyright
+/data/
