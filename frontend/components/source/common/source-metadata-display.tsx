@@ -239,7 +239,7 @@ export function SourceMetadataView({ source, marks = [] }: SourceMetadataViewPro
         <div className="border-t pt-4">
           <p className="text-sm font-medium mb-2">Keywords</p>
           <div className="flex flex-wrap gap-2">
-            {source.keywords.map((keyword) => (
+            {[...new Set(source.keywords)].map((keyword) => (
               <Badge key={keyword} variant="secondary">
                 <Tag className="h-3 w-3 mr-1" />
                 {keyword}

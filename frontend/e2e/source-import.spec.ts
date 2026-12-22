@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { createStudyViaAPI } from "./helpers";
+import { createStudyViaAPI, createStudyWithCriteria } from "./helpers";
 import path from "path";
 
 test.describe("Source Import", () => {
@@ -7,7 +7,7 @@ test.describe("Source Import", () => {
     page,
     request,
   }) => {
-    const study = await createStudyViaAPI(request, "Import Test Study");
+    const study = await createStudyWithCriteria(request, "Import Test Study");
 
     // Navigate to add source page
     await page.goto(`/studies/${study.id}/sources`);
@@ -62,6 +62,28 @@ test.describe("Source Import", () => {
     // Navigate to sources list and verify sources are there
     await page.getByRole("button", { name: "View Results" }).click();
     await expect(page).toHaveURL(new RegExp(`/studies/${study.id}/sources`));
+  });
+
+  test("papers of a study without criteria wait for them", async ({ page, request }) => {
+    const study = await createStudyViaAPI(request, "No Criteria Yet");
+    await page.goto(`/studies/${study.id}/sources/add`);
+    await page.getByText("Bulk Upload").click();
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name: /ACM Digital Library/ }).click();
+    const fixture = path.join(__dirname, "fixtures", "sample.bib");
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await page.getByRole("button", { name: /Preview Sources/ }).click();
+    await page.getByLabel(/Fetch PDFs automatically/).uncheck();
+    await page.getByRole("button", { name: "Start Import" }).click();
+    await expect(page.getByText(/no inclusion or exclusion criteria yet/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole("button", { name: "Screen now" })).toBeDisabled();
+    await page.getByRole("button", { name: "Later" }).click();
+
+    await page.goto(`/studies/${study.id}`);
+    await expect(page.getByTestId("step-collect")).toContainText("3 papers");
+    await expect(page.getByTestId("step-abstract")).toContainText("0 of 3 papers decided");
   });
 
   test("add a single source via manual entry", async ({ page, request }) => {

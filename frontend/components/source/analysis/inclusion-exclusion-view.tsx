@@ -474,11 +474,11 @@ const VotingSummaryBanner = ({ summary }: { summary: VotingSummary }) => {
           className={cn("h-5 w-5 mr-2", isHighAgreement ? "text-blue-600" : "text-amber-600")}
         />
         <div className="flex -space-x-2">
-          {summary.providersUsed.map((provider) => {
+          {summary.providersUsed.map((provider, i) => {
             const config = getProviderConfig(provider);
             return (
               <div
-                key={provider}
+                key={`${provider}-${i}`}
                 className={cn(
                   "w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border-2 border-white",
                   config.bg,

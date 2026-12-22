@@ -151,6 +151,15 @@ describe("ParametersPage", () => {
     expect(button(/Save Selection Criteria/).disabled).toBe(false);
   });
 
+  it("warns of two criteria with the same name", async () => {
+    await open();
+    await click(button(/Add Exclusion Criterion/));
+    await type("Enter exclusion criterion 1", "I1: An editorial");
+    expect(page.textContent).toContain("Two criteria are called I1.");
+    await type("Enter exclusion criterion 1", "An editorial");
+    expect(page.textContent).not.toContain("Two criteria are called");
+  });
+
   it("drops empty lines when saving, and says why a save failed", async () => {
     await open();
     await click(button(/Add Inclusion Criterion/));

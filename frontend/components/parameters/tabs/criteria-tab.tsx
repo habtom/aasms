@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AlertTriangle } from "lucide-react";
 import { CriteriaEditor, Criterion } from "@/components/parameters/criteria-editor";
 import { getJson } from "@/lib/client";
+import { criterionName } from "@/lib/plain-verdict";
 import type { TabSave } from "@/hooks/use-parameters-form";
 import { SaveButton, SaveError } from "./save-button";
 
@@ -34,8 +35,23 @@ export function CriteriaTab({
     queryKey: ["screening-runs", studyId],
     queryFn: () => getJson<{ criteriaChanged: boolean }>(`/api/studies/${studyId}/screening-runs`),
   });
+  // Reasons, votes and tables tell the criteria apart by these names
+  const names = [
+    ...inclusionCriteria.map((c, i) => criterionName(c.criterion, "I", i).label),
+    ...exclusionCriteria.map((c, i) => criterionName(c.criterion, "E", i).label),
+  ];
+  const twice = names.find((name, i) => names.indexOf(name) !== i);
   return (
     <>
+      {twice && (
+        <div className="mb-4 flex max-w-6xl items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            Two criteria are called {twice}. The reasons, votes and tables tell criteria apart by
+            their names: give each its own, or leave the names out of the text.
+          </p>
+        </div>
+      )}
       {data?.criteriaChanged && !save.hasChanges && (
         <div className="mb-4 flex max-w-6xl items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
