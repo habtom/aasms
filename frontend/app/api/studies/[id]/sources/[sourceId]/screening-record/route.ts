@@ -3,7 +3,9 @@ import { paperRecord } from "@/lib/services/screening/paper-record";
 
 /**
  * One paper with the criteria of its title and abstract screening and every vote on
- * them, for reading it again: of the latest screening, or of the run in ?run=.
+ * them, for reading it again: of the latest screening, or of the run in ?run=. With
+ * ?blind=1 only the paper itself, for a person who decides without knowing the tool's
+ * verdict: it is not sent at all.
  */
 export async function GET(
   request: NextRequest,
@@ -13,6 +15,9 @@ export async function GET(
     const { id: studyId, sourceId } = await params;
     const record = await paperRecord(studyId, sourceId, request.nextUrl.searchParams.get("run"));
     if (!record) return NextResponse.json({ error: "Paper not found" }, { status: 404 });
+    if (request.nextUrl.searchParams.get("blind")) {
+      return NextResponse.json({ ...record, verdict: null, sentence: null, criteria: [] });
+    }
     return NextResponse.json(record);
   } catch (error) {
     console.error("Error loading a screening record:", error);

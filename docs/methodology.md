@@ -136,7 +136,8 @@ The SMS Assistant platform implements the above methodology as follows:
 | Search strategy documentation | Parameters → Search Protocol tab |
 | Source import | Bulk import (IEEE, ACM, SCOPUS), PDF upload, URL import, Chrome extension |
 | Screening | AI-powered inclusion/exclusion with per-criterion analysis |
-| Multi-reviewer agreement | Multi-LLM voting (Claude, OpenAI and Gemini answer yes, no or unclear on every criterion, each with a quote; more than half decide) |
+| Pilot of the criteria | Screen a pilot file, compare with a person, note why they differ, change the wording, screen again, compare the runs |
+| Several reviewers | People read the same random set on their own in the app; cases A to F, Cohen's kappa and decision rules after Petersen et al. (2015). In the screening itself, Claude, OpenAI and Gemini answer yes, no or unclear on every criterion, each with a quote, and more than half decide |
 | Classification scheme | Parameters → Classification tab (CLOSED, OPEN, OPEN_CODED facets) |
 | Keywording / open coding | Coding Wizard for emergent categories |
 | Frequency analysis | Analysis → Distributions tab |

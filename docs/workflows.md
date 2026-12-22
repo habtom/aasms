@@ -60,11 +60,14 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening | ✅ | Sources page banner |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
 | Batch screening (full text) | Screen all pending sources with progress, on the PDF where stored | ✅ | Source list → "Screen All Pending" button |
-| Manual decision | A person's status change is logged apart from the tool's verdict | ✅ | Source detail |
+| Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; Source detail |
+| Papers the tool left open | Read one by one with what each model said and quoted; include, uncertain or excluded by a criterion, one key each | ✅ | Read papers |
+| Two people on their own | The same random set for every reviewer, read without the tool's verdict or anyone else's decisions | ✅ | Read papers → Reviewers |
+| Inter-rater agreement between two people | The cases A to F and Cohen's kappa; disagreements discussed on their own page; decision rules "most inclusive" and "discuss disagreements" (Petersen et al. 2015, Table 6) | ✅ | Read papers → Two reviewers compared |
 | Check of the exclusions | Seeded 10% draw of the agreed exclusions per import, read by a person; all of the import when one should have been kept | ✅ | Sources → Exclusion check tab |
-| Tool against a person | Recall, precision, agreement and Cohen's kappa with 95% intervals against a person's own decisions | ✅ | Screening page |
+| Tool against a person | Recall, precision, agreement and Cohen's kappa with 95% intervals against a person's own decisions; every difference with the quotes, to note its cause | ✅ | Screening page |
+| Pilot the wording of the criteria | Screen the same papers again after a change; every run's results stay and are compared with the same person; report for the protocol | ✅ | Screening page → Screen again, By run |
 | Stability of the screening | A seeded sample (half passed on, half excluded) screened once more; agreement, weighted kappa, changes by criterion and by model | ✅ | Screening page → Stability check |
-| Inter-rater agreement between two people | Only the tool against one person so far | ⚠️ Partial | Screening page |
 | PRISMA flow diagram | Counts per stage, the excluded papers by their first exclusion reason, PNG export | ✅ | Analysis → Overview |
 | Every vote as data | One row per vote with model, quote, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
 
@@ -125,13 +128,10 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 ### 2. Grey Literature Quality Assessment
 **Priority: Low.** The methodology recommends assessing GL quality using tiered criteria (authority, methodology, objectivity, date). This could be a simple quality score field on sources imported via URL, or an automated LLM-based assessment.
 
-### 3. Agreement Between Two People
-**Priority: Medium.** The Screening page measures the tool against one person's decisions (recall, precision, kappa), and the stability check measures the tool against itself. Agreement between two people screening the same papers, and blinded double screening inside the app, are not there yet; today the second person's decisions come in as a CSV.
+### 3. Accounts and Roles
+**Priority: Low.** On a team server, every ORCID iD on the list can do everything. Roles (who may screen, who may change the criteria, who may not see another reviewer's decisions) would need accounts inside the app.
 
-### 4. Accounts and Roles
-**Priority: Low.** On a team server, every ORCID iD on the list can do everything. Roles (who may screen, who may change the criteria) would need accounts inside the app.
-
-### 5. Local Models
+### 4. Local Models
 **Priority: Low, planned.** Open models served on the team's own hardware (for example at the LRZ) as a fourth voter or in place of a provider. Also a prompt and model change, with the same timing rule.
 
 ---
@@ -143,7 +143,8 @@ These are the end-to-end workflows that the E2E tests verify:
 1. **Study Lifecycle**: Create study → configure parameters → verify overview
 2. **Source Import**: Import BibTeX file → review preview → confirm the cost and time → verify in list
 3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
-4. **Classification**: View included source → trigger classification → see facet results → batch classify
-5. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
+4. **Calibration**: Write criteria → import and screen a pilot file → compare with a person → note why they differ → change the criteria, screen again, compare the runs → two reviewers read the papers, are compared, and a decision rule is applied
+5. **Classification**: View included source → trigger classification → see facet results → batch classify
+6. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
 
 The CI also starts the whole app in its containers and checks it end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

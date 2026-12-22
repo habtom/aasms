@@ -4,6 +4,16 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -167,20 +177,30 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
     },
   });
 
+  // Decisions made in the app are not overwritten by a file without asking
+  const [overwrite, setOverwrite] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+
   const upload = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (replace: boolean) => {
       const form = new FormData();
       form.append("file", file as File);
       form.append("rater", name);
+      if (replace) form.append("replace", "true");
       const res = await fetch(`/api/studies/${studyId}/reference-decisions`, {
         method: "POST",
         body: form,
       });
       const body = await res.json().catch(() => ({}));
+      if (res.status === 409 && body.inApp) {
+        setOverwrite(body.error);
+        return null;
+      }
       if (!res.ok) throw new Error(body.error || "Upload failed");
       return body as UploadReport;
     },
     onSuccess: (result) => {
+      if (!result) return;
       setReport(result);
       setRater(result.rater);
       queryClient.invalidateQueries({ queryKey: ["evaluation", studyId] });
@@ -244,7 +264,7 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <Button disabled={!file || upload.isPending} onClick={() => upload.mutate()}>
+        <Button disabled={!file || upload.isPending} onClick={() => upload.mutate(false)}>
           {upload.isPending ? (
             <Loader2 className="h-4 w-4 mr-1 animate-spin" />
           ) : (
@@ -254,8 +274,9 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
         </Button>
         <p className="w-full text-xs text-muted-foreground">
           A CSV with a DOI or Title column and a Decision column: include, exclude or uncertain
-          (kept, yes, 1 and unclear work too). Comma or semicolon separated. Papers are found by
-          DOI, otherwise by title. A new upload under the same name replaces the earlier one.
+          (kept, yes, 1 and unclear work too). Reason and Note columns are read if they are there.
+          Comma or semicolon separated. Papers are found by DOI, otherwise by title. A new upload
+          under the same name replaces the earlier one; what you noted about differences stays.
         </p>
       </div>
 
@@ -290,6 +311,39 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
           )}
         </div>
       )}
+
+      <AlertDialog open={overwrite !== null} onOpenChange={(open) => !open && setOverwrite(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace the decisions made in the app?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {overwrite} To keep both, cancel and upload the file under another name.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => upload.mutate(true)}>Replace</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={removing} onOpenChange={setRemoving}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove the decisions of {current}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              All of {current}&apos;s decisions in this study go, whether uploaded or made in the
+              app, and with them what was noted about differences. This cannot be undone; download
+              &quot;Per paper (CSV)&quot; first to keep a copy.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => current && remove.mutate(current)}>
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {isLoading ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -332,9 +386,7 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
               variant="ghost"
               size="sm"
               disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm(`Remove the decisions of ${current}?`)) remove.mutate(current);
-              }}
+              onClick={() => setRemoving(true)}
             >
               Remove these decisions
             </Button>

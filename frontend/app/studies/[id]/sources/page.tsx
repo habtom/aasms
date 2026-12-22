@@ -425,6 +425,19 @@ export default function SourcesPage() {
                 )}
               </div>
 
+              {tab === "review" && counts.review > 0 && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  <span>
+                    The tool left these papers to you: at least one criterion stayed open on each.
+                  </span>
+                  <Button asChild size="sm">
+                    <Link href={`/studies/${studyId}/read/papers?open=1`}>
+                      Read them one by one
+                    </Link>
+                  </Button>
+                </div>
+              )}
+
               {/* Search + year range and split-vote filters */}
               <div className="flex flex-wrap gap-2 mb-4">
                 <div className="relative flex-1 min-w-64">

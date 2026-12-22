@@ -3,10 +3,12 @@
  *
  * Each excluded paper counts once, under the first criterion that excluded it in the
  * order I1, I2, ..., E1, E2, ... (an inclusion criterion found not met, or an exclusion
- * criterion found met; undecided criteria exclude nothing). Papers a person excluded
- * where the stored analysis rules nothing out count as "Excluded by a person", and
- * papers without any analysis as "No reason recorded". The reasons come from each
- * paper's stored analysis: the full-text one where it ran, else the screening's.
+ * criterion found met; undecided criteria exclude nothing). A paper a person excluded
+ * naming a criterion counts under that criterion. Papers a person excluded without
+ * naming one, where the stored analysis rules nothing out, count as "Excluded by a
+ * person", and papers without any analysis as "No reason recorded". The other reasons
+ * come from each paper's stored analysis: the full-text one where it ran, else the
+ * screening's.
  */
 import { prisma } from "@/lib/db";
 import { criterionName } from "@/lib/plain-verdict";
@@ -23,6 +25,8 @@ export interface ExclusionReasonRow {
   text: string | null;
   /** The status a person last set on the paper, if any */
   personStatus: string | null;
+  /** The criterion the person named for it, e.g. "I2" */
+  personReason?: string | null;
 }
 
 export interface StudyCriteria {
@@ -78,9 +82,26 @@ export function groupExclusionReasons(
   };
   const byRank = (a: ExclusionReason, b: ExclusionReason) => rank.get(a)! - rank.get(b)!;
 
+  // The current criteria by their short name, for the reasons people give
+  const byLabel = new Map<string, ExclusionReasonRow>();
+  for (const kind of ["I", "E"] as const) {
+    (kind === "I" ? criteria.inclusion : criteria.exclusion).forEach((text, i) => {
+      const row = { sourceId: "", kind, ord: i + 1, text, personStatus: null };
+      byLabel.set(criterionName(text, kind, i).label, row);
+    });
+  }
+
   let person = 0;
   let none = 0;
   for (const list of bySource.values()) {
+    const named =
+      list[0].personStatus === "EXCLUDED" ? byLabel.get(list[0].personReason ?? "") : undefined;
+    if (named) {
+      const reason = reasonFor(named);
+      reason.papers++;
+      reason.excludedBy++;
+      continue;
+    }
     const excluding = [
       ...new Set(
         list.filter((row) => row.kind === "I" || row.kind === "E").map((row) => reasonFor(row)),
@@ -116,7 +137,9 @@ export async function exclusionReasonRows(studyId: string): Promise<ExclusionRea
            x.ord::int AS ord,
            x.text AS text,
            (SELECT p."toStatus"::text FROM "PersonDecision" p
-             WHERE p."sourceId" = s.id ORDER BY p."createdAt" DESC LIMIT 1) AS "personStatus"
+             WHERE p."sourceId" = s.id ORDER BY p."createdAt" DESC LIMIT 1) AS "personStatus",
+           (SELECT p.reason FROM "PersonDecision" p
+             WHERE p."sourceId" = s.id ORDER BY p."createdAt" DESC LIMIT 1) AS "personReason"
     FROM "Source" s
     LEFT JOIN "SourceAnalysis" a ON a."sourceId" = s.id
     LEFT JOIN LATERAL (

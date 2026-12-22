@@ -419,6 +419,8 @@ model PersonDecision {
   sourceId   String
   fromStatus SourceStatus?
   toStatus   SourceStatus
+  reason     String?       // the criterion the person names for it, e.g. "I2"
+  note       String?
   decidedBy  String?       // ORCID iD of the person, on a server with sign-in
   createdAt  DateTime      @default(now())
   source     Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)

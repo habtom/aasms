@@ -45,6 +45,25 @@ describe("groupExclusionReasons", () => {
     ]);
   });
 
+  it("counts a paper under the criterion the person named, whatever the models said", () => {
+    const { reasons } = groupExclusionReasons(
+      [
+        { ...row("p1", "I", 1, criteria.inclusion[0], "EXCLUDED"), personReason: "E1" },
+        { ...row("p2", null, null, null, "EXCLUDED"), personReason: "E1" },
+        // A reason that is no criterion of the study counts as a person's exclusion
+        { ...row("p3", null, null, null, "EXCLUDED"), personReason: "I9" },
+        // Kept again by the person: the reason no longer stands
+        { ...row("p4", "I", 2, criteria.inclusion[1], "PENDING"), personReason: "E1" },
+      ],
+      criteria,
+    );
+    expect(reasons.map((r) => [r.key, r.papers, r.excludedBy])).toEqual([
+      ["I2", 1, 1],
+      ["E1", 2, 2],
+      ["person", 1, 1],
+    ]);
+  });
+
   it("counts papers a person excluded and papers without a recorded reason", () => {
     const { excluded, reasons } = groupExclusionReasons(
       [

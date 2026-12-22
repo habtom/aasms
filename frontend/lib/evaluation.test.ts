@@ -5,6 +5,7 @@ import {
   excludingCriteria,
   findReferenceColumns,
   matchReferenceRows,
+  readReason,
   parseHumanDecision,
   wilson,
   type EvaluationPair,
@@ -32,11 +33,21 @@ describe("findReferenceColumns", () => {
       doi: 0,
       title: 1,
       decision: 2,
+      reason: -1,
+      note: -1,
     });
-    expect(findReferenceColumns(["Titel", "Entscheidung"])).toEqual({
+    expect(findReferenceColumns(["Titel", "Entscheidung", "Kommentar", "Grund"])).toEqual({
       doi: -1,
       title: 0,
       decision: 1,
+      reason: 3,
+      note: 2,
+    });
+  });
+
+  it("finds the reason column of a labelled sheet", () => {
+    expect(findReferenceColumns(["Title", "Decision", "Reason (Marc's label)"])).toMatchObject({
+      reason: 2,
     });
   });
 
@@ -57,13 +68,13 @@ describe("matchReferenceRows", () => {
     { id: "c", doi: null, title: "Same title" },
     { id: "d", doi: null, title: "Same Title" },
   ];
-  const columns = { doi: 0, title: 1, decision: 2 };
+  const columns = { doi: 0, title: 1, decision: 2, reason: 3, note: -1 };
 
   it("matches by DOI first, then by title, and reports the rest", () => {
     const result = matchReferenceRows(
       [
         ["https://doi.org/10.1145/ABC", "Another wording", "include"],
-        ["", "LONG-HORIZON TASKS - A SURVEY", "exclude"],
+        ["", "LONG-HORIZON TASKS - A SURVEY", "exclude", " E1 "],
         ["", "Same title", "include"],
         ["", "Not in the study", "exclude"],
         ["", "Hybrid planning for agents", "see comment"],
@@ -75,12 +86,34 @@ describe("matchReferenceRows", () => {
 
     expect(result.matched).toEqual([
       { sourceId: "a", decision: "INCLUDE" },
-      { sourceId: "b", decision: "EXCLUDE" },
+      { sourceId: "b", decision: "EXCLUDE", reason: "E1" },
     ]);
     expect(result.ambiguous).toEqual(["Same title"]);
     expect(result.unmatched).toEqual(["Not in the study"]);
     expect(result.unrecognized).toEqual([{ row: 6, value: "see comment" }]);
     expect(result.repeated).toBe(1);
+  });
+});
+
+describe("readReason", () => {
+  const labels = ["I1", "I2", "I10", "EC-B1"];
+
+  it("finds the criterion a reason starts with, and keeps the words", () => {
+    expect(readReason({ reason: "I1" }, labels)).toEqual({ reason: "I1", note: null });
+    expect(readReason({ reason: "i2: no symbolic part", note: "see p. 3" }, labels)).toEqual({
+      reason: "I2",
+      note: "i2: no symbolic part; see p. 3",
+    });
+    expect(readReason({ reason: "I10" }, labels).reason).toBe("I10");
+    expect(readReason({ reason: "EC-B1, survey" }, labels).reason).toBe("EC-B1");
+  });
+
+  it("keeps a reason that names no criterion of the study as a note", () => {
+    expect(readReason({ reason: "EC1 not focused on planning" }, labels)).toEqual({
+      reason: null,
+      note: "EC1 not focused on planning",
+    });
+    expect(readReason({}, labels)).toEqual({ reason: null, note: null });
   });
 });
 

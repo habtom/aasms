@@ -201,10 +201,16 @@ export default function SourceDetailPage() {
           )}
 
           {source.status === "NEEDS_REVIEW" && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              The tool reached no decision on this paper: at least one criterion stayed open
-              (unclear, no majority, or failed). Please decide yourself, or check the metadata and
-              try again.
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <span>
+                The tool left this paper to you: at least one criterion stayed open (unclear, no
+                majority, or failed).
+              </span>
+              <Button asChild size="sm">
+                <Link href={`/studies/${studyId}/read/papers?open=1&paper=${sourceId}`}>
+                  Read and decide
+                </Link>
+              </Button>
             </div>
           )}
 

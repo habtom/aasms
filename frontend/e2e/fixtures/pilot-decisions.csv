@@ -1,0 +1,5 @@
+Title,DOI,Decision
+A planner that repairs its own plans,10.1000/plan.1,Include
+Language models as task planners: a benchmark,10.1000/plan.2,Include
+Behaviour trees for warehouse robots,10.1000/plan.3,Unsure
+Predicting the weather with neural networks,10.1000/other.1,Exclude

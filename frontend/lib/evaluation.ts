@@ -52,20 +52,31 @@ const DECISION_NAMES = [
   "entscheidung",
 ];
 
+// "Reason (Marc's label)" is a reason column too, so these match by their beginning
+const REASON_NAMES = ["reason", "exclusion reason", "begründung", "grund"];
+const NOTE_NAMES = ["note", "comment", "remark", "notiz", "kommentar"];
+
 export interface ReferenceColumns {
   doi: number;
   title: number;
   decision: number;
+  /** Optional: why the person decided so */
+  reason: number;
+  note: number;
 }
 
 /** Finds the columns by their header; -1 for a column that is missing. */
 export function findReferenceColumns(header: string[]): ReferenceColumns | { error: string } {
   const names = header.map((h) => h.trim().toLowerCase());
   const find = (options: string[]) => names.findIndex((n) => options.includes(n));
+  const startsWith = (options: string[]) =>
+    names.findIndex((n) => options.some((o) => n.startsWith(o)));
   const columns = {
     doi: find(DOI_NAMES),
     title: find(TITLE_NAMES),
     decision: find(DECISION_NAMES),
+    reason: startsWith(REASON_NAMES),
+    note: startsWith(NOTE_NAMES),
   };
   if (columns.decision < 0) {
     return { error: 'The file has no decision column. Name it "Decision" (include or exclude).' };
@@ -83,7 +94,7 @@ export interface MatchablePaper {
 }
 
 export interface ReferenceMatch {
-  matched: { sourceId: string; decision: HumanDecision }[];
+  matched: { sourceId: string; decision: HumanDecision; reason?: string; note?: string }[];
   /** Rows whose paper is not in the study (their title or DOI) */
   unmatched: string[];
   /** Rows whose title fits several papers and that have no DOI to tell them apart */
@@ -143,7 +154,14 @@ export function matchReferenceRows(
       return;
     }
     seen.add(ids[0]);
-    result.matched.push({ sourceId: ids[0], decision });
+    const reason = cell(columns.reason);
+    const note = cell(columns.note);
+    result.matched.push({
+      sourceId: ids[0],
+      decision,
+      ...(reason && { reason }),
+      ...(note && { note }),
+    });
   });
   return result;
 }
@@ -155,6 +173,26 @@ export interface Rate {
   /** 95% Wilson interval */
   low: number;
   high: number;
+}
+
+/**
+ * A reason written in a sheet: the criterion it names, when it starts with the label of
+ * one ("I2 no symbolic part"), and all of its words as a note.
+ */
+export function readReason(
+  row: { reason?: string; note?: string },
+  labels: string[],
+): { reason: string | null; note: string | null } {
+  const words = row.reason?.trim() ?? "";
+  const label =
+    labels.find(
+      (l) => words.toLowerCase().startsWith(l.toLowerCase()) && !/\w/.test(words.charAt(l.length)),
+    ) ?? null;
+  const rest = label && words.length === label.length ? "" : words;
+  return {
+    reason: label,
+    note: [rest, row.note?.trim()].filter(Boolean).join("; ").slice(0, 2000) || null,
+  };
 }
 
 /** A share with its 95% Wilson interval, which stays sensible near 0% and 100%. */

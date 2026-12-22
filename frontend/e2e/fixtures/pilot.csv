@@ -1,0 +1,5 @@
+"Authors","Title","Year","Source title","DOI","Abstract","Document Type","Source"
+"Ada A.; Bell B.","A planner that repairs its own plans","2024","Journal of Made-up Robotics","10.1000/plan.1","Robots fail when the world changes. We present a planner that repairs its plan while it runs, and test it in forty household tasks.","Article","Scopus"
+"Curie C.","Language models as task planners: a benchmark","2025","Proceedings of the Made-up Conference","10.1000/plan.2","We ask five language models to plan long tasks. The best model solves half of them, and adding a symbolic checker solves two thirds.","Conference paper","Scopus"
+"Dijkstra D.; Euler E.","Behaviour trees for warehouse robots","2023","Made-up Transactions on Automation","10.1000/plan.3","Behaviour trees order the actions of a robot fleet in a warehouse. A field test over six weeks shows fewer stops.","Article","Scopus"
+"Franklin F.","Predicting the weather with neural networks","2022","Made-up Letters","10.1000/other.1","A neural network predicts rain for the next three hours from radar images.","Article","Scopus"

@@ -1,0 +1,137 @@
+import { test, expect, type Page } from "@playwright/test";
+import path from "path";
+
+/**
+ * A calibration from start to end, as a team runs it: a study with criteria, a pilot file
+ * imported and screened, compared with a person's decisions, screened again with another
+ * wording, the papers read in the app by two people. The fake models of the test mode
+ * answer "yes" to everything, so the outcomes are known: papers screened with an
+ * inclusion criterion alone are kept, and with an exclusion criterion added all are out.
+ */
+test.describe.serial("Calibration", () => {
+  const fixture = (name: string) => path.join(__dirname, "fixtures", name);
+  let study: string;
+
+  const saveCriteria = async (page: Page) => {
+    await page.getByRole("button", { name: /Save Selection Criteria/ }).click();
+    await expect(page.getByText("Saved!")).toBeVisible();
+  };
+
+  test("creates the study and its criteria", async ({ page }) => {
+    await page.goto("/studies/new");
+    await page.getByPlaceholder("e.g., Microservices Architecture").fill("Browser pilot");
+    await page.getByPlaceholder("Research question 1").fill("How do agents plan long tasks?");
+    await page.getByRole("button", { name: "Create Study" }).click();
+    await expect(page).toHaveURL(/\/studies\/[a-f0-9-]+$/);
+    study = new URL(page.url()).pathname;
+
+    await page.goto(`${study}/parameters?tab=criteria`);
+    await page.getByRole("button", { name: /Add Inclusion Criterion/ }).click();
+    await page
+      .getByPlaceholder(/inclusion criterion/i)
+      .last()
+      .fill('The paper is about an agent that "plans" tasks.');
+    await saveCriteria(page);
+  });
+
+  test("imports the pilot file and screens it after showing the cost", async ({ page }) => {
+    await page.goto(`${study}/sources/add`);
+    await page.getByText("Bulk Upload").click();
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name: /SCOPUS/i }).click();
+    await page.locator('input[type="file"]').setInputFiles(fixture("pilot.csv"));
+    await page.getByRole("button", { name: /Preview Sources/ }).click();
+    await expect(page.getByText(/Successfully parsed 4 sources/)).toBeVisible();
+    await page.getByLabel(/Fetch PDFs automatically/).uncheck();
+    await page.getByRole("button", { name: "Start Import" }).click();
+    await expect(page.getByText(/Screen their titles and abstracts now/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByRole("button", { name: "Screen now" }).click();
+    await expect(page.getByText("Import Complete!")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("outcome-kept")).toContainText("4");
+    await expect(page.getByTestId("outcome-to-review")).toContainText("0");
+    await page.getByRole("button", { name: "View Results" }).click();
+    await expect(page.getByText("A planner that repairs its own plans")).toBeVisible();
+  });
+
+  test("compares the screening with a person", async ({ page }) => {
+    await page.goto(`${study}/screening`);
+    await page.getByLabel("Decisions (CSV)").setInputFiles(fixture("pilot-decisions.csv"));
+    await page.getByLabel("Whose decisions").fill("Marc");
+    await page.getByRole("button", { name: "Upload" }).first().click();
+    await expect(page.getByText(/Saved 4 decisions of Marc/)).toBeVisible();
+    // Everything kept: nothing lost, and the one exclusion passed on
+    await expect(page.getByText("3 of 3 papers Marc passed on")).toBeVisible();
+    await expect(page.getByText("Marc excluded, the tool passed on (1)")).toBeVisible();
+
+    const difference = page.getByTestId("difference");
+    await difference.getByText("Predicting the weather with neural networks").click();
+    await expect(difference.getByText("A neural network predicts rain")).toBeVisible();
+    await difference.getByLabel("Why they differ").click();
+    await page.getByRole("option", { name: "The tool was wrong" }).click();
+    await expect(page.getByText(/the tool was wrong: 1/)).toBeVisible();
+  });
+
+  test("screens again with other criteria and compares the runs", async ({ page }) => {
+    await page.goto(`${study}/parameters?tab=criteria`);
+    await page.getByRole("button", { name: /Add Exclusion Criterion/ }).click();
+    await page
+      .getByPlaceholder(/exclusion criterion/i)
+      .last()
+      .fill("The document is an editorial.");
+    await saveCriteria(page);
+
+    await page.goto(`${study}/screening`);
+    await expect(page.getByText(/criteria have changed since/)).toBeVisible();
+    await page.getByRole("button", { name: "Screen again" }).click();
+    await page.getByRole("button", { name: "Start" }).click();
+    await expect(page.getByRole("heading", { name: "Screening Complete" })).toBeVisible({
+      timeout: 60_000,
+    });
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByText("0 of 3 papers Marc passed on")).toBeVisible();
+    await expect(page.getByText("Marc passed on, the tool excluded (3)")).toBeVisible();
+
+    // The first run is still there, with its own figures
+    await expect(page.getByRole("heading", { name: "By run" })).toBeVisible();
+    await page.getByRole("button", { name: "Show this run" }).last().click();
+    await expect(page.getByText("3 of 3 papers Marc passed on")).toBeVisible();
+
+    const report = await page.request.get(`/api${study}/evaluation?rater=Marc&report=1`);
+    expect(await report.text()).toContain("# Screening compared with Marc: Browser pilot");
+  });
+
+  test("two people read the papers and are compared", async ({ page }) => {
+    const read = async (who: string, keys: string[]) => {
+      await page.goto(`${study}/read`);
+      await page.getByLabel("Your name").fill(who);
+      await page.getByRole("button", { name: `Start as ${who}` }).click();
+      for (const [i, key] of keys.entries()) {
+        await expect(page.getByText(`${i} of 4 decided`)).toBeVisible();
+        await expect(page.locator("h3").first()).toBeVisible();
+        await page.keyboard.press(key);
+      }
+      await expect(page.getByText("All 4 papers have a decision")).toBeVisible();
+    };
+    await page.goto(`${study}/read`);
+    await page.getByRole("button", { name: "Set of all 4 papers" }).click();
+    await expect(page.getByText(/4 of 4 papers, seed/)).toBeVisible();
+    await read("Ada", ["i", "u", "1", "i"]);
+    await read("Bob", ["i", "2", "1", "i"]);
+
+    await page.goto(`${study}/read`);
+    await page.getByLabel("First person").click();
+    await page.getByRole("option", { name: /Ada/ }).click();
+    await page.getByLabel("Second person").click();
+    await page.getByRole("option", { name: /Bob/ }).click();
+    await expect(page.getByText("4 papers, the same answer on 3 (75.0%)")).toBeVisible();
+    await expect(page.getByText("3 go on, 1 out")).toBeVisible();
+    await page.getByRole("button", { name: "Apply to the papers" }).click();
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.getByText("3 papers go on, 1 are out")).toBeVisible();
+
+    await page.goto(`${study}/sources?filter=excluded`);
+    await expect(page.getByRole("tab", { name: /Excluded/ })).toContainText("(1)");
+  });
+});
