@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { DimensionConfig, Filter, TimeSeriesResult, TimeSeriesSeries } from "@/types/analysis";
 import { buildBaseSourceWhere, applyFilters, getSourceDimensionValue } from "./dimension-utils";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * Get time series data for publication trends
@@ -38,7 +39,7 @@ export async function getTimeSeriesData(
 
   for (const source of sources) {
     if (source.publicationDate) {
-      const year = source.publicationDate.getFullYear();
+      const year = publicationYear(source.publicationDate)!;
       minYear = Math.min(minYear, year);
       maxYear = Math.max(maxYear, year);
     }
@@ -67,7 +68,7 @@ export async function getTimeSeriesData(
 
     for (const source of sources) {
       if (source.publicationDate) {
-        const year = source.publicationDate.getFullYear();
+        const year = publicationYear(source.publicationDate)!;
         countsByYear.set(year, (countsByYear.get(year) || 0) + 1);
       }
     }
@@ -90,7 +91,7 @@ export async function getTimeSeriesData(
   for (const source of sources) {
     if (!source.publicationDate) continue;
 
-    const year = source.publicationDate.getFullYear();
+    const year = publicationYear(source.publicationDate)!;
     const groupValues = getGroupValues(source, groupBy);
 
     for (const groupValue of groupValues) {

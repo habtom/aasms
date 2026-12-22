@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { DimensionConfig, Filter, LabeledItem } from "@/types/analysis";
 import { Prisma, SourceStatus, Decision } from "@prisma/client";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * Get labels for a dimension (facet categories or built-in values)
@@ -73,7 +74,7 @@ export async function getDimensionLabels(
       const years = new Set<number>();
       sources.forEach((s) => {
         if (s.publicationDate) {
-          years.add(s.publicationDate.getFullYear());
+          years.add(publicationYear(s.publicationDate)!);
         }
       });
 
@@ -282,7 +283,7 @@ export function getSourceDimensionValue(
 ): string {
   switch (dimension.type) {
     case "publication-year":
-      return source.publicationDate ? String(source.publicationDate.getFullYear()) : "Unknown";
+      return publicationYear(source.publicationDate)?.toString() ?? "Unknown";
 
     case "venue-type":
       return source.venueType || "Unknown";

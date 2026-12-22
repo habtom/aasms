@@ -1,4 +1,5 @@
 import type { Source } from "@prisma/client";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * Escape special characters in BibTeX strings
@@ -33,7 +34,7 @@ function generateCiteKey(source: Source): string {
 
   // Add publication year if available
   if (source.publicationDate) {
-    const year = source.publicationDate.getFullYear();
+    const year = publicationYear(source.publicationDate);
     key += year;
   }
 
@@ -102,7 +103,7 @@ export function generateBibTeXEntry(source: Source): string {
 
   // Year
   if (source.publicationDate) {
-    const year = source.publicationDate.getFullYear();
+    const year = publicationYear(source.publicationDate);
     fields.push(`  year = {${year}}`);
   }
 

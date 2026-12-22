@@ -475,3 +475,15 @@ async def test_single_llm_criterion_records_the_model(fake_provider):
     )
 
     assert result["inclusion_criteria"][0]["model"] == "model-x-2025"
+
+
+def test_overall_confidence_leaves_open_criteria_out():
+    from src.services.inclusion_evaluation_service import _overall_confidence
+
+    results = [
+        {"confidence": 0.9, "undecided": False},
+        {"confidence": 0.7, "undecided": False},
+        {"confidence": 0.0, "undecided": True},
+    ]
+    assert _overall_confidence(results) == pytest.approx(0.8)
+    assert _overall_confidence(results[2:]) == 0.0

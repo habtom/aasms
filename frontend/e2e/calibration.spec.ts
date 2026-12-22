@@ -35,7 +35,10 @@ test.describe.serial("Calibration", () => {
   });
 
   test("imports the pilot file and screens it after showing the cost", async ({ page }) => {
-    await page.goto(`${study}/sources/add`);
+    // Through the empty list, which must not come back from memory after the import
+    await page.goto(`${study}/sources`);
+    await expect(page.getByRole("tab", { name: /^All/ })).toContainText("(0)");
+    await page.getByRole("link", { name: "Add Source" }).click();
     await page.getByText("Bulk Upload").click();
     await page.getByRole("combobox").click();
     await page.getByRole("option", { name: /SCOPUS/i }).click();

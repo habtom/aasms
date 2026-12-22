@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Download, ExternalLink } from "lucide-react";
+import { publicationYear } from "@/lib/publication-year";
 
 interface SourceInfo {
   id: string;
@@ -62,9 +63,7 @@ function formatAuthors(authors: string[]): string {
 }
 
 function formatYear(dateString: string | null): string {
-  if (!dateString) return "—";
-  const date = new Date(dateString);
-  return date.getFullYear().toString();
+  return publicationYear(dateString)?.toString() ?? "n.d.";
 }
 
 export function SourceDrilldown({

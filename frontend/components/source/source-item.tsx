@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RefreshCw, Check, Trash2 } from "lucide-react";
 import { Source } from "@/types/source";
 import { forwardRef } from "react";
+import { publicationYear } from "@/lib/publication-year";
 
 interface SourceItemProps {
   source: Source;
@@ -69,8 +70,7 @@ export const SourceItem = forwardRef<HTMLDivElement, SourceItemProps>(
               </div>
               <p className="text-sm text-muted-foreground truncate">
                 {source.authors?.join(", ")} • {source.venue || "Unknown Venue"} •{" "}
-                {source.publicationDate ? new Date(source.publicationDate).getFullYear() : ""} •{" "}
-                {source.status}
+                {publicationYear(source.publicationDate) ?? ""} • {source.status}
               </p>
             </Link>
 

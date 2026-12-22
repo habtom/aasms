@@ -149,12 +149,15 @@ export function SourceMetadataEditor({
     setKeywords(keywords.filter((k) => k !== keyword));
   };
 
-  const onSubmit = (data: MetadataInput) => {
+  const onSubmit = ({ status, ...data }: MetadataInput) => {
     const authorsData = authors.filter((a) => a.trim() !== "");
     updateMutation.mutate({
       ...data,
       authors: authorsData.length > 0 ? authorsData : undefined,
-      keywords: keywords.length > 0 ? keywords : undefined,
+      keywords,
+      // Only a status the person changed is their decision. The one the form opened with
+      // may be out of date by now, after a screening for example
+      ...(form.formState.dirtyFields.status && { status }),
     });
   };
 

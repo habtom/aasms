@@ -19,6 +19,7 @@ import {
   recordScreeningEvent,
   startScreeningRun,
 } from "@/lib/screening-runs";
+import { publicationYear } from "@/lib/publication-year";
 
 // Force dynamic needed to stream response?
 export const dynamic = "force-dynamic";
@@ -88,10 +89,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return {
         title: s.title,
         authors: s.authors,
-        publication_date: s.publicationDate
-          ? s.publicationDate.getFullYear().toString()
-          : undefined,
-        year: s.publicationDate ? s.publicationDate.getFullYear() : undefined, // legacy compat
+        publication_date: publicationYear(s.publicationDate)?.toString(),
+        year: publicationYear(s.publicationDate) ?? undefined, // legacy compat
         venue: s.venue,
         doi: s.doi,
         abstract: s.abstract,

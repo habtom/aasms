@@ -94,14 +94,16 @@ test.describe("Analysis Dashboard", () => {
 
   test("studies list page shows study cards", async ({ page, request }) => {
     // Create a couple of studies
-    await createStudyWithFacets(request, "Study Alpha for List");
-    await createStudyWithFacets(request, "Study Beta for List");
+    const alpha = `Study Alpha for List ${Date.now()}`;
+    const beta = `Study Beta for List ${Date.now()}`;
+    await createStudyWithFacets(request, alpha);
+    await createStudyWithFacets(request, beta);
 
     // Navigate to studies list
     await page.goto("/studies");
 
     // Verify both studies appear
-    await expect(page.getByText("Study Alpha for List")).toBeVisible();
-    await expect(page.getByText("Study Beta for List")).toBeVisible();
+    await expect(page.getByText(alpha)).toBeVisible();
+    await expect(page.getByText(beta)).toBeVisible();
   });
 });

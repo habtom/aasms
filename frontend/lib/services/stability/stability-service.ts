@@ -3,6 +3,7 @@
  * papers themselves stay as they are), and the report. See lib/stability.ts.
  */
 import { prisma } from "@/lib/db";
+import { publicationYear } from "@/lib/publication-year";
 import { newAuditSeed } from "@/lib/audit";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { readNdjsonLines } from "@/lib/sse-stream";
@@ -233,10 +234,8 @@ async function screenPapers(
         sources: papers.map(({ source: s }) => ({
           title: s.title,
           authors: s.authors,
-          publication_date: s.publicationDate
-            ? s.publicationDate.getFullYear().toString()
-            : undefined,
-          year: s.publicationDate ? s.publicationDate.getFullYear() : undefined,
+          publication_date: publicationYear(s.publicationDate)?.toString(),
+          year: publicationYear(s.publicationDate) ?? undefined,
           venue: s.venue,
           doi: s.doi,
           abstract: s.abstract,

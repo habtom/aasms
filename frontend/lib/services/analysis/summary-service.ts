@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { SummaryStats, FacetCoverage, VenueCount } from "@/types/analysis";
 import { SourceStatus, Decision, SourceCategory } from "@prisma/client";
 import { getExclusionReasons } from "./exclusion-reasons";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * Get summary statistics for a study
@@ -66,12 +67,8 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     _max: { publicationDate: true },
   });
 
-  const minYear = yearStats._min.publicationDate
-    ? yearStats._min.publicationDate.getFullYear()
-    : null;
-  const maxYear = yearStats._max.publicationDate
-    ? yearStats._max.publicationDate.getFullYear()
-    : null;
+  const minYear = publicationYear(yearStats._min.publicationDate);
+  const maxYear = publicationYear(yearStats._max.publicationDate);
 
   // Get unique venues and top venues
   const venueGroups = await prisma.source.groupBy({

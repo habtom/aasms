@@ -7,6 +7,7 @@ import {
   missesPdf,
   needsPdf,
   needsReview,
+  statusWords,
   type GroupedSource,
 } from "./source-groups";
 
@@ -35,5 +36,19 @@ describe("source groups", () => {
     expect(missesPdf({ status: "NEEDS_REVIEW", hasPdf: false })).toBe(true);
     expect(missesPdf({ status: "PENDING", hasPdf: true })).toBe(false);
     expect(missesPdf({ status: "EXCLUDED", hasPdf: false })).toBe(false);
+  });
+});
+
+describe("statusWords", () => {
+  it("says where a paper stands in the words of the tabs", () => {
+    const words = (status: string, more: object = {}) => statusWords({ status, ...more });
+    expect(words("PENDING")).toBe("Pending");
+    expect(words("PENDING", { screeningVerdict: "INCLUDE" })).toBe("Kept");
+    expect(words("PENDING", { needsPdf: true })).toBe("Kept");
+    expect(words("NEEDS_REVIEW", { screeningVerdict: "REVIEW" })).toBe("Needs review");
+    expect(words("PENDING", { finalDecision: "EXCLUDE" })).toBe("Excluded");
+    expect(words("CLASSIFIED", { finalDecision: "INCLUDE" })).toBe("Classified");
+    expect(words("INCLUDED")).toBe("Included");
+    expect(words("ANALYZING_INCLUSION")).toBe("Not screened yet");
   });
 });

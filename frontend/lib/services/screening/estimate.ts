@@ -3,6 +3,7 @@ import { fetchScreeningConfig, type ScreeningConfig } from "@/lib/app-version";
 import { buildSourceContent, getChosenMetadata } from "@/lib/api-utils/source-preparation";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { parseUsage, type ModelPrice } from "@/lib/services/screening/usage";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * What a screening should cost and how long it should take, worked out before it
@@ -153,7 +154,7 @@ export async function papersForEstimate(
       title: s.title,
       abstract: s.abstract,
       venue: s.venue,
-      publication_date: s.publicationDate ? String(s.publicationDate.getFullYear()) : null,
+      publication_date: publicationYear(s.publicationDate)?.toString() ?? null,
     }));
   }
 

@@ -147,4 +147,4 @@ These are the end-to-end workflows that the E2E tests verify:
 5. **Classification**: View included source → trigger classification → see facet results → batch classify
 6. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
 
-The CI also starts the whole app in its containers and checks it end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.
+The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

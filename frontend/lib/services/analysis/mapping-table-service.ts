@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { MappingTableResult, MappingTableSource } from "@/types/analysis";
 import { SourceStatus, Decision, Prisma } from "@prisma/client";
+import { publicationYear } from "@/lib/publication-year";
 
 interface MappingTableOptions {
   facetIds?: string[];
@@ -102,7 +103,7 @@ export async function getMappingTableData(
       result.authors = source.authors;
     }
     if (includeMetadata.includes("year")) {
-      result.year = source.publicationDate ? source.publicationDate.getFullYear() : null;
+      result.year = publicationYear(source.publicationDate);
     }
     if (includeMetadata.includes("venue")) {
       result.venue = source.venue;
@@ -181,7 +182,7 @@ export async function getMappingTableForExport(
       id: source.id,
       title: source.title,
       authors: source.authors,
-      year: source.publicationDate ? source.publicationDate.getFullYear() : null,
+      year: publicationYear(source.publicationDate),
       venue: source.venue,
       sourceCategory: source.sourceCategory,
       classifications,

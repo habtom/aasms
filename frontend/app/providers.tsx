@@ -13,7 +13,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 60 * 1000, // 1 minute
+            // Going to another page shows what is known at once and asks again behind it,
+            // so a decision made a moment ago is counted everywhere
+            staleTime: 2 * 1000,
             refetchOnWindowFocus: false,
           },
         },

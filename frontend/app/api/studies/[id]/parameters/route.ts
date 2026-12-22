@@ -167,10 +167,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       include: parametersInclude,
     });
 
-    if (!parameters) {
-      return NextResponse.json({ error: "Parameters not found" }, { status: 404 });
-    }
-
+    // A study without parameters yet has none: that is an answer, not an error
     return NextResponse.json({ data: parameters });
   } catch (error) {
     console.error("Error fetching parameters:", error);

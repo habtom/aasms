@@ -60,9 +60,6 @@ async function fetchStudy(id: string): Promise<Study> {
 
 async function fetchParameters(studyId: string): Promise<Parameters | null> {
   const response = await fetch(`/api/studies/${studyId}/parameters`);
-  if (response.status === 404) {
-    return null;
-  }
   if (!response.ok) throw new Error("Failed to fetch parameters");
   const data = await response.json();
   return data.data;
@@ -133,13 +130,18 @@ export function useParametersData(studyId: string): UseParametersDataResult {
   const {
     data: study,
     isLoading: studyLoading,
+    isFetching: studyFetching,
     error: studyError,
   } = useQuery({
     queryKey: ["study", studyId],
     queryFn: () => fetchStudy(studyId),
   });
 
-  const { data: parameters, isLoading: parametersLoading } = useQuery({
+  const {
+    data: parameters,
+    isLoading: parametersLoading,
+    isFetching: parametersFetching,
+  } = useQuery({
     queryKey: ["parameters", studyId],
     queryFn: () => fetchParameters(studyId),
     enabled: !!study,
@@ -155,11 +157,15 @@ export function useParametersData(studyId: string): UseParametersDataResult {
     enabled: !!study,
   });
 
-  // Compute initial form data when all data is loaded
+  // The form starts from what is stored now, not from what an earlier visit left in memory
+  const settled =
+    !studyFetching &&
+    !parametersFetching &&
+    !facetsFetching &&
+    !parametersLoading &&
+    !facetsLoading;
   const initialFormData = useMemo<ParametersFormData | null>(() => {
-    if (!study || parametersLoading || facetsLoading || facetsFetching) {
-      return null;
-    }
+    if (!study || !settled) return null;
 
     return {
       title: study.title,
@@ -185,7 +191,7 @@ export function useParametersData(studyId: string): UseParametersDataResult {
         : [],
       facets: (apiFacets || []).map(convertApiFacetToEditorFacet),
     };
-  }, [study, parameters, apiFacets, parametersLoading, facetsLoading, facetsFetching]);
+  }, [study, parameters, apiFacets, settled]);
 
   const isLoading = studyLoading || parametersLoading || facetsLoading;
 

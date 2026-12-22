@@ -69,10 +69,7 @@ async function fetchStudy(id: string): Promise<StudyDetail> {
 async function fetchParameters(studyId: string) {
   try {
     const response = await fetch(`/api/studies/${studyId}/parameters`);
-    if (!response.ok) {
-      if (response.status === 404) return null;
-      throw new Error("Failed to fetch parameters");
-    }
+    if (!response.ok) throw new Error("Failed to fetch parameters");
     const data = await response.json();
     return data.data;
   } catch (error) {

@@ -1,4 +1,5 @@
 import type { Source } from "@/types/source";
+import { publicationYear } from "@/lib/publication-year";
 
 export interface YearOption {
   /** Publication year, or null for sources without a usable date. */
@@ -19,9 +20,7 @@ type YearSource = Pick<Source, "publicationDate">;
 
 /** Extracts the publication year, tolerating missing and unparseable dates. */
 export function getSourceYear(source: YearSource): number | null {
-  if (!source.publicationDate) return null;
-  const year = new Date(source.publicationDate).getFullYear();
-  return Number.isFinite(year) ? year : null;
+  return publicationYear(source.publicationDate);
 }
 
 export function isYearRangeActive(range: YearRange): boolean {

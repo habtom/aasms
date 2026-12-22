@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { auditDecisionLabel } from "@/lib/audit";
 import Link from "next/link";
 import {
@@ -47,6 +47,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { statusWords } from "@/lib/source-groups";
 import { needsPdfAction, openAccessUrl } from "@/lib/source-pdf-actions";
 import type { Source } from "@/types/source";
 import {
@@ -56,6 +57,7 @@ import {
   compareVotingRank,
 } from "@/lib/source-confidence";
 import { cn } from "@/lib/utils";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * A compact icon button with the wording moved into a tooltip.
@@ -179,21 +181,20 @@ const LAST_COLUMN_ID = "actions";
 const ACTIONS_MIN_WIDTH = 150;
 
 const STATUS_COLORS: Record<string, string> = {
-  PENDING: "bg-gray-100 text-gray-700",
-  INCLUDED: "bg-green-100 text-green-700",
-  EXCLUDED: "bg-red-100 text-red-700",
-  CLASSIFIED: "bg-blue-100 text-blue-700",
-  ANALYZING_INCLUSION: "bg-yellow-100 text-yellow-700",
-  ANALYZING_CLASSIFICATION: "bg-yellow-100 text-yellow-700",
-  NEEDS_REVIEW: "bg-orange-100 text-orange-700",
+  Kept: "bg-emerald-100 text-emerald-700",
+  Included: "bg-green-100 text-green-700",
+  Classified: "bg-blue-100 text-blue-700",
+  Excluded: "bg-red-100 text-red-700",
+  "Needs review": "bg-orange-100 text-orange-700",
+  "Not screened yet": "bg-yellow-100 text-yellow-700",
+  "Being classified": "bg-yellow-100 text-yellow-700",
 };
 
-function getDisplayStatus(source: Source): string {
-  if (source.finalDecision === "INCLUDE" && source.status === "CLASSIFIED") return "CLASSIFIED";
-  if (source.finalDecision === "INCLUDE") return "INCLUDED";
-  if (source.finalDecision === "EXCLUDE") return "EXCLUDED";
-  return source.status;
-}
+/** Widths other than the title's; the title takes what the window leaves over. */
+const WIDTHS = { status: 140, certainty: 150, year: 80, venue: 150, authors: 150 };
+const TITLE_MIN_WIDTH = 340;
+/** On a narrower table the authors give way; the search covers them all the same. */
+const AUTHORS_FROM_WIDTH = 1160;
 
 export function SourceTable({
   sources,
@@ -211,6 +212,24 @@ export function SourceTable({
   sorting,
   onSortingChange,
 }: SourceTableProps) {
+  const empty = sources.length === 0;
+  const frame = useRef<HTMLDivElement>(null);
+  const [frameWidth, setFrameWidth] = useState(0);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setFrameWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [empty]);
+  const showAuthors = frameWidth === 0 || frameWidth >= AUTHORS_FROM_WIDTH;
+  const otherColumns =
+    Object.values(WIDTHS).reduce((sum, w) => sum + w, 0) -
+    (showAuthors ? 0 : WIDTHS.authors) +
+    ACTIONS_MIN_WIDTH +
+    (isEditMode ? 40 : 0);
+  const titleWidth = Math.max(TITLE_MIN_WIDTH, Math.floor(frameWidth - otherColumns));
+
   const columns = useMemo<ColumnDef<Source>[]>(() => {
     const cols: ColumnDef<Source>[] = [];
 
@@ -233,7 +252,7 @@ export function SourceTable({
     cols.push(
       {
         accessorKey: "title",
-        size: 420,
+        size: titleWidth,
         header: ({ column }) => <SortableHeader column={column}>Title</SortableHeader>,
         cell: ({ row }) => (
           <div className="flex items-center gap-2 min-w-0">
@@ -253,61 +272,12 @@ export function SourceTable({
         ),
       },
       {
-        id: "authors",
-        size: 200,
-        accessorFn: (row) => row.authors?.join(", ") || "",
-        header: ({ column }) => <SortableHeader column={column}>Authors</SortableHeader>,
-        cell: ({ getValue }) => (
-          <span
-            className="truncate block text-sm text-muted-foreground"
-            title={getValue() as string}
-          >
-            {(getValue() as string) || "—"}
-          </span>
-        ),
-      },
-      {
-        id: "year",
-        size: 90,
-        accessorFn: (row) =>
-          row.publicationDate ? new Date(row.publicationDate).getFullYear() : null,
-        header: ({ column }) => <SortableHeader column={column}>Year</SortableHeader>,
-        cell: ({ getValue }) => (
-          <span className="text-sm">{(getValue() as number | null) ?? "—"}</span>
-        ),
-        sortingFn: "basic",
-      },
-      {
-        accessorKey: "venue",
-        size: 170,
-        header: ({ column }) => <SortableHeader column={column}>Venue</SortableHeader>,
-        cell: ({ getValue }) => (
-          <span
-            className="truncate block text-sm text-muted-foreground"
-            title={(getValue() as string) || ""}
-          >
-            {(getValue() as string) || "—"}
-          </span>
-        ),
-      },
-      {
-        id: "certainty",
-        size: 170,
-        accessorFn: (row) => getVotingSortValue(getSourceConfidence(row)),
-        header: ({ column }) => <SortableHeader column={column}>Certainty</SortableHeader>,
-        cell: ({ row }) => <CertaintyCell source={row.original} />,
-        // Ascending puts the least agreement — the most contested sources — first.
-        sortingFn: (a, b) =>
-          compareVotingRank(getSourceConfidence(a.original), getSourceConfidence(b.original)),
-        sortUndefined: "last",
-      },
-      {
         id: "status",
-        size: 190,
-        accessorFn: (row) => getDisplayStatus(row),
+        size: WIDTHS.status,
+        accessorFn: (row) => statusWords(row),
         header: ({ column }) => <SortableHeader column={column}>Status</SortableHeader>,
         cell: ({ row }) => {
-          const status = getDisplayStatus(row.original);
+          const status = statusWords(row.original);
           return (
             <div className="flex flex-wrap gap-1">
               <Badge
@@ -322,6 +292,54 @@ export function SourceTable({
             </div>
           );
         },
+      },
+      {
+        id: "certainty",
+        size: WIDTHS.certainty,
+        accessorFn: (row) => getVotingSortValue(getSourceConfidence(row)),
+        header: ({ column }) => <SortableHeader column={column}>Certainty</SortableHeader>,
+        cell: ({ row }) => <CertaintyCell source={row.original} />,
+        // Ascending puts the least agreement — the most contested sources — first.
+        sortingFn: (a, b) =>
+          compareVotingRank(getSourceConfidence(a.original), getSourceConfidence(b.original)),
+        sortUndefined: "last",
+      },
+      {
+        id: "year",
+        size: WIDTHS.year,
+        accessorFn: (row) => publicationYear(row.publicationDate),
+        header: ({ column }) => <SortableHeader column={column}>Year</SortableHeader>,
+        cell: ({ getValue }) => (
+          <span className="text-sm">{(getValue() as number | null) ?? "—"}</span>
+        ),
+        sortingFn: "basic",
+      },
+      {
+        accessorKey: "venue",
+        size: WIDTHS.venue,
+        header: ({ column }) => <SortableHeader column={column}>Venue</SortableHeader>,
+        cell: ({ getValue }) => (
+          <span
+            className="truncate block text-sm text-muted-foreground"
+            title={(getValue() as string) || ""}
+          >
+            {(getValue() as string) || "—"}
+          </span>
+        ),
+      },
+      {
+        id: "authors",
+        size: WIDTHS.authors,
+        accessorFn: (row) => row.authors?.join(", ") || "",
+        header: ({ column }) => <SortableHeader column={column}>Authors</SortableHeader>,
+        cell: ({ getValue }) => (
+          <span
+            className="truncate block text-sm text-muted-foreground"
+            title={getValue() as string}
+          >
+            {(getValue() as string) || "—"}
+          </span>
+        ),
       },
       {
         id: "actions",
@@ -413,6 +431,7 @@ export function SourceTable({
     return cols;
   }, [
     isEditMode,
+    titleWidth,
     selectedIds,
     onToggleSelection,
     tab,
@@ -428,7 +447,7 @@ export function SourceTable({
   const table = useReactTable({
     data: sources,
     columns,
-    state: { sorting },
+    state: { sorting, columnVisibility: { authors: showAuthors } },
     enableColumnResizing: true,
     columnResizeMode: "onChange",
     onSortingChange: (updater) => {
@@ -458,8 +477,19 @@ export function SourceTable({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border overflow-x-auto">
-        <Table className="table-fixed">
+      <div ref={frame} className="rounded-md border overflow-x-auto">
+        <Table
+          className="table-fixed"
+          // The unsized last column would otherwise shrink to nothing and slide over the others
+          style={{
+            minWidth: table
+              .getVisibleLeafColumns()
+              .reduce(
+                (sum, c) => sum + (c.id === LAST_COLUMN_ID ? ACTIONS_MIN_WIDTH : c.getSize()),
+                0,
+              ),
+          }}
+        >
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>

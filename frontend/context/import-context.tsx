@@ -8,6 +8,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner"; // Using sonner as seen in providers.tsx (layout uses Toaster from sonner)
 import { readNdjsonLines, readSseEvents } from "@/lib/sse-stream";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
@@ -120,6 +121,16 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const [pendingScreening, setPendingScreening] = useState<PendingScreening | null>(null);
   // The prices of the running screening's models, for its cost so far
   const prices = useRef<{ model: string; price: ModelPrice | null }[]>([]);
+
+  const queryClient = useQueryClient();
+  /** Everything any page has loaded about the study is out of date after an import or a run. */
+  const refreshStudy = useCallback(
+    (studyId: string) => {
+      queryClient.invalidateQueries({ predicate: (q) => q.queryKey.includes(studyId) });
+      queryClient.invalidateQueries({ queryKey: ["studies"] });
+    },
+    [queryClient],
+  );
 
   const reset = useCallback(() => {
     setStatus("idle");
@@ -261,9 +272,11 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         toast.error("Screening Failed", {
           description: error instanceof Error ? error.message : "An error occurred.",
         });
+      } finally {
+        refreshStudy(studyId);
       }
     },
-    [screenSources, takeEstimate],
+    [screenSources, takeEstimate, refreshStudy],
   );
 
   const startImport = useCallback(
@@ -291,6 +304,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         const newSourceIds = data.newSourceIds || [];
         const currentBatchId = data.batchId;
         setBatchId(currentBatchId);
+        refreshStudy(studyId);
 
         setProgress((prev) => ({
           ...prev,
@@ -320,7 +334,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [],
+    [refreshStudy],
   );
 
   /** Open-access PDFs, if the import asked for them. A failure leaves the import as it is. */
@@ -352,6 +366,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       takeEstimate(estimate);
       try {
         await screenSources(pending.studyId, pending.sourceIds);
+        refreshStudy(pending.studyId);
         toast.success("Import Complete", {
           description: `Processed ${pending.sourceIds.length} sources.`,
         });
@@ -363,9 +378,11 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         toast.error("Import Failed", {
           description: error instanceof Error ? error.message : "An error occurred during import.",
         });
+      } finally {
+        refreshStudy(pending.studyId);
       }
     },
-    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate],
+    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate, refreshStudy],
   );
 
   const postponeScreening = useCallback(async () => {
@@ -377,8 +394,9 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       description: `${pending.sourceIds.length} papers wait on the Sources page, which offers to screen them.`,
     });
     await fetchPdfsIfAsked(pending);
+    refreshStudy(pending.studyId);
     setStatus("complete");
-  }, [pendingScreening, fetchPdfsIfAsked]);
+  }, [pendingScreening, fetchPdfsIfAsked, refreshStudy]);
 
   const value = {
     isImporting: status === "importing" || status === "fetching_pdfs",

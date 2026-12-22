@@ -1,7 +1,8 @@
 name: Tests
 
 # On every push and pull request: the unit tests of both services, the database
-# migrations, and the whole app built and started in its containers.
+# migrations, and the whole app built and started in its containers and clicked
+# through in a browser.
 on:
   push:
   pull_request:
@@ -286,6 +287,22 @@ jobs:
           runs = json.load(sys.stdin)["runs"]
           assert [r["trigger"] for r in runs].count("stability") == 1, [r["trigger"] for r in runs]
           assert all(r["status"] == "FINISHED" for r in runs), [(r["trigger"], r["status"]) for r in runs]'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Click through the app in a browser
+        # The Playwright tests of the frontend against the running containers, still with
+        # the fake models: a whole calibration, imports, reading papers, analysis pages
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:3000
+          E2E_CHROME: /usr/bin/google-chrome
+        run: |
+          set -o pipefail
+          npm ci --no-audit --no-fund
+          NO_COLOR=1 npx playwright test 2>&1 | tee ../browser.log
       - name: Start the sign-in gate in front
         run: |
           set -o pipefail
@@ -338,6 +355,7 @@ jobs:
           }
           report build build.log
           report start up.log
+          report browser browser.log
           report gate gate.log
           report old-database old.log
           report services services.log

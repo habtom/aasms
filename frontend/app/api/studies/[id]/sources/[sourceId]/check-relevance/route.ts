@@ -10,6 +10,7 @@ import {
   finishRunRecord,
   startRunRecord,
 } from "@/lib/services/screening/run-record";
+import { publicationYear } from "@/lib/publication-year";
 
 export async function POST(
   request: NextRequest,
@@ -45,7 +46,7 @@ export async function POST(
       source: {
         title: source.title,
         authors: source.authors,
-        year: source.publicationDate ? source.publicationDate.getFullYear() : null,
+        year: publicationYear(source.publicationDate),
         venue: source.venue,
         doi: source.doi,
         abstract: source.abstract,

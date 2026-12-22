@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ImportProvider, useImport } from "./import-context";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ImportProvider as Provider, useImport } from "./import-context";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -9,6 +10,20 @@ vi.mock("sonner", () => ({ toast }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let context: ReturnType<typeof useImport>;
+let queryClient: QueryClient;
+
+/** The provider as the app mounts it, with a study loaded before the import. */
+function ImportProvider({ children }: { children: React.ReactNode }) {
+  queryClient = new QueryClient();
+  queryClient.setQueryData(["study", "study-1"], { sources: [] });
+  queryClient.setQueryData(["study", "study-2"], { sources: [] });
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Provider>{children}</Provider>
+    </QueryClientProvider>
+  );
+}
+const outOfDate = (studyId: string) => queryClient.getQueryState(["study", studyId])?.isInvalidated;
 
 /** Hands the context's latest value to the test after each render. */
 function Probe({ onValue }: { onValue: (value: ReturnType<typeof useImport>) => void }) {
@@ -66,9 +81,13 @@ describe("resumeScreening", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
+    expect(outOfDate("study-1")).toBe(false);
     await act(async () => {
       await context.resumeScreening("study-1", ["a", "b", "c"]);
     });
+    // What the pages had loaded about this study is out of date now
+    expect(outOfDate("study-1")).toBe(true);
+    expect(outOfDate("study-2")).toBe(false);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/studies/study-1/import/stream",

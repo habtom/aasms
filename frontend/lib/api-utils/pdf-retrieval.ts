@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { generateStoragePath, initializeBucket, uploadFile } from "@/lib/file-store";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * The subset of a Source needed to look up and store its PDF.
@@ -97,7 +98,7 @@ export async function fetchAndStoreOpenAccessPdf(
         doi: source.doi,
         title: source.title,
         authors: source.authors,
-        year: source.publicationDate ? source.publicationDate.getFullYear() : null,
+        year: publicationYear(source.publicationDate),
         url: source.originalUrl,
       }),
     });

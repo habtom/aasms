@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { parsePublicationDate } from "@/lib/publication-year";
 import { personStatusChange } from "@/lib/api-utils/person-decisions";
 import { currentUser, personLabel } from "@/lib/current-user";
 import { z } from "zod";
@@ -121,17 +122,10 @@ export async function PATCH(
     // Parse publication date if provided
     let publicationDate: Date | null | undefined = undefined;
     if (validation.data.publicationDate !== undefined) {
-      try {
-        publicationDate = validation.data.publicationDate
-          ? new Date(validation.data.publicationDate)
-          : null;
-      } catch (e) {
-        // Ignore invalid dates
-      }
+      publicationDate = parsePublicationDate(validation.data.publicationDate);
     }
 
     const dataToUpdate: any = {
-      ...validation.data,
       ...validation.data,
       publicationDate,
     };

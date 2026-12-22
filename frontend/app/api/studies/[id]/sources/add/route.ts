@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SourceStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { parsePublicationDate } from "@/lib/publication-year";
 import { uploadFile, generateStoragePath, initializeBucket } from "@/lib/file-store";
 import { z } from "zod";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
@@ -134,14 +135,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // Parse publication date if provided
-    let publicationDate: Date | null = null;
-    if (metadata.publicationDate) {
-      const parsed = new Date(metadata.publicationDate);
-      // Validate the date is actually valid (new Date() doesn't throw, returns Invalid Date)
-      if (!isNaN(parsed.getTime())) {
-        publicationDate = parsed;
-      }
-    }
+    const publicationDate = parsePublicationDate(metadata.publicationDate);
 
     // Create source record in database
     const source = await prisma.source.create({

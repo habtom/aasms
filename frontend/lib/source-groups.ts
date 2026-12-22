@@ -39,5 +39,36 @@ export const isPending = (s: GroupedSource) => PENDING_STATUSES.includes(s.statu
 
 export const isAnalyzing = (s: GroupedSource) => ANALYZING_STATUSES.includes(s.status);
 
+/**
+ * Where a paper stands, in the words of the tabs and counts. A paper that passed the
+ * title and abstract screening, or that a person kept, is "Kept" until its full text has
+ * been read.
+ */
+export function statusWords(s: GroupedSource & { screeningVerdict?: string | null }): string {
+  if (isExcluded(s)) return "Excluded";
+  if (s.status === "CLASSIFIED") return "Classified";
+  if (isIncluded(s)) return "Included";
+  switch (s.status) {
+    case "NEEDS_REVIEW":
+      return "Needs review";
+    case "PENDING":
+      return s.needsPdf || s.screeningVerdict ? "Kept" : "Pending";
+    case "ANALYZING_INCLUSION":
+      return "Not screened yet";
+    case "READY_FOR_ANALYSIS":
+      return "Ready to screen";
+    case "READY_FOR_CLASSIFICATION":
+      return "Ready to classify";
+    case "ANALYZING_CLASSIFICATION":
+    case "CLASSIFYING":
+      return "Being classified";
+    case "EXTRACTING_METADATA":
+    case "PENDING_METADATA":
+      return "Metadata to check";
+    default:
+      return "Being analyzed";
+  }
+}
+
 /** Papers a PDF is worth looking for: excluded ones are skipped. */
 export const missesPdf = (s: GroupedSource) => !s.hasPdf && !isExcluded(s);

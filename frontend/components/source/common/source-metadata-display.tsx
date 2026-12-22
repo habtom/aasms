@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { MarkedText } from "@/components/source/analysis/evidence";
 import { findQuote, type QuoteMark } from "@/lib/quotes";
+import { formatPublicationDate } from "@/lib/publication-year";
 
 interface Source {
   id: string;
@@ -85,11 +86,8 @@ export function SourceMetadataView({ source, marks = [] }: SourceMetadataViewPro
               <p className="text-sm font-medium">Publication Date</p>
               <p className="text-sm text-muted-foreground">
                 {(() => {
-                  if (source.publicationDate) {
-                    const d = new Date(source.publicationDate);
-                    return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`;
-                  }
                   return (
+                    formatPublicationDate(source.publicationDate) ||
                     source.metadataExtension?.year ||
                     source.metadataExtension?.database_specific?.year ||
                     ""

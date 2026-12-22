@@ -2,25 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { DuplicateIndex } from "@/lib/import-duplicates";
+import { parsePublicationDate, publicationYear, yearAlone } from "@/lib/publication-year";
 
 /**
  * Parse publication date from various formats.
  * Handles ISO date strings (e.g., "2023-03-15") and year-only fallback.
  */
-function parsePublicationDate(
-  publicationDate: string | undefined,
-  year: number | undefined,
-): Date | null {
+function importedDate(publicationDate: string | undefined, year: number | undefined): Date | null {
   // First try the full publication_date string (e.g., "2023-03-15" from ACM)
-  if (publicationDate) {
-    const parsed = new Date(publicationDate);
-    if (!isNaN(parsed.getTime())) {
-      return parsed;
-    }
-  }
+  const parsed = parsePublicationDate(publicationDate);
+  if (parsed) return parsed;
   // Fallback to year-only (January 1st)
   if (year && year > 1900 && year < 2100) {
-    return new Date(year, 0, 1);
+    return yearAlone(year);
   }
   return null;
 }
@@ -98,17 +92,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     let duplicateCount = 0;
     const index = new DuplicateIndex<{ id: string; sourceOrigins: string[] }>(
       study.sources.map((s) => ({
-        record: { doi: s.doi, title: s.title, year: s.publicationDate?.getFullYear() ?? null },
+        record: { doi: s.doi, title: s.title, year: publicationYear(s.publicationDate) },
         item: s,
       })),
     );
 
     for (const source of parsedSources) {
-      const publicationDate = parsePublicationDate(source.publication_date, source.year);
+      const publicationDate = importedDate(source.publication_date, source.year);
       const record = {
         doi: source.doi,
         title: source.title,
-        year: publicationDate?.getFullYear() ?? null,
+        year: publicationYear(publicationDate),
       };
       const existing = index.find(record);
 

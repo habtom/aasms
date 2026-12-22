@@ -1,4 +1,5 @@
 import type { Source } from "@prisma/client";
+import { publicationYear } from "@/lib/publication-year";
 
 /**
  * Map VenueType enum to appropriate RIS publication type
@@ -50,7 +51,7 @@ export function generateRISEntry(source: Source): string {
 
   // Publication year
   if (source.publicationDate) {
-    const year = source.publicationDate.getFullYear();
+    const year = publicationYear(source.publicationDate);
     lines.push(`PY  - ${year}`);
   }
 

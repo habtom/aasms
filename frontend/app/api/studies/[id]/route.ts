@@ -22,11 +22,25 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             exclusionCriteria: { orderBy: { order: "asc" } },
           },
         },
+        // Lists and counts need neither the texts nor the reasons behind each verdict,
+        // which are some ten megabytes for a thousand papers; a paper's page loads them
         sources: {
+          omit: {
+            abstract: true,
+            decisionRationale: true,
+            metadataParsed: true,
+            metadataChosen: true,
+            metadataChosenSource: true,
+            bibtex: true,
+          },
           include: {
             analysis: {
-              include: {
-                classifications: true,
+              select: {
+                id: true,
+                inclusionRecommendation: true,
+                confidenceScore: true,
+                votingEnabled: true,
+                votingSummary: true,
               },
             },
           },

@@ -72,6 +72,22 @@ def screening_result(evaluation: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _overall_confidence(results: list[dict[str, Any]]) -> float:
+    """Mean confidence of the criteria that were settled.
+
+    An open criterion has no answer to be confident about; counting it as 0 would make
+    the answers to the others look unsure. How many are open is reported on its own.
+    """
+    if not results:
+        return 0.5
+    settled = [
+        r["confidence"]
+        for r in results
+        if r.get("confidence") is not None and not r.get("undecided")
+    ]
+    return statistics.mean(settled) if settled else 0.0
+
+
 def _outcome_label(recommendation: bool, needs_review: bool) -> str:
     if needs_review:
         return "review"
@@ -300,13 +316,7 @@ class InclusionEvaluationService:
         no_exclusion_met = not any(exclusion_decisions) if exclusion_decisions else True
         recommendation, needs_review = decide_recommendation(inclusion_results, exclusion_results)
 
-        # Calculate overall confidence
-        confidence_samples = [
-            r["confidence"]
-            for r in inclusion_results + exclusion_results
-            if r.get("confidence") is not None
-        ]
-        overall_confidence = statistics.mean(confidence_samples) if confidence_samples else 0.5
+        overall_confidence = _overall_confidence(inclusion_results + exclusion_results)
 
         # Build reasoning summaries
         inclusion_reasoning = "; ".join(
@@ -493,13 +503,7 @@ class InclusionEvaluationService:
         no_exclusion_met = not any(exclusion_votes) if exclusion_votes else True
         recommendation, needs_review = decide_recommendation(inclusion_results, exclusion_results)
 
-        # Calculate overall confidence
-        confidence_samples = [
-            r["confidence"]
-            for r in inclusion_results + exclusion_results
-            if r.get("confidence") is not None
-        ]
-        overall_confidence = statistics.mean(confidence_samples) if confidence_samples else 0.5
+        overall_confidence = _overall_confidence(inclusion_results + exclusion_results)
 
         # Build reasoning summaries
         inclusion_reasoning = "; ".join(

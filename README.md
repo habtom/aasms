@@ -538,12 +538,12 @@ chrome-extension/
 
 **Status after the import screening:**
 
-| Status | Meaning |
-|--------|---------|
-| `PENDING` | Passed: goes on to the full-text screening |
-| `EXCLUDED` | Excluded by the screening |
-| `NEEDS_REVIEW` | No decision: at least one criterion stayed open (unclear, no majority, or failed votes) |
-| `ANALYZING_INCLUSION` | Not screened yet: its screening was put off, or a stopped screening left it behind. The Sources page offers to screen it |
+| Status | On the Sources page | Meaning |
+|--------|---------------------|---------|
+| `PENDING` | Kept | Passed: goes on to the full-text screening |
+| `EXCLUDED` | Excluded | Excluded by the screening |
+| `NEEDS_REVIEW` | Needs review | No decision: at least one criterion stayed open (unclear, no majority, or failed votes) |
+| `ANALYZING_INCLUSION` | Not screened yet | Its screening was put off, or a stopped screening left it behind. The Sources page offers to screen it |
 
 **The tool's verdict and people's decisions.** The screening's verdict (`INCLUDE`, `EXCLUDE` or `REVIEW`) is stored in `screeningVerdict`, which people never change. Each status a person sets on a paper is logged as a `PersonDecision` and settles the final decision: excluding sets `EXCLUDE`, while including the paper or moving it back to Pending lifts an earlier exclusion. The paper page shows both, with the verdict in plain words under it (which criteria excluded the paper or stayed undecided, and how the models voted on them), and so does the votes CSV (`screening_verdict`, `person_decision`, `person_decided_at`, and on a team server `person_decided_by`, the person's ORCID iD).
 
@@ -610,9 +610,13 @@ cd python-service && uv run pytest
 # Browser tests (Playwright). Needs `docker compose up -d`. Resets and uses its own
 # database sms_db_test, builds the app and starts both services with fake models.
 cd frontend && npx playwright install chromium && npm run test:e2e
+
+# The same against an app that runs already with fake models (E2E_TEST_MODE=true),
+# for example in its containers. The tests leave their studies behind there.
+cd frontend && E2E_BASE_URL=http://localhost:3000 npm run test:e2e
 ```
 
-GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema, and the tests that need a database run against it; and the whole app built and started in its containers, checked end to end, with the sign-in gate in front turning away anyone not signed in.
+GitHub Actions runs on every push and pull request (`.github/workflows/tests.yml`): the Python tests, the type check and the frontend unit tests; the migrations, applied to an empty database and compared with the schema, and the tests that need a database run against it; and the whole app built and started in its containers, checked end to end and clicked through in a browser (among others a calibration from the criteria to two reviewers compared), with the sign-in gate in front turning away anyone not signed in.
 
 ### Changing the Database Schema
 
