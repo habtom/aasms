@@ -16,6 +16,7 @@ import {
 import type { DifferenceKind } from "@/lib/differences";
 import { compareModels, type ModelAlone } from "@/lib/model-comparison";
 import { criterionName } from "@/lib/plain-verdict";
+import { screeningsOf } from "@/lib/run-parts";
 import { compactResult, type CompactResult } from "@/lib/stability";
 
 export interface RunCriteriaText {
@@ -26,6 +27,8 @@ export interface RunCriteriaText {
 
 export interface RunComparison {
   id: string;
+  /** Its runs on record: more than one when it stopped and was taken up again */
+  parts: string[];
   startedAt: string;
   trigger: string;
   /** 1 for the first wording of the criteria used in this study, 2 for the next, ... */
@@ -55,7 +58,8 @@ export interface EvaluationData {
   raters: { rater: string; count: number }[];
   rater: string | null;
   runs: RunComparison[];
-  /** The run the evaluation and differences are of; null for the current verdicts */
+  /** The first run of the screening the evaluation and differences are of; null for the
+   * current verdicts */
   runId: string | null;
   evaluation: ScreeningEvaluation | null;
   /** What each model alone would have decided; empty when one model screened */
@@ -159,6 +163,10 @@ export async function loadEvaluation(
         criteria: true,
         config: true,
         serviceCommit: true,
+        paperCount: true,
+        included: true,
+        excluded: true,
+        needsReview: true,
         results: {
           where: { source: { referenceDecisions: { some: { rater } } } },
           select: { sourceId: true, verdict: true, result: true },
@@ -168,39 +176,42 @@ export async function loadEvaluation(
   ]);
 
   const wordings = wordingNumbers(runs);
-  const verdictsOf = (run: (typeof runs)[number]) =>
-    new Map(run.results.map((r) => [r.sourceId, r]));
+  const screenings = screeningsOf(runs)
+    .map((parts) => ({
+      first: parts[0],
+      parts: parts.map((run) => run.id),
+      verdicts: new Map(parts.flatMap((run) => run.results.map((r) => [r.sourceId, r]))),
+    }))
+    .filter(({ verdicts }) => verdicts.size > 0);
 
-  const comparisons: RunComparison[] = runs
-    .filter((run) => run.results.length > 0)
-    .map((run) => {
-      const verdicts = verdictsOf(run);
-      const config = run.config as {
-        models?: { model: string }[];
-        promptFingerprint?: string;
-      } | null;
-      return {
-        id: run.id,
-        startedAt: run.startedAt.toISOString(),
-        trigger: run.trigger,
-        wording: wordings.get(run.id)!,
-        models: (config?.models ?? []).map((m) => m.model),
-        promptFingerprint: config?.promptFingerprint ?? null,
-        serviceCommit: run.serviceCommit,
-        // Papers the run did not screen are not its misses: they are left out
-        evaluation: evaluateScreening(
-          decisions.flatMap((d) => {
-            const result = verdicts.get(d.source.id);
-            return result
-              ? [{ human: d.decision as HumanDecision, tool: result.verdict as ToolVerdict }]
-              : [];
-          }),
-        ),
-      };
-    });
+  const comparisons: RunComparison[] = screenings.map(({ first, parts, verdicts }) => {
+    const config = first.config as {
+      models?: { model: string }[];
+      promptFingerprint?: string;
+    } | null;
+    return {
+      id: first.id,
+      parts,
+      startedAt: first.startedAt.toISOString(),
+      trigger: first.trigger,
+      wording: wordings.get(first.id)!,
+      models: (config?.models ?? []).map((m) => m.model),
+      promptFingerprint: config?.promptFingerprint ?? null,
+      serviceCommit: first.serviceCommit,
+      // Papers the run did not screen are not its misses: they are left out
+      evaluation: evaluateScreening(
+        decisions.flatMap((d) => {
+          const result = verdicts.get(d.source.id);
+          return result
+            ? [{ human: d.decision as HumanDecision, tool: result.verdict as ToolVerdict }]
+            : [];
+        }),
+      ),
+    };
+  });
 
-  const chosen = runs.find((run) => run.id === asked.run && run.results.length > 0) ?? null;
-  const chosenVerdicts = chosen ? verdictsOf(chosen) : null;
+  const chosen = screenings.find(({ parts }) => parts.includes(asked.run ?? "")) ?? null;
+  const chosenVerdicts = chosen?.verdicts ?? null;
   const toolOf = (d: (typeof decisions)[number]) =>
     (chosenVerdicts ? chosenVerdicts.get(d.source.id)?.verdict : d.source.screeningVerdict) as
       | ToolVerdict
@@ -212,7 +223,7 @@ export async function loadEvaluation(
   const basisOf = (d: (typeof decisions)[number]) => {
     const latest = d.source.runResults[0];
     const found = chosen
-      ? { result: chosenVerdicts!.get(d.source.id)?.result, criteria: chosen.criteria }
+      ? { result: chosenVerdicts!.get(d.source.id)?.result, criteria: chosen.first.criteria }
       : latest && latest.verdict === d.source.screeningVerdict
         ? { result: latest.result, criteria: latest.run.criteria }
         : null;
@@ -260,7 +271,7 @@ export async function loadEvaluation(
     raters,
     rater,
     runs: comparisons.reverse(),
-    runId: chosen?.id ?? null,
+    runId: chosen?.first.id ?? null,
     evaluation,
     models: compareModels(
       decisions.flatMap((d) => {

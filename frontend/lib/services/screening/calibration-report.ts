@@ -15,12 +15,13 @@ import {
 import { countCauses, DIFFERENCE_CAUSES, isDifferenceCause } from "@/lib/differences";
 import type { ModelAlone } from "@/lib/model-comparison";
 import { criterionName } from "@/lib/plain-verdict";
+import { judgedBy, leftBy } from "@/lib/run-parts";
 import { stabilityOverview } from "@/lib/services/stability/stability-service";
 import type { StabilityReport } from "@/lib/stability";
 import { failedVotesText, type FailedVotes } from "@/lib/votes";
 import type { Difference, EvaluationData, RunComparison } from "./evaluation-service";
-import { failedVotesByRun } from "./failed-votes";
-import { formatUsd, parseUsage, usageCost, type ModelPrice } from "./usage";
+import { failedVotesOf } from "./failed-votes";
+import { addUsage, formatUsd, usageCost, type ModelPrice, type ModelUsage } from "./usage";
 
 export interface ReportRun {
   startedAt: Date;
@@ -52,7 +53,7 @@ export interface ReportRun {
   included: number;
   excluded: number;
   needsReview: number;
-  failed: number;
+  problem: string | null;
 }
 
 export interface ReportInput {
@@ -62,7 +63,8 @@ export interface ReportInput {
   evaluation: ScreeningEvaluation;
   models: ModelAlone[];
   runs: RunComparison[];
-  run: ReportRun | null;
+  /** The screening: one run, or its parts when it stopped and was taken up again */
+  parts: ReportRun[];
   votes: { total: number; unclear: number; failed: number; quotesNotFound: number } | null;
   failedVotes: FailedVotes[];
   differences: Difference[];
@@ -95,8 +97,10 @@ const named = (items: string[] | undefined, kind: "I" | "E") =>
 /** Text for a table cell or list item: one line, without the table's own sign. */
 const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
+const minute = (date: Date) => `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
 export function renderReport(input: ReportInput): string {
-  const { evaluation: e, run, rater } = input;
+  const { evaluation: e, parts, rater } = input;
   const out: string[] = [];
   const line = (text = "") => out.push(text);
 
@@ -164,7 +168,7 @@ export function renderReport(input: ReportInput): string {
     line("|---|---:|---:|---|---|---:|---|");
     for (const r of input.runs) {
       line(
-        `| ${r.startedAt.slice(0, 16).replace("T", " ")} UTC | ${r.wording} | ${r.evaluation.compared} | ${rate(r.evaluation.recall)} | ${rate(r.evaluation.passedOnOfExcluded)} | ${r.evaluation.kappa ? kappaFigure(r.evaluation.kappa.value) : "n/a"} | ${r.promptFingerprint ?? "unknown"} |`,
+        `| ${minute(new Date(r.startedAt))}${r.parts.length > 1 ? ` (in ${r.parts.length} parts)` : ""} | ${r.wording} | ${r.evaluation.compared} | ${rate(r.evaluation.recall)} | ${rate(r.evaluation.passedOnOfExcluded)} | ${r.evaluation.kappa ? kappaFigure(r.evaluation.kappa.value) : "n/a"} | ${r.promptFingerprint ?? "unknown"} |`,
       );
     }
     line();
@@ -173,20 +177,36 @@ export function renderReport(input: ReportInput): string {
     );
   }
 
-  if (run) {
+  if (parts.length > 0) {
+    const [run, last] = [parts[0], parts.at(-1)!];
     const config = run.config;
+    const sum = (count: "included" | "excluded" | "needsReview") =>
+      parts.reduce((total, part) => total + part[count], 0);
+    const left = leftBy(last);
     line();
     line("## Set-up of the run");
     line();
     line(
-      `- Started ${run.startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC${run.finishedAt ? `, finished ${run.finishedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : ", no end recorded"}`,
+      `- Started ${minute(run.startedAt)}${last.finishedAt ? `, finished ${minute(last.finishedAt)}` : ", no end recorded"}`,
     );
     line(
-      `- Papers: ${run.paperCount} (${run.included} kept, ${run.needsReview} left for review, ${run.excluded} excluded, ${run.failed} not screened)`,
+      `- Papers: ${parts.reduce((total, part) => total + judgedBy(part), left)} (${sum("included")} kept, ${sum("needsReview")} left for review, ${sum("excluded")} excluded, ${left} not screened)`,
     );
-    line(
-      `- Code: ${run.frontendCommit ?? "unknown"}${run.serviceCommit && run.serviceCommit !== run.frontendCommit ? ` (python service ${run.serviceCommit})` : ""}${run.localChanges ? ", with local changes" : ""}`,
+    if (parts.length > 1) {
+      line(
+        `- It stopped early and was taken up again with the same models, prompts and criteria, ${parts.length} runs in all:`,
+      );
+      for (const part of parts) {
+        const why =
+          leftBy(part) > 0 ? `; ${part.problem ?? "stopped without a reason on record"}` : "";
+        line(`  - ${minute(part.startedAt)}: ${judgedBy(part)} papers${why}`);
+      }
+    } else if (left > 0 && run.problem) line(`- Why papers were not screened: ${run.problem}`);
+    const versions = parts.map(
+      (part) =>
+        `${part.frontendCommit ?? "unknown"}${part.serviceCommit && part.serviceCommit !== part.frontendCommit ? ` (python service ${part.serviceCommit})` : ""}${part.localChanges ? ", with local changes" : ""}`,
     );
+    line(`- Code: ${[...new Set(versions)].join("; then ")}`);
     if (config) {
       line(
         `- Decision rule: ${config.voting ? "every model answers yes, no or unclear on each criterion, and more than half of the valid votes decide" : "one model answers yes, no or unclear on each criterion"}; a paper is kept when every inclusion criterion is met and no exclusion criterion is, excluded when a decided criterion rules it out, and otherwise left for review`,
@@ -205,7 +225,7 @@ export function renderReport(input: ReportInput): string {
         ].filter(Boolean);
         line(`  - ${m.model}${settings.length ? ` (${settings.join(", ")})` : ""}`);
       }
-      const usage = parseUsage(run.usage);
+      const usage = parts.reduce<ModelUsage[]>((all, part) => addUsage(all, part.usage), []);
       if (usage.length > 0) {
         line(`- Cost at list prices: ${formatUsd(usageCost(usage, config.models).usd)}`);
       }
@@ -296,19 +316,17 @@ export function renderReport(input: ReportInput): string {
   return out.join("\n");
 }
 
-/** Collects what the report needs for the chosen run (or the latest one) and writes it. */
+/** Collects what the report needs for the chosen screening (or the latest one) and writes it. */
 export async function calibrationReport(studyId: string, data: EvaluationData): Promise<string> {
-  const runId = data.runId ?? data.runs[0]?.id ?? null;
-  const [study, run, votes, failedVotes, overview] = await Promise.all([
+  const ids = (data.runs.find((r) => r.id === data.runId) ?? data.runs[0])?.parts ?? [];
+  const [study, parts, votes, failedVotes, overview] = await Promise.all([
     prisma.study.findUnique({ where: { id: studyId }, select: { title: true } }),
-    runId ? prisma.screeningRun.findUnique({ where: { id: runId } }) : null,
-    runId
-      ? prisma.analysisVote.findMany({
-          where: { runId },
-          select: { decision: true, error: true, quoteFound: true },
-        })
-      : [],
-    failedVotesByRun(runId ? [runId] : []),
+    prisma.screeningRun.findMany({ where: { id: { in: ids } }, orderBy: { startedAt: "asc" } }),
+    prisma.analysisVote.findMany({
+      where: { runId: { in: ids } },
+      select: { decision: true, error: true, quoteFound: true },
+    }),
+    failedVotesOf(ids),
     stabilityOverview(studyId).catch(() => null),
   ]);
   const stability =
@@ -326,7 +344,7 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
     evaluation: data.evaluation!,
     models: data.models,
     runs: data.runs,
-    run: run as unknown as ReportRun | null,
+    parts: parts as unknown as ReportRun[],
     votes: votes.length
       ? {
           total: votes.length,
@@ -335,7 +353,7 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
           quotesNotFound: votes.filter((v) => v.quoteFound === false).length,
         }
       : null,
-    failedVotes: (runId && failedVotes.get(runId)) || [],
+    failedVotes,
     differences: data.differences,
     stability,
   });

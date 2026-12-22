@@ -118,7 +118,8 @@ function RunTable({
                 {dateTime.format(new Date(run.startedAt))}
                 <span className="text-muted-foreground">
                   {" "}
-                  ({RUN_KIND[run.trigger] ?? run.trigger})
+                  ({RUN_KIND[run.trigger] ?? run.trigger}
+                  {run.parts.length > 1 && `, in ${run.parts.length} parts`})
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">{run.wording}</TableCell>

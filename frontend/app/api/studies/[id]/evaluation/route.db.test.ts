@@ -14,6 +14,12 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
   let save: (typeof import("@/lib/api-utils/screening-persistence"))["saveScreeningResult"];
   let GET: (typeof import("./route"))["GET"];
   let studyId: string;
+  /** Records a screening with these votes, as the app does. */
+  let screen: (
+    wording: string,
+    votes: Record<string, (boolean | null)[]>,
+    record?: Record<string, unknown>,
+  ) => Promise<void>;
   const runs: string[] = [];
   const papers: Record<string, string> = {};
 
@@ -70,7 +76,7 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
       });
       papers[title] = source.id;
     }
-    const screen = async (wording: string, votes: Record<string, (boolean | null)[]>) => {
+    screen = async (wording, votes, record = {}) => {
       const run = await prisma.screeningRun.create({
         data: {
           studyId,
@@ -84,6 +90,7 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
             models: [{ provider: "x", model: "m" }],
           },
           startedAt: new Date(Date.UTC(2027, 0, 5 + runs.length)),
+          ...record,
         },
       });
       runs.push(run.id);
@@ -251,6 +258,39 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
     expect(text).toContain(
       "  - m2: 1 of 3 votes failed, on 1 paper: the model declined to answer (frontier_llm) (1)",
     );
+  });
+
+  it("takes a screening that stopped and was taken up again as one", async () => {
+    const problem = "OpenAI answers no more: the account has no credit left.";
+    const judged = { paperCount: 3, included: 1, excluded: 1 };
+    const yes = [true, true, true];
+    await screen("Acts", { A: yes, B: [false, false, true] }, { ...judged, problem });
+    await screen("Acts", { C: yes }, { trigger: "resume", paperCount: 1, included: 1 });
+
+    // Whichever of its parts is asked for
+    const body = await (await get(`?rater=Marc&run=${runs[3]}`)).json();
+    expect(body.runs).toHaveLength(3);
+    expect(body.runs[0]).toMatchObject({
+      id: runs[2],
+      parts: [runs[2], runs[3]],
+      wording: 3,
+      evaluation: { compared: 3, recall: { count: 1, total: 2 } },
+    });
+    expect(body.evaluation).toEqual(body.runs[0].evaluation);
+    const csv = await (await get(`?rater=Marc&download=1&run=${runs[2]}`)).text();
+    expect(csv.match(/"NOT_SCREENED"/g)).toHaveLength(1);
+
+    const text = await (await get("?rater=Marc&report=1")).text();
+    expect(text).toContain("| 2027-01-07 00:00 UTC (in 2 parts) | 3 | 3 |");
+    expect(text).toContain("- Papers: 3 (2 kept, 0 left for review, 1 excluded, 0 not screened)");
+    expect(text).toContain("with the same models, prompts and criteria, 2 runs in all:");
+    expect(text).toContain(`  - 2027-01-07 00:00 UTC: 2 papers; ${problem}`);
+    expect(text).toContain("  - 2027-01-08 00:00 UTC: 1 papers\n");
+    expect(text).toContain("- Votes: 9, of which 0 unclear");
+
+    const { studyTables } = await import("@/lib/services/paper/study-tables");
+    const { table } = (await studyTables(studyId)).find((t) => t.id === "runs")!;
+    expect(table.rows.at(-1)?.slice(0, 3)).toEqual(["2027-01-07", "Title and abstract, again", 3]);
   });
 });
 

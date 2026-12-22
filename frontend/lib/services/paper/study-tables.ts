@@ -13,6 +13,7 @@ import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
 import { studyCiteKeys } from "@/lib/services/export/bibtex-generator";
 import { methodChecklist } from "@/lib/services/method/checklist";
 import { reliability } from "@/lib/services/method/reliability";
+import { judgedBy, screeningsOf } from "@/lib/run-parts";
 import { loadEvaluation } from "@/lib/services/screening/evaluation-service";
 import { searchCheck } from "@/lib/services/screening/search-check";
 import { snowballingOverview } from "@/lib/services/snowballing/overview";
@@ -264,14 +265,31 @@ async function runsTable(studyId: string): Promise<PaperTable> {
     where: { studyId, trigger: { not: "single" } },
     orderBy: { startedAt: "asc" },
     select: {
+      stage: true,
       trigger: true,
       startedAt: true,
       paperCount: true,
-      failed: true,
+      included: true,
+      excluded: true,
+      needsReview: true,
       config: true,
+      criteria: true,
       serviceCommit: true,
     },
   });
+  // A screening that stopped and was taken up again is one; a run that came to no result, none
+  const [abstracts, others] = [
+    runs.filter((run) => run.stage === "SCREENING"),
+    runs.filter((run) => run.stage !== "SCREENING"),
+  ];
+  const whole = [...screeningsOf(abstracts), ...others.map((run) => [run])]
+    .map((parts) => ({
+      ...parts[0],
+      papers: parts.reduce((total, part) => total + judgedBy(part), 0),
+      commits: [...new Set(parts.flatMap((part) => part.serviceCommit?.slice(0, 7) ?? []))],
+    }))
+    .filter((run) => run.papers > 0)
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
   type Config = {
     mode?: string;
     promptFingerprint?: string;
@@ -288,19 +306,19 @@ async function runsTable(studyId: string): Promise<PaperTable> {
       { title: "Prompts" },
       { title: "Tool version" },
     ],
-    rows: runs.map((run) => {
+    rows: whole.map((run) => {
       const config = run.config as Config;
       return [
         day(run.startedAt),
         RUN_WORDS[run.trigger] ?? run.trigger,
-        run.paperCount,
+        run.papers,
         (config?.models ?? [])
           .map((m) =>
             m.temperature == null ? m.model : `${m.model} (temperature ${m.temperature})`,
           )
           .join(", "),
         config?.promptFingerprint,
-        run.serviceCommit?.slice(0, 7),
+        run.commits.join(", "),
       ];
     }),
     note: "Prompts: the fingerprint of their wording; runs with the same one used the same prompts.",

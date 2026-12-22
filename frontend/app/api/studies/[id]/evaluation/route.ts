@@ -50,7 +50,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         ? new Map(
             (
               await prisma.screeningRunResult.findMany({
-                where: { runId: data.runId },
+                where: { runId: { in: data.runs.find((r) => r.id === data.runId)!.parts } },
                 select: { sourceId: true, verdict: true },
               })
             ).map((r) => [r.sourceId, r.verdict]),
