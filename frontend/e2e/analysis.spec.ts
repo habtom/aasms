@@ -129,10 +129,12 @@ test.describe("Analysis", () => {
     );
     expect(tex).toContain("\\caption{Included papers}");
     // Two papers of one author and year have keys of their own
-    expect(tex).toContain("\\cite{a2024a}");
+    expect(tex).toContain("\\cite{a2024}");
+    expect(tex).toContain("\\cite{a2024b}");
     const [, bib] = await saved(page, () =>
       page.getByRole("button", { name: "References (BibTeX)" }).click(),
     );
+    expect(bib).toContain("@article{a2024,");
     expect(bib).toContain("@article{a2024b,");
   });
 

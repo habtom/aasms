@@ -1,5 +1,6 @@
 import type { Source, VenueType } from "@prisma/client";
 import { bibliographyName, familyName } from "@/lib/author-names";
+import { prisma } from "@/lib/db";
 import { latexText } from "@/lib/latex";
 import { publicationYear } from "@/lib/publication-year";
 
@@ -41,29 +42,38 @@ function ownKey(source: Entry): string {
   return `${family}${publicationYear(source.publicationDate) ?? ""}`;
 }
 
+const letters = (i: number): string =>
+  i < 26 ? String.fromCharCode(97 + i) : letters(Math.floor(i / 26) - 1) + letters(i % 26);
+
 /**
- * The key to cite each paper by: the database's own, or family name and year. Papers that
- * would share one get a letter, in the order given, because LaTeX drops the second of two
- * entries with one key.
+ * The key to cite each paper by: the database's own, or family name and year. Of papers that
+ * would share one, the first keeps it and the others get a letter: he2024, he2024b. In the
+ * order in which papers came into a study, keys therefore stay when papers are added.
  */
 export function citeKeys(sources: Entry[]): Map<string, string> {
   const taken = new Set<string>();
-  const wanted = new Map<string, number>();
-  for (const source of sources) {
-    const key = ownKey(source).toLowerCase();
-    wanted.set(key, (wanted.get(key) ?? 0) + 1);
-  }
-  const letters = (i: number): string =>
-    i < 26 ? String.fromCharCode(97 + i) : letters(Math.floor(i / 26) - 1) + letters(i % 26);
   return new Map(
     sources.map((source) => {
       const own = ownKey(source);
       let key = own;
-      if (wanted.get(own.toLowerCase())! > 1) {
-        for (let i = 0; key === own || taken.has(key.toLowerCase()); i++) key = own + letters(i);
-      }
+      for (let i = 1; taken.has(key.toLowerCase()); i++) key = own + letters(i);
       taken.add(key.toLowerCase());
       return [source.id, key];
+    }),
+  );
+}
+
+/**
+ * The keys of all papers of a study. Everything that cites or lists papers takes them from
+ * here, whichever papers it holds: a key worked out for a part of the study could name
+ * another paper in the file of references.
+ */
+export async function studyCiteKeys(studyId: string): Promise<Map<string, string>> {
+  return citeKeys(
+    await prisma.source.findMany({
+      where: { studyId },
+      orderBy: [{ uploadedAt: "asc" }, { id: "asc" }],
+      select: { id: true, authors: true, publicationDate: true, bibtex: true },
     }),
   );
 }
@@ -92,7 +102,7 @@ export function generateBibTeXEntry(source: Source, key = ownKey(source)): strin
     .join(",\n")}\n}`;
 }
 
-export function generateBibTeXFile(sources: Source[]): string {
-  const keys = citeKeys(sources);
+/** Papers as a file of references, under the keys of their study. */
+export function generateBibTeXFile(sources: Source[], keys: Map<string, string>): string {
   return sources.map((source) => generateBibTeXEntry(source, keys.get(source.id))).join("\n\n");
 }

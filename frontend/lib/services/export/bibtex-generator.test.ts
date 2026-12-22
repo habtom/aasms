@@ -111,26 +111,31 @@ describe("generateBibTeXFile", () => {
       makeSource({ id: "e", authors: ["Müller, Åsa"], publicationDate: null }),
     ];
     expect([...citeKeys(sources).values()]).toEqual([
-      "smith2024a",
+      "smith2024",
       "smith2024b",
-      "Kim:2024a",
+      "Kim:2024",
       "Kim:2024b",
       "muller",
     ]);
-    const file = generateBibTeXFile(sources);
+    // A paper that comes later changes no key that is already cited
+    const later = makeSource({ id: "f", authors: ["Smith, Ann"] });
+    const keys = citeKeys([...sources, later]);
+    for (const [id, key] of citeKeys(sources)) expect(keys.get(id)).toBe(key);
+    expect(keys.get("f")).toBe("smith2024c");
+    const file = generateBibTeXFile(sources, citeKeys(sources));
     expect(file).toContain("@article{smith2024b,");
     expect(file).toContain("author = {Smith, J.}");
-    expect(file).toContain("@inproceedings{Kim:2024a, title={One}}");
+    expect(file).toContain("@inproceedings{Kim:2024, title={One}}");
     expect(file).toContain("@article{Kim:2024b,\n title={Two}}");
   });
 
   it("returns empty string for no sources", () => {
-    expect(generateBibTeXFile([])).toBe("");
+    expect(generateBibTeXFile([], new Map())).toBe("");
   });
 
   it("joins entries with double newlines", () => {
     const sources = [makeSource(), makeSource({ title: "Second Paper" })];
-    const result = generateBibTeXFile(sources);
+    const result = generateBibTeXFile(sources, citeKeys(sources));
     expect(result).toContain("\n\n");
     expect(result.split("@article{").length).toBe(3); // 2 entries + 1 from split
   });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { generateBibTeXFile } from "@/lib/services/export/bibtex-generator";
+import { generateBibTeXFile, studyCiteKeys } from "@/lib/services/export/bibtex-generator";
 import { generateRISFile } from "@/lib/services/export/ris-generator";
 import type { Prisma } from "@prisma/client";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     let filename: string;
 
     if (format === "bibtex") {
-      content = generateBibTeXFile(sources);
+      content = generateBibTeXFile(sources, await studyCiteKeys(studyId));
       contentType = "application/x-bibtex";
       filename = `study-sources-${filter}.bib`;
     } else {

@@ -9,7 +9,7 @@ import { latexText, type PaperTable, type TableCell } from "@/lib/latex";
 import { PHASES } from "@/lib/method-checklist";
 import { criterionName } from "@/lib/plain-verdict";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
-import { citeKeys } from "@/lib/services/export/bibtex-generator";
+import { studyCiteKeys } from "@/lib/services/export/bibtex-generator";
 import { methodChecklist } from "@/lib/services/method/checklist";
 import { reliability } from "@/lib/services/method/reliability";
 import { searchCheck } from "@/lib/services/screening/search-check";
@@ -344,9 +344,7 @@ async function venuesTable(studyId: string, included: number): Promise<PaperTabl
 }
 
 /** The included papers with their numbers, which the other appendix tables use as well. */
-async function appendix(
-  studyId: string,
-): Promise<{ entries: StudyTableEntry[]; keys: Map<string, string> }> {
+async function appendix(studyId: string, keys: Map<string, string>): Promise<StudyTableEntry[]> {
   const [papers, facets, out] = await Promise.all([
     prisma.source.findMany({
       where: { studyId, ...INCLUDED_WHERE },
@@ -386,7 +384,6 @@ async function appendix(
       },
     }),
   ]);
-  const keys = citeKeys([...papers, ...out]);
   const ruledOut = (paper: (typeof out)[number]): string => {
     const said = paper.personDecisions[0];
     if (said?.toStatus === "EXCLUDED" && (said.reason || said.note)) {
@@ -411,7 +408,7 @@ async function appendix(
     ].join(", ");
   };
   const id = (i: number) => `P${i + 1}`;
-  const entries: StudyTableEntry[] = [
+  return [
     {
       id: "papers",
       group: "Appendix",
@@ -468,7 +465,6 @@ async function appendix(
       },
     },
   ];
-  return { entries, keys };
 }
 
 function resultTables(map: StudyMap): StudyTableEntry[] {
@@ -502,10 +498,10 @@ function resultTables(map: StudyMap): StudyTableEntry[] {
 
 /** All tables that have something to show, in the order a paper would report them. */
 export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
-  const [map, flow, end] = await Promise.all([
+  const [map, flow, keys] = await Promise.all([
     loadStudyMap(studyId),
     getStudyFlow(studyId),
-    appendix(studyId),
+    studyCiteKeys(studyId),
   ]);
   const method = (id: string, about: string, table: PaperTable): StudyTableEntry => ({
     id,
@@ -524,6 +520,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     runs,
     checklist,
     venues,
+    end,
   ] = await Promise.all([
     questionsTable(studyId),
     searchTable(studyId),
@@ -531,10 +528,11 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     knownTable(studyId),
     snowballingTable(studyId),
     reliabilityTable(studyId),
-    schemeTable(studyId, end.keys),
+    schemeTable(studyId, keys),
     runsTable(studyId),
     checklistTable(studyId),
     venuesTable(studyId, map.papers.length),
+    appendix(studyId, keys),
   ]);
   const all: StudyTableEntry[] = [
     method("questions", "The questions, and the facets that answer them", questions),
@@ -555,7 +553,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
       about: "The venues that come up more than once",
       table: venues,
     },
-    ...end.entries,
+    ...end,
   ];
   return all.filter((entry) => entry.table.rows.length > 0);
 }

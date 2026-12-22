@@ -5,6 +5,7 @@
  * TEST_DATABASE_URL is set (the CI's database job); otherwise skipped.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -166,7 +167,12 @@ describe.skipIf(!url)("what a study reports", () => {
       },
       placed(planning),
     );
-    await add("Not screened", { status: "ANALYZING_INCLUSION" });
+    // Would have the key of Beta: he2024
+    await add("Not screened", {
+      status: "ANALYZING_INCLUSION",
+      authors: ["He, Zhen"],
+      publicationDate: year(2024),
+    });
     await add(
       "Out by the tool",
       { status: "EXCLUDED", screeningVerdict: "EXCLUDE" },
@@ -354,6 +360,33 @@ describe.skipIf(!url)("what a study reports", () => {
       ["R&D_100%", 1, "50.0"],
     ]);
     expect(facet.table.note).toContain("more than one category");
+  });
+
+  it("cites every paper by its key in the file of references, whichever papers that holds", async () => {
+    const { GET } = await import("@/app/api/studies/[id]/sources/export/route");
+    const references = async (filter: string) => {
+      const response = await GET(
+        new NextRequest(`http://localhost/export?format=bibtex&filter=${filter}`),
+        { params: Promise.resolve({ id: studyId }) },
+      );
+      const entries = (await response.text()).matchAll(/@\w+\{([^,]+),\n  title = \{\{(.*?)\}\}/g);
+      return Object.fromEntries([...entries].map(([, key, title]) => [title, key]));
+    };
+    const all = await references("all");
+    expect(all).toMatchObject({
+      Alpha: "grosvenor2025",
+      Beta: "he2024",
+      "Not screened": "he2024b",
+    });
+    expect(await references("included")).toEqual({ Alpha: "grosvenor2025", Beta: "he2024" });
+
+    const cited = (await tables.studyTables(studyId))
+      .filter((t) => ["papers", "borderline"].includes(t.id))
+      .flatMap((t) => t.table.rows.map((row) => row.slice(t.id === "papers" ? 1 : 0)));
+    expect(cited).toHaveLength(4);
+    for (const [citation, title] of cited) {
+      expect((citation as { tex: string }).tex).toContain(`\\cite{${all[String(title)]}}`);
+    }
   });
 
   it("drafts the answers from the counts, and says when they are outdated", async () => {
