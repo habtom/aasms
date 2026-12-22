@@ -118,7 +118,7 @@ export function SourceHeader({
           <Badge
             variant="outline"
             className={
-              source.status === "NEEDS_REVIEW" ? "border-destructive text-destructive" : ""
+              source.status === "NEEDS_REVIEW" ? "border-amber-400 bg-amber-50 text-amber-800" : ""
             }
           >
             {source.status.replace(/_/g, " ")}

@@ -22,6 +22,7 @@ export async function GET(
         analysis: {
           include: {
             votes: {
+              where: { superseded: false },
               orderBy: [
                 { stage: "asc" },
                 { criterionType: "asc" },

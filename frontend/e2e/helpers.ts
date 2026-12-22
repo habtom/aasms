@@ -1,7 +1,5 @@
 import { APIRequestContext } from "@playwright/test";
 
-const BASE_URL = "http://localhost:3001";
-
 /**
  * Create a study via the API for fast test setup.
  */
@@ -10,7 +8,7 @@ export async function createStudyViaAPI(
   title: string = "Test Study",
   description: string = "A test study for E2E tests",
 ) {
-  const response = await request.post(`${BASE_URL}/api/studies`, {
+  const response = await request.post(`/api/studies`, {
     data: {
       title,
       description,
@@ -43,7 +41,7 @@ export async function createStudyWithCriteria(
 
   // Add criteria via the parameters endpoint (POST, not PATCH)
   const resp = await request.post(
-    `${BASE_URL}/api/studies/${study.id}/parameters`,
+    `/api/studies/${study.id}/parameters`,
     {
       data: {
         inclusionCriteria: [
@@ -83,7 +81,7 @@ export async function createStudyWithFacets(
 
   // Add a CLOSED facet
   const facetResp = await request.post(
-    `${BASE_URL}/api/studies/${study.id}/facets`,
+    `/api/studies/${study.id}/facets`,
     {
       data: {
         name: "Research Type",
@@ -107,7 +105,7 @@ export async function createStudyWithFacets(
   }
 
   // Add an OPEN facet
-  await request.post(`${BASE_URL}/api/studies/${study.id}/facets`, {
+  await request.post(`/api/studies/${study.id}/facets`, {
     data: {
       name: "Key Contribution",
       description: "Main contribution of the study",
@@ -145,7 +143,7 @@ export async function addSourceViaAPI(
   };
 
   const response = await request.post(
-    `${BASE_URL}/api/studies/${studyId}/sources/add`,
+    `/api/studies/${studyId}/sources/add`,
     {
       multipart: {
         metadata: JSON.stringify(metadata),

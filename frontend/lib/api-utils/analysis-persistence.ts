@@ -90,9 +90,9 @@ export async function persistInclusionAnalysis(
 /**
  * Extract and persist individual voting data from inclusion/exclusion criteria.
  *
- * Votes are kept per stage: storing the full-text votes replaces earlier full-text
- * votes but leaves the votes of the title and abstract screening alone, and the
- * other way round.
+ * Votes are kept per stage and never deleted: when a stage is run again, its earlier
+ * votes are marked as superseded and the new ones count. The votes of the title and
+ * abstract screening and of the full-text analysis do not touch each other.
  */
 export async function persistVotingData(
   analysisId: string,
@@ -101,9 +101,9 @@ export async function persistVotingData(
   stage: AnalysisStage = "FULL_TEXT",
   runId: string | null = null,
 ) {
-  // Delete existing votes of this stage
-  await prisma.analysisVote.deleteMany({
-    where: { analysisId, stage },
+  await prisma.analysisVote.updateMany({
+    where: { analysisId, stage, superseded: false },
+    data: { superseded: true },
   });
 
   const votesToCreate: any[] = [];

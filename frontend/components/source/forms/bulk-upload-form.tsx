@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useImport } from "@/context/import-context";
 import { screeningIssuesNote } from "@/lib/import-progress";
+import { OutcomeTiles } from "@/components/screening/outcome-tiles";
 import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
 import { formatUsd } from "@/lib/services/screening/usage";
 
@@ -49,7 +50,7 @@ type UploadStep = "upload" | "review" | "importing" | "complete";
 
 export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   const router = useRouter();
-  const { startImport, isImporting, status, progress, batchId } = useImport();
+  const { startImport, isImporting, status, progress, batchId, reset } = useImport();
 
   const [file, setFile] = useState<File | null>(null);
   const [databaseSource, setDatabaseSource] = useState<string>("");
@@ -310,27 +311,13 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
 
               <Progress value={percent} className="w-full h-3" />
 
-              <div className="grid grid-cols-3 gap-4 pt-4">
-                <div className="flex flex-col items-center p-3 bg-muted rounded-lg">
-                  <span className="text-2xl font-bold text-green-600">{progress.included}</span>
-                  <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                    Included
-                  </span>
-                </div>
-                <div className="flex flex-col items-center p-3 bg-muted rounded-lg">
-                  <span className="text-2xl font-bold text-muted-foreground">
-                    {progress.excluded}
-                  </span>
-                  <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                    Excluded
-                  </span>
-                </div>
-                <div className="flex flex-col items-center p-3 bg-muted rounded-lg">
-                  <span className="text-2xl font-bold text-blue-500">{remaining}</span>
-                  <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
-                    Remaining
-                  </span>
-                </div>
+              <div className="pt-4">
+                <OutcomeTiles
+                  kept={progress.included}
+                  toReview={progress.needsReview}
+                  excluded={progress.excluded}
+                  remaining={remaining}
+                />
               </div>
 
               <p className="text-xs text-muted-foreground pt-2">
@@ -359,17 +346,12 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                 <p className="text-sm text-muted-foreground">Processed {progress.total} sources.</p>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 w-full max-w-xs">
-                <div className="flex flex-col items-center p-2 border rounded">
-                  <span className="text-xl font-bold text-green-600">{progress.included}</span>
-                  <span className="text-xs">Included</span>
-                </div>
-                <div className="flex flex-col items-center p-2 border rounded">
-                  <span className="text-xl font-bold text-muted-foreground">
-                    {progress.excluded}
-                  </span>
-                  <span className="text-xs">Excluded</span>
-                </div>
+              <div className="w-full max-w-sm">
+                <OutcomeTiles
+                  kept={progress.included}
+                  toReview={progress.needsReview}
+                  excluded={progress.excluded}
+                />
               </div>
 
               {issuesNote && <p className="text-sm text-orange-700">{issuesNote}</p>}
@@ -438,6 +420,8 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
             onClick={() => {
               // Redirect to sources
               router.push(`/studies/${studyId}/sources?filter=new_import&batchId=${batchId}`);
+              // Done with: without this, the floating card repeats the result on every page
+              reset();
               onSuccess?.();
             }}
           >

@@ -143,6 +143,8 @@ function CertaintyCell({ source }: { source: Source }) {
   }
 
   const splits = info.splitDecisions;
+  // A criterion without a decision is no agreement, even when all models found it unclear
+  const open = info.undecidedCriteria ?? 0;
 
   return (
     <div className="flex items-center gap-2" title={formatConfidenceTooltip(info)}>
@@ -150,14 +152,20 @@ function CertaintyCell({ source }: { source: Source }) {
         variant="secondary"
         className={cn(
           "text-xs px-1.5 py-0 font-normal shrink-0 tabular-nums",
-          splits === 0
-            ? "bg-green-100 text-green-700"
-            : splits <= 2
-              ? "bg-amber-100 text-amber-700"
-              : "bg-red-100 text-red-700",
+          open > 0
+            ? "bg-orange-100 text-orange-700"
+            : splits === 0
+              ? "bg-green-100 text-green-700"
+              : splits <= 2
+                ? "bg-amber-100 text-amber-700"
+                : "bg-red-100 text-red-700",
         )}
       >
-        {splits === 0 ? "unanimous" : `${splits} split`}
+        {open > 0
+          ? `${open} open${splits > 0 ? `, ${splits} split` : ""}`
+          : splits === 0
+            ? "unanimous"
+            : `${splits} split`}
       </Badge>
       <span className="text-xs tabular-nums text-muted-foreground">{confidence}</span>
     </div>

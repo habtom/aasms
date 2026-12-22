@@ -148,7 +148,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const record = await startRunRecord({
       studyId,
       stage: "SCREENING",
-      trigger: trigger === "resume" ? "resume" : "import",
+      trigger: trigger === "resume" || trigger === "again" ? trigger : "import",
       paperCount: sources.length,
       importBatchId: commonImportBatch(sources),
       criteria: {

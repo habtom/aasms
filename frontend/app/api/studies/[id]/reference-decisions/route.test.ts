@@ -5,13 +5,13 @@ import { NextRequest } from "next/server";
 
 const mockPrisma = vi.hoisted(() => ({
   source: { findMany: vi.fn() },
-  referenceDecision: { deleteMany: vi.fn(), createMany: vi.fn() },
+  referenceDecision: { deleteMany: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(async (ops: unknown[]) => ops),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 
-import { DELETE, POST } from "./route";
+import { DELETE, PATCH, POST } from "./route";
 
 const routeParams = { params: Promise.resolve({ id: "study-1" }) };
 
@@ -74,5 +74,27 @@ describe("/api/studies/[id]/reference-decisions", () => {
       routeParams,
     );
     expect(await response.json()).toEqual({ removed: 276 });
+  });
+
+  it("notes why the person and the tool differ, and refuses unknown causes", async () => {
+    const patch = (body: object) =>
+      PATCH(
+        new NextRequest("http://localhost:3000/api/studies/study-1/reference-decisions", {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+        routeParams,
+      );
+    mockPrisma.referenceDecision.updateMany.mockResolvedValue({ count: 1 });
+    const change = { sourceId: "a", rater: "Marc", cause: "WORDING", note: " says agent " };
+    expect((await patch(change)).status).toBe(200);
+    expect(mockPrisma.referenceDecision.updateMany).toHaveBeenCalledWith({
+      where: { studyId: "study-1", sourceId: "a", rater: "Marc" },
+      data: { differenceCause: "WORDING", differenceNote: "says agent" },
+    });
+    expect((await patch({ ...change, cause: "MOOD" })).status).toBe(400);
+    expect((await patch({ cause: "TOOL" })).status).toBe(400);
+    mockPrisma.referenceDecision.updateMany.mockResolvedValue({ count: 0 });
+    expect((await patch({ sourceId: "z", rater: "Marc", cause: null })).status).toBe(404);
   });
 });

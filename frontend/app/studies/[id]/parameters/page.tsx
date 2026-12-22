@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -54,7 +54,11 @@ export default function ParametersPage() {
   // UI state
   const [codingWizardOpen, setCodingWizardOpen] = useState(false);
   const [codingFacet, setCodingFacet] = useState<Facet | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  // ?tab=criteria opens a tab directly, e.g. from the Screening page
+  const askedTab = useSearchParams().get("tab");
+  const [activeTab, setActiveTab] = useState<TabKey>(
+    askedTab && askedTab in TAB_CONFIG ? (askedTab as TabKey) : "overview",
+  );
   const [saveSuccess, setSaveSuccess] = useState<TabKey | null>(null);
 
   // Data fetching

@@ -18,7 +18,10 @@ describe("parseHumanDecision", () => {
     for (const v of ["exclude", "Excluded", "no", "0"]) {
       expect(parseHumanDecision(v)).toBe("EXCLUDE");
     }
-    expect(parseHumanDecision("Unsure")).toBeNull();
+    for (const v of ["Unsure", "unclear", "?", "Maybe"]) {
+      expect(parseHumanDecision(v)).toBe("UNCERTAIN");
+    }
+    expect(parseHumanDecision("later")).toBeNull();
     expect(parseHumanDecision("")).toBeNull();
   });
 });
@@ -63,7 +66,7 @@ describe("matchReferenceRows", () => {
         ["", "LONG-HORIZON TASKS - A SURVEY", "exclude"],
         ["", "Same title", "include"],
         ["", "Not in the study", "exclude"],
-        ["", "Hybrid planning for agents", "unsure"],
+        ["", "Hybrid planning for agents", "see comment"],
         ["10.1145/abc", "", "exclude"],
       ],
       columns,
@@ -76,7 +79,7 @@ describe("matchReferenceRows", () => {
     ]);
     expect(result.ambiguous).toEqual(["Same title"]);
     expect(result.unmatched).toEqual(["Not in the study"]);
-    expect(result.unrecognized).toEqual([{ row: 6, value: "unsure" }]);
+    expect(result.unrecognized).toEqual([{ row: 6, value: "see comment" }]);
     expect(result.repeated).toBe(1);
   });
 });

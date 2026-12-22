@@ -12,10 +12,20 @@ import { personLabel } from "@/lib/current-user";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
-    const [study, runs] = await Promise.all([
+    const [found, runs] = await Promise.all([
       prisma.study.findUnique({
         where: { id: studyId },
-        select: { id: true, title: true, status: true },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          parameters: {
+            select: {
+              inclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
+              exclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
+            },
+          },
+        },
       }),
       prisma.screeningRun.findMany({
         where: { studyId },
@@ -23,9 +33,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         include: { importBatch: { select: { fileName: true, databaseSource: true } } },
       }),
     ]);
-    if (!study) {
+    if (!found) {
       return NextResponse.json({ error: "Study not found" }, { status: 404 });
     }
+    const { parameters, ...study } = found;
+
+    // Whether the criteria have changed since the papers were last screened with them
+    const latest = runs.find((run) => run.stage === "SCREENING" && run.trigger !== "stability");
+    const sent = (latest?.criteria ?? null) as {
+      inclusionCriteria?: string[];
+      exclusionCriteria?: string[];
+    } | null;
+    const criteriaChanged =
+      sent !== null &&
+      JSON.stringify([sent.inclusionCriteria ?? [], sent.exclusionCriteria ?? []]) !==
+        JSON.stringify([
+          (parameters?.inclusionCriteria ?? []).map((c) => c.criterion),
+          (parameters?.exclusionCriteria ?? []).map((c) => c.criterion),
+        ]);
 
     const live = new Set(liveScreeningRuns(studyId).map((run) => run.id));
     const records = runs.map((run) => ({
@@ -48,7 +73,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         },
       });
     }
-    return NextResponse.json({ study, runs: records });
+    return NextResponse.json({ study, runs: records, criteriaChanged });
   } catch (error) {
     console.error("Error loading the screening runs:", error);
     return NextResponse.json({ error: "Failed to load the screening runs" }, { status: 500 });

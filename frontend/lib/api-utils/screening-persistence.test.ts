@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockPrisma = vi.hoisted(() => ({
-  source: { update: vi.fn() },
+  source: { findUnique: vi.fn(), update: vi.fn() },
   importBatch: { update: vi.fn() },
-  analysisVote: { deleteMany: vi.fn(), createMany: vi.fn() },
+  analysisVote: { updateMany: vi.fn(), createMany: vi.fn() },
+  screeningRunResult: { upsert: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -29,6 +30,88 @@ describe("saveScreeningResult", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPrisma.source.update.mockResolvedValue({ analysis: { id: "analysis-1" } });
+    mockPrisma.source.findUnique.mockResolvedValue({
+      screeningVerdict: null,
+      hasPdf: false,
+      _count: { personDecisions: 0 },
+    });
+  });
+
+  it("keeps each run's own verdict on the paper, with the votes and without the reasoning", async () => {
+    const votes = [
+      { provider: "claude", model: "c", decision: true, reasoning: "long" },
+      { provider: "openai", model: "o", decision: null, reasoning: "long" },
+    ];
+    await saveScreeningResult(
+      source,
+      {
+        ...result(false, true),
+        inclusion_criteria: [{ criterion: "IC1", undecided: true, voting_details: { votes } }],
+      },
+      "run-1",
+    );
+    expect(mockPrisma.screeningRunResult.upsert.mock.calls[0][0]).toMatchObject({
+      where: { runId_sourceId: { runId: "run-1", sourceId: "s1" } },
+      create: {
+        verdict: "REVIEW",
+        result: {
+          inclusion: [
+            {
+              met: null,
+              votes: [
+                { provider: "claude", model: "c", decision: true },
+                { provider: "openai", model: "o", decision: null, unclear: true },
+              ],
+            },
+          ],
+          exclusion: [],
+        },
+      },
+    });
+  });
+
+  it("leaves a person's decision alone when the paper is screened again", async () => {
+    mockPrisma.source.findUnique.mockResolvedValue({
+      screeningVerdict: "INCLUDE",
+      hasPdf: false,
+      _count: { personDecisions: 1 },
+    });
+    await saveScreeningResult(source, result(false), "run-2");
+
+    const { data } = mockPrisma.source.update.mock.calls[0][0];
+    expect(data.screeningVerdict).toBe("EXCLUDE");
+    for (const field of ["status", "finalDecision", "decisionRationale", "needsPdf"]) {
+      expect(data).not.toHaveProperty(field);
+    }
+    expect(data.analysis.upsert.update.inclusionRecommendation).toBe(false);
+  });
+
+  it("counts a paper once in its import however often it is screened", async () => {
+    const screenedAs = (screeningVerdict: string) =>
+      mockPrisma.source.findUnique.mockResolvedValue({
+        screeningVerdict,
+        hasPdf: false,
+        _count: { personDecisions: 0 },
+      });
+    screenedAs("INCLUDE");
+    await saveScreeningResult(source, result(true), "run-2");
+    expect(mockPrisma.importBatch.update).not.toHaveBeenCalled();
+    screenedAs("EXCLUDE");
+    await saveScreeningResult(source, result(true), "run-3");
+    expect(mockPrisma.importBatch.update.mock.calls[0][0].data).toEqual({
+      relevant: { increment: 1 },
+      irrelevant: { increment: -1 },
+    });
+  });
+
+  it("asks for no PDF when the paper has one", async () => {
+    mockPrisma.source.findUnique.mockResolvedValue({
+      screeningVerdict: null,
+      hasPdf: true,
+      _count: { personDecisions: 0 },
+    });
+    await saveScreeningResult(source, result(true));
+    expect(mockPrisma.source.update.mock.calls[0][0].data.needsPdf).toBe(false);
   });
 
   it("keeps an included paper for full-text screening", async () => {
@@ -49,7 +132,7 @@ describe("saveScreeningResult", () => {
     });
     expect(mockPrisma.importBatch.update).toHaveBeenCalledWith({
       where: { id: "batch-1" },
-      data: { relevant: { increment: 1 } },
+      data: { relevant: { increment: 1 }, irrelevant: { increment: 0 } },
     });
   });
 
@@ -67,7 +150,7 @@ describe("saveScreeningResult", () => {
     expect(data.analysis.upsert.update.exclusionReasoning).toBe("Because.");
     expect(mockPrisma.importBatch.update).toHaveBeenCalledWith({
       where: { id: "batch-1" },
-      data: { irrelevant: { increment: 1 } },
+      data: { relevant: { increment: 0 }, irrelevant: { increment: 1 } },
     });
   });
 
@@ -116,9 +199,10 @@ describe("saveScreeningResult", () => {
       votingEnabled: true,
       votingSummary: summary,
     });
-    // Only the screening votes are replaced; votes of a full-text analysis stay
-    expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
-      where: { analysisId: "analysis-1", stage: "SCREENING" },
+    // Only earlier screening votes are superseded; votes of a full-text analysis stay
+    expect(mockPrisma.analysisVote.updateMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-1", stage: "SCREENING", superseded: false },
+      data: { superseded: true },
     });
     const rows = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
     expect(rows).toHaveLength(3);

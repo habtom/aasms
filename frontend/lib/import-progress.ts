@@ -1,19 +1,9 @@
 /**
- * A short note on the papers of an import that the screening did not settle, or null
- * when there are none. Papers to review are kept for a person to decide; papers that
- * failed were not screened at all.
+ * A short note on the papers of an import that were not screened at all, or null when
+ * there are none. (Papers left to a person have their own count.)
  */
-export function screeningIssuesNote(progress: {
-  needsReview: number;
-  errors: number;
-}): string | null {
-  const parts: string[] = [];
-  if (progress.needsReview > 0) {
-    const verb = progress.needsReview === 1 ? "needs" : "need";
-    parts.push(`${progress.needsReview} ${verb} review (a criterion stayed open)`);
-  }
-  if (progress.errors > 0) {
-    parts.push(`${progress.errors} could not be screened`);
-  }
-  return parts.length > 0 ? parts.join("; ") : null;
+export function screeningIssuesNote(progress: { errors: number }): string | null {
+  if (progress.errors <= 0) return null;
+  const papers = progress.errors === 1 ? "1 paper" : `${progress.errors} papers`;
+  return `${papers} could not be screened. The Sources page offers to screen them again.`;
 }

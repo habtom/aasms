@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { persistVotingData } from "@/lib/api-utils/analysis-persistence";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
+import { compactResult } from "@/lib/stability";
 
 export type { ScreeningResult };
 
@@ -74,23 +75,45 @@ export async function saveScreeningVotes(
   );
 }
 
+type Verdict = "INCLUDE" | "EXCLUDE" | "REVIEW";
+const relevant = (verdict: Verdict | null | undefined) => Number(verdict === "INCLUDE");
+const irrelevant = (verdict: Verdict | null | undefined) => Number(verdict === "EXCLUDE");
+
 /**
- * Store the result of the title and abstract screening for one source and count it in
- * the source's import batch. A paper to review counts as neither relevant nor irrelevant.
+ * Store the result of the title and abstract screening for one source, with the paper
+ * and with its run, and count it in the source's import batch. A paper to review counts
+ * as neither relevant nor irrelevant.
+ *
+ * Papers can be screened again, with other criteria. What a person decided on a paper
+ * then stays: only the tool's own verdict and analysis are replaced.
  */
 export async function saveScreeningResult(
   source: { id: string; importBatchId: string | null },
   result: ScreeningResult,
   runId: string | null = null,
+  /** The paper's record links to its PDF, so none has to be found by hand */
+  { hasPdfLink = false }: { hasPdfLink?: boolean } = {},
 ) {
   const outcome = screeningOutcome(result);
   const analysis = screeningAnalysisFields(result);
+  const fields = screeningSourceFields(result);
+  const verdict: Verdict = fields.screeningVerdict;
+
+  const before = await prisma.source.findUnique({
+    where: { id: source.id },
+    select: {
+      screeningVerdict: true,
+      hasPdf: true,
+      _count: { select: { personDecisions: true } },
+    },
+  });
+  const decidedByPerson = (before?._count.personDecisions ?? 0) > 0;
+  const needsPdf = outcome === "include" && !before?.hasPdf && !hasPdfLink;
 
   const updated = await prisma.source.update({
     where: { id: source.id },
     data: {
-      ...screeningSourceFields(result),
-      needsPdf: outcome === "include",
+      ...(decidedByPerson ? { screeningVerdict: verdict } : { ...fields, needsPdf }),
       analysis: {
         upsert: {
           create: { extractedText: "", ...analysis },
@@ -104,13 +127,39 @@ export async function saveScreeningResult(
   if (updated.analysis) {
     await saveScreeningVotes(updated.analysis.id, result, runId);
   }
+  if (runId) {
+    await saveRunResult(runId, source.id, verdict, result);
+  }
 
-  if (source.importBatchId && outcome !== "review") {
+  // Counted against the paper's earlier verdict, so that screening it again counts once
+  const more = relevant(verdict) - relevant(before?.screeningVerdict);
+  const less = irrelevant(verdict) - irrelevant(before?.screeningVerdict);
+  if (source.importBatchId && (more !== 0 || less !== 0)) {
     await prisma.importBatch.update({
       where: { id: source.importBatchId },
-      data:
-        outcome === "include" ? { relevant: { increment: 1 } } : { irrelevant: { increment: 1 } },
+      data: { relevant: { increment: more }, irrelevant: { increment: less } },
     });
   }
   return outcome;
+}
+
+/** The run's own verdict on a paper, kept when a later run screens the paper again. */
+export async function saveRunResult(
+  runId: string,
+  sourceId: string,
+  verdict: Verdict,
+  result: ScreeningResult,
+) {
+  const compact = compactResult(result.inclusion_criteria ?? [], result.exclusion_criteria ?? []);
+  const data = {
+    verdict,
+    result: compact
+      ? (JSON.parse(JSON.stringify(compact)) as Prisma.InputJsonObject)
+      : Prisma.DbNull,
+  };
+  await prisma.screeningRunResult.upsert({
+    where: { runId_sourceId: { runId, sourceId } },
+    create: { runId, sourceId, ...data },
+    update: data,
+  });
 }

@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 import {
   formatMinutes,
@@ -68,6 +69,7 @@ export interface RunRecord {
 const TRIGGER_LABEL: Record<string, string> = {
   import: "Import",
   resume: "Resumed",
+  again: "Screened again",
   single: "One paper",
   full_text: "Full text",
   stability: "Stability check",
@@ -160,10 +162,13 @@ export function ScreeningRuns({
   studyId,
   runs,
   isLoading,
+  children,
 }: {
   studyId: string;
   runs: RunRecord[] | undefined;
   isLoading: boolean;
+  /** Shown between the introduction and the list, e.g. to screen again */
+  children?: React.ReactNode;
 }) {
   return (
     <section className="space-y-3">
@@ -186,6 +191,8 @@ export function ScreeningRuns({
         </Button>
       </div>
 
+      {children}
+
       {isLoading ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       ) : !runs || runs.length === 0 ? (
@@ -196,26 +203,35 @@ export function ScreeningRuns({
             <TableRow>
               <TableHead>Started</TableHead>
               <TableHead>What</TableHead>
-              <TableHead className="text-right">Papers</TableHead>
-              <TableHead>Outcome</TableHead>
+              <TableHead>Papers</TableHead>
               <TableHead>Cost and time</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Version</TableHead>
-              <TableHead>Models</TableHead>
+              <TableHead>Set-up</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {runs.map((run) => (
-              <TableRow key={run.id} className="align-top">
-                <TableCell className="whitespace-nowrap text-sm">
-                  {dateTime.format(new Date(run.startedAt))}
+              <TableRow key={run.id} className="[&>td]:whitespace-normal [&>td]:align-top">
+                <TableCell className="min-w-36 text-sm">
+                  <div>{dateTime.format(new Date(run.startedAt))}</div>
                   {run.startedByName && (
                     <div className="text-muted-foreground">by {run.startedByName}</div>
                   )}
+                  <Badge variant="secondary" className={cn("mt-1", STATUS_STYLE[run.status])}>
+                    {run.status === "RUNNING"
+                      ? "Running"
+                      : run.status === "FINISHED"
+                        ? "Finished"
+                        : "Stopped"}
+                  </Badge>
+                  {run.status === "STOPPED" && !run.endRecorded && (
+                    <p className="mt-1 max-w-40 text-xs text-muted-foreground">
+                      No end recorded: the server stopped while it ran
+                    </p>
+                  )}
                 </TableCell>
-                <TableCell className="text-sm">
+                <TableCell className="min-w-44 text-sm">
                   <div>{run.stage === "SCREENING" ? "Title and abstract" : "Full text"}</div>
-                  <div className="text-muted-foreground">
+                  <div className="break-all text-muted-foreground">
                     {TRIGGER_LABEL[run.trigger] ?? run.trigger}
                     {run.importBatch && `: ${run.importBatch.fileName}`}
                   </div>
@@ -223,7 +239,7 @@ export function ScreeningRuns({
                     <summary className="cursor-pointer text-muted-foreground">
                       Criteria as sent
                     </summary>
-                    <div className="mt-1 space-y-2 max-w-md">
+                    <div className="mt-1 max-w-md space-y-2">
                       <CriteriaList
                         title="Research questions"
                         items={run.criteria.researchQuestions}
@@ -233,54 +249,47 @@ export function ScreeningRuns({
                     </div>
                   </details>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{run.paperCount}</TableCell>
-                <TableCell className="text-sm whitespace-nowrap">
+                <TableCell className="min-w-28 text-sm tabular-nums">
+                  <div className="font-medium">{run.paperCount}</div>
                   <div>{run.included} kept</div>
-                  <div>{run.excluded} excluded</div>
                   {run.needsReview > 0 && <div>{run.needsReview} to review</div>}
+                  <div>{run.excluded} excluded</div>
                   {run.failed > 0 && <div className="text-red-700">{run.failed} failed</div>}
                 </TableCell>
-                <TableCell className="text-sm whitespace-nowrap">
+                <TableCell className="min-w-44 text-sm">
                   <RunCost run={run} />
                 </TableCell>
-                <TableCell>
-                  <Badge variant="secondary" className={STATUS_STYLE[run.status]}>
-                    {run.status === "RUNNING"
-                      ? "Running"
-                      : run.status === "FINISHED"
-                        ? "Finished"
-                        : "Stopped"}
-                  </Badge>
-                  {run.status === "STOPPED" && !run.endRecorded && (
-                    <p className="text-xs text-muted-foreground mt-1 max-w-40">
-                      No end recorded: the server stopped while it ran
-                    </p>
-                  )}
-                </TableCell>
-                <TableCell className="text-sm font-mono">
-                  <div>{run.frontendCommit ?? "unknown"}</div>
-                  {run.serviceCommit && run.serviceCommit !== run.frontendCommit && (
-                    <div className="text-orange-700" title="The python service ran another commit">
-                      service {run.serviceCommit}
-                    </div>
-                  )}
+                <TableCell className="min-w-56 text-sm">
+                  <div className="font-mono text-xs">
+                    version {run.frontendCommit ?? "unknown"}
+                    {run.serviceCommit && run.serviceCommit !== run.frontendCommit && (
+                      <span
+                        className="text-orange-700"
+                        title="The python service ran another commit"
+                      >
+                        {" "}
+                        (service {run.serviceCommit})
+                      </span>
+                    )}
+                  </div>
                   {run.localChanges && (
-                    <div className="flex gap-1 font-sans text-xs text-amber-700">
-                      <AlertTriangle className="h-3 w-3 mt-0.5" />
+                    <div className="flex gap-1 text-xs text-amber-700">
+                      <AlertTriangle className="mt-0.5 h-3 w-3" />
                       local changes
                     </div>
                   )}
-                </TableCell>
-                <TableCell className="text-sm">
                   {run.config ? (
                     <>
                       {run.config.models.map((m) => (
-                        <div key={`${m.provider}-${m.model}`} className="font-mono text-xs">
+                        <div
+                          key={`${m.provider}-${m.model}`}
+                          className="break-all font-mono text-xs"
+                        >
                           {m.model}
                           {m.reasoning_effort && ` (effort ${m.reasoning_effort})`}
                         </div>
                       ))}
-                      <div className="text-xs text-muted-foreground mt-1">
+                      <div className="mt-1 text-xs text-muted-foreground">
                         {run.config.mode === "per_criterion"
                           ? "One call per criterion"
                           : "All criteria in one call"}

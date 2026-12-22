@@ -8,6 +8,15 @@ import { toast } from "sonner";
 import { Source } from "@/types/source";
 import { getSourceConfidence, isContested } from "@/lib/source-confidence";
 import {
+  isAnalyzing,
+  isExcluded,
+  isIncluded,
+  isPending,
+  missesPdf,
+  needsPdf,
+  needsReview,
+} from "@/lib/source-groups";
+import {
   buildYearOptions,
   filterSourcesByYearRange,
   EMPTY_YEAR_RANGE,
@@ -94,38 +103,18 @@ export function useSourcesPage() {
     switch (activeTab) {
       case "new_import":
         return batchIdParam ? sources.filter((s) => s.importBatchId === batchIdParam) : sources;
+      case "review":
+        return sources.filter(needsReview);
       case "needs_pdf":
-        return sources.filter((s) => s.needsPdf);
+        return sources.filter(needsPdf);
       case "pending":
-        return sources.filter(
-          (s) =>
-            (s.status === "PENDING" ||
-              s.status === "PENDING_METADATA" ||
-              s.status === "EXTRACTING_METADATA") &&
-            !s.needsPdf,
-        );
+        return sources.filter(isPending);
       case "analyzing":
-        return sources.filter(
-          (s) =>
-            s.status === "READY_FOR_ANALYSIS" ||
-            s.status === "READY_FOR_CLASSIFICATION" ||
-            s.status === "ANALYZING" ||
-            s.status === "ANALYZING_INCLUSION" ||
-            s.status === "ANALYZING_CLASSIFICATION" ||
-            s.status === "CLASSIFYING",
-        );
+        return sources.filter(isAnalyzing);
       case "included":
-        return sources.filter(
-          (s) =>
-            s.finalDecision === "INCLUDE" ||
-            ((s.status === "ANALYZED" ||
-              s.status === "INCLUDED" ||
-              s.status === "CLASSIFIED" ||
-              s.status === "NEEDS_REVIEW") &&
-              !s.finalDecision),
-        );
+        return sources.filter(isIncluded);
       case "excluded":
-        return sources.filter((s) => s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED");
+        return sources.filter(isExcluded);
       case "audit":
         // Papers drawn for the check of the screening's exclusions, those still to read first
         return sources
@@ -342,43 +331,21 @@ export function useSourcesPage() {
           new_import: batchIdParam
             ? study.sources.filter((s) => s.importBatchId === batchIdParam).length
             : 0,
-          needs_pdf: study.sources.filter((s) => s.needsPdf).length,
+          review: study.sources.filter(needsReview).length,
+          needs_pdf: study.sources.filter(needsPdf).length,
           // Matches what the batch actually runs on: excluded sources are skipped
-          missing_pdf: study.sources.filter(
-            (s) => !s.hasPdf && s.finalDecision !== "EXCLUDE" && s.status !== "EXCLUDED",
-          ).length,
-          pending: study.sources.filter(
-            (s) =>
-              (s.status === "PENDING" ||
-                s.status === "PENDING_METADATA" ||
-                s.status === "EXTRACTING_METADATA") &&
-              !s.needsPdf,
-          ).length,
-          analyzing: study.sources.filter((s) =>
-            [
-              "READY_FOR_ANALYSIS",
-              "READY_FOR_CLASSIFICATION",
-              "ANALYZING",
-              "ANALYZING_INCLUSION",
-              "ANALYZING_CLASSIFICATION",
-              "CLASSIFYING",
-            ].includes(s.status),
-          ).length,
-          included: study.sources.filter(
-            (s) =>
-              s.finalDecision === "INCLUDE" ||
-              (["ANALYZED", "INCLUDED", "CLASSIFIED", "NEEDS_REVIEW"].includes(s.status) &&
-                !s.finalDecision),
-          ).length,
-          excluded: study.sources.filter(
-            (s) => s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED",
-          ).length,
+          missing_pdf: study.sources.filter(missesPdf).length,
+          pending: study.sources.filter(isPending).length,
+          analyzing: study.sources.filter(isAnalyzing).length,
+          included: study.sources.filter(isIncluded).length,
+          excluded: study.sources.filter(isExcluded).length,
           audit: study.sources.filter((s) => s.auditDrawId).length,
           auditOpen: study.sources.filter((s) => s.auditDrawId && !s.auditDecision).length,
         }
       : {
           all: 0,
           new_import: 0,
+          review: 0,
           needs_pdf: 0,
           missing_pdf: 0,
           pending: 0,

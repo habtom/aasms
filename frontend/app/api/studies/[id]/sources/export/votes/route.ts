@@ -6,14 +6,18 @@ import { votesCsv } from "@/lib/services/export/votes-csv";
 const STAGES: AnalysisStage[] = ["SCREENING", "FULL_TEXT"];
 
 /**
- * GET /api/studies/[id]/sources/export/votes?stage=SCREENING|FULL_TEXT|all
+ * GET /api/studies/[id]/sources/export/votes?stage=SCREENING|FULL_TEXT|all&runs=all
  *
- * Every model's vote on every criterion of every paper, as CSV (one row per vote).
+ * Every model's vote on every criterion of every paper, as CSV (one row per vote). Of
+ * papers screened more than once, the votes of the latest run; with runs=all, those of
+ * every run (told apart by run_id and superseded).
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
-    const stage = new URL(request.url).searchParams.get("stage") || "all";
+    const query = new URL(request.url).searchParams;
+    const stage = query.get("stage") || "all";
+    const allRuns = query.get("runs") === "all";
 
     if (stage !== "all" && !STAGES.includes(stage as AnalysisStage)) {
       return NextResponse.json(
@@ -55,9 +59,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         analysis: {
           select: {
             votes: {
-              where: stage === "all" ? undefined : { stage: stage as AnalysisStage },
+              where: {
+                ...(stage === "all" ? {} : { stage: stage as AnalysisStage }),
+                ...(allRuns ? {} : { superseded: false }),
+              },
               orderBy: [
                 { stage: "asc" },
+                { superseded: "asc" },
                 { criterionType: "asc" },
                 { criterionIndex: "asc" },
                 { provider: "asc" },
@@ -71,10 +79,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
                 model: true,
                 decision: true,
                 confidence: true,
+                quote: true,
+                quoteFound: true,
                 reasoning: true,
                 error: true,
                 createdAt: true,
                 runId: true,
+                superseded: true,
               },
             },
           },

@@ -46,8 +46,9 @@ const running = () => (store.__aasmsStabilityRuns ??= new Set<string>());
 export const isStabilityRunning = (checkId: string) => running().has(checkId);
 
 /**
- * The papers a check can draw from: screened at title and abstract, with the
- * screening's analysis still stored (no full-text analysis replaced it).
+ * The papers whose latest word is the title and abstract screening: screened, with the
+ * screening's analysis still stored (no full-text analysis replaced it). A stability
+ * check draws from them, and "Screen again" screens them all.
  */
 export async function stabilityCandidates(studyId: string) {
   const sources = await prisma.source.findMany({
@@ -352,6 +353,7 @@ export async function stabilityOverview(studyId: string, checkId?: string | null
   const firstVotes = await prisma.analysisVote.findMany({
     where: {
       stage: "SCREENING",
+      superseded: false,
       runId: { not: null },
       analysis: { sourceId: { in: papers.map((p) => p.sourceId) } },
     },

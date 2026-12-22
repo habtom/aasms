@@ -3,12 +3,7 @@ import { addUsage } from "@/lib/services/screening/usage";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-import {
-  saveScreeningVotes,
-  screeningAnalysisFields,
-  screeningSourceFields,
-} from "@/lib/api-utils/screening-persistence";
-import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
+import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
 import {
   countRunOutcome,
   currentSetup,
@@ -102,48 +97,14 @@ export async function POST(
       startedBy: currentUser(request.headers)?.id ?? null,
     });
 
-    // 4. Update Source Result
-    const outcome = screeningOutcome(result);
-    const isRelevant = outcome === "include";
-
-    // Needs PDF?
-    const metaExt = (source.metadataExtension as any) || {};
-    const hasPdfLink = !!metaExt.pdf_link;
-    const finalNeedsPdf = isRelevant && !hasPdfLink && !source.hasPdf;
-
-    const analysis = screeningAnalysisFields(result);
-
-    const updated = await prisma.source.update({
-      where: { id: sourceId },
-      data: {
-        ...screeningSourceFields(result),
-        needsPdf: finalNeedsPdf,
-        analysis: {
-          upsert: {
-            create: { extractedText: "", ...analysis },
-            update: analysis,
-          },
-        },
-      },
-      select: { analysis: { select: { id: true } } },
+    // 4. Store the result with the paper and its run
+    const metaExt = (source.metadataExtension as { pdf_link?: string } | null) ?? {};
+    const outcome = await saveScreeningResult(source, result, record.id, {
+      hasPdfLink: Boolean(metaExt.pdf_link),
     });
-    if (updated.analysis) {
-      await saveScreeningVotes(updated.analysis.id, result, record.id);
-    }
     await countRunOutcome(record.id, outcome, addUsage([], result.usage));
     await finishRunRecord(record.id, 1, 1);
-
-    // 5. Update Batch Stats. A paper to review counts as neither relevant nor irrelevant.
-    if (source.importBatchId && outcome !== "review") {
-      await prisma.importBatch.update({
-        where: { id: source.importBatchId },
-        data: {
-          relevant: isRelevant ? { increment: 1 } : undefined,
-          irrelevant: outcome === "exclude" ? { increment: 1 } : undefined,
-          needsPdf: finalNeedsPdf ? { increment: 1 } : undefined,
-        },
-      });
-    }
+    const isRelevant = outcome === "include";
 
     return NextResponse.json({ success: true, isRelevant, needsReview: outcome === "review" });
   } catch (error) {

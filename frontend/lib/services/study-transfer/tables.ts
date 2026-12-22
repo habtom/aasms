@@ -19,6 +19,8 @@ const byFacet = (studyId: string) => ({ facet: { studyId } });
 const bySource = (studyId: string) => ({ source: { studyId } });
 const byAnalysis = (studyId: string) => ({ analysis: { source: { studyId } } });
 const byCheck = (studyId: string) => ({ check: { studyId } });
+const byRun = (studyId: string) => ({ run: { studyId } });
+const bySet = (studyId: string) => ({ set: { studyId } });
 
 export const STUDY_TABLES: StudyTable[] = [
   { model: "Study", where: (studyId) => ({ id: studyId }) },
@@ -37,6 +39,7 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "ScreeningRun", where: byStudy },
   { model: "AnalysisConfiguration", where: byStudy },
   { model: "Source", where: byStudy },
+  { model: "ScreeningRunResult", where: byRun },
   { model: "SourceAnalysis", where: bySource },
   { model: "AnalysisVote", where: byAnalysis },
   { model: "Classification", where: byAnalysis },
@@ -44,6 +47,8 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "FacetKeywordMapping", where: byFacet },
   { model: "PersonDecision", where: bySource },
   { model: "ReferenceDecision", where: byStudy },
+  { model: "ReviewSet", where: byStudy },
+  { model: "ReviewSetPaper", where: bySet },
   { model: "KnownPaper", where: byStudy },
   { model: "StabilityCheck", where: byStudy },
   { model: "StabilityPaper", where: byCheck },

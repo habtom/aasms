@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isExcluded, isIncluded } from "@/lib/source-groups";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { CriteriaTable } from "@/components/study/criteria-table";
 import { ClassificationSchemaTable } from "@/components/study/classification-schema-table";
@@ -213,29 +214,14 @@ export default function StudyDetailPage() {
 
   // Compute stats from sources
   const sources = study.sources;
-  const included = sources.filter(
-    (s) =>
-      s.finalDecision === "INCLUDE" ||
-      (["ANALYZED", "INCLUDED", "CLASSIFIED", "NEEDS_REVIEW"].includes(s.status) &&
-        !s.finalDecision),
-  ).length;
-
-  const excluded = sources.filter(
-    (s) => s.finalDecision === "EXCLUDE" || s.status === "EXCLUDED",
-  ).length;
-
+  const includedSources = sources.filter(isIncluded);
+  const included = includedSources.length;
+  const excluded = sources.filter(isExcluded).length;
   const pending = sources.length - included - excluded;
 
   // Compute year range from included sources
-  const includedSources = sources.filter(
-    (s) =>
-      s.finalDecision === "INCLUDE" ||
-      (["ANALYZED", "INCLUDED", "CLASSIFIED", "NEEDS_REVIEW"].includes(s.status) &&
-        !s.finalDecision),
-  );
-
   const years = includedSources
-    .map((s) => (s.publicationDate ? new Date(s.publicationDate).getFullYear() : null))
+    .map((s) => (s.publicationDate ? new Date(s.publicationDate).getUTCFullYear() : null))
     .filter((y): y is number => y !== null);
 
   const yearRange =

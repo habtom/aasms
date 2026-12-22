@@ -4,7 +4,8 @@ import { NextRequest } from "next/server";
 const mockPrisma = vi.hoisted(() => ({
   source: { findUnique: vi.fn(), update: vi.fn() },
   importBatch: { update: vi.fn() },
-  analysisVote: { deleteMany: vi.fn(), createMany: vi.fn() },
+  analysisVote: { updateMany: vi.fn(), createMany: vi.fn() },
+  screeningRunResult: { upsert: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -62,7 +63,12 @@ function serviceReply(body: object) {
 describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockPrisma.source.findUnique.mockResolvedValue(source);
+    // Read twice: with its study for the screening, and as it is before the result is stored
+    mockPrisma.source.findUnique.mockResolvedValue({
+      ...source,
+      screeningVerdict: null,
+      _count: { personDecisions: 0 },
+    });
     mockPrisma.source.update.mockResolvedValue({ analysis: { id: "analysis-1" } });
   });
 
@@ -108,9 +114,8 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
       finalDecision: null,
     });
     expect(mockPrisma.importBatch.update.mock.calls[0][0].data).toEqual({
-      relevant: undefined,
+      relevant: { increment: 0 },
       irrelevant: { increment: 1 },
-      needsPdf: undefined,
     });
   });
 
@@ -144,8 +149,9 @@ describe("POST /api/studies/[id]/sources/[sourceId]/check-relevance", () => {
       votingEnabled: true,
       votingSummary: { split_decisions: 0 },
     });
-    expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
-      where: { analysisId: "analysis-1", stage: "SCREENING" },
+    expect(mockPrisma.analysisVote.updateMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-1", stage: "SCREENING", superseded: false },
+      data: { superseded: true },
     });
     const votes = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
     expect(votes).toHaveLength(2);

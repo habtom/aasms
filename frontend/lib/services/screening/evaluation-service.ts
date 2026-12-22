@@ -1,0 +1,270 @@
+/**
+ * The title and abstract screening measured against one person's decisions, for the
+ * papers' current verdicts or for any run on record, so that a pilot can compare the
+ * wordings it tried.
+ */
+import { prisma } from "@/lib/db";
+import {
+  evaluateScreening,
+  excludingCriteria,
+  personPassesOn,
+  toolPassesOn,
+  type HumanDecision,
+  type ScreeningEvaluation,
+  type ToolVerdict,
+} from "@/lib/evaluation";
+import type { DifferenceKind } from "@/lib/differences";
+import { criterionName } from "@/lib/plain-verdict";
+import type { CompactResult } from "@/lib/stability";
+
+export interface RunCriteriaText {
+  researchQuestions?: string[];
+  inclusionCriteria?: string[];
+  exclusionCriteria?: string[];
+}
+
+export interface RunComparison {
+  id: string;
+  startedAt: string;
+  trigger: string;
+  /** 1 for the first wording of the criteria used in this study, 2 for the next, ... */
+  wording: number;
+  models: string[];
+  promptFingerprint: string | null;
+  serviceCommit: string | null;
+  evaluation: ScreeningEvaluation;
+}
+
+export interface Difference {
+  sourceId: string;
+  title: string;
+  doi: string | null;
+  kind: DifferenceKind;
+  person: HumanDecision;
+  reason: string | null;
+  note: string | null;
+  tool: ToolVerdict;
+  /** The criteria that excluded the paper, or stayed open, by their short name */
+  criteria: { type: "inclusion" | "exclusion"; label: string; text: string; open: boolean }[];
+  cause: string | null;
+  causeNote: string | null;
+}
+
+export interface EvaluationData {
+  raters: { rater: string; count: number }[];
+  rater: string | null;
+  runs: RunComparison[];
+  /** The run the evaluation and differences are of; null for the current verdicts */
+  runId: string | null;
+  evaluation: ScreeningEvaluation | null;
+  differences: Difference[];
+}
+
+/** Numbers the wordings of the criteria in the order the study used them. */
+export function wordingNumbers(runs: { id: string; criteria: unknown }[]): Map<string, number> {
+  const seen = new Map<string, number>();
+  const numbers = new Map<string, number>();
+  for (const run of runs) {
+    const c = (run.criteria ?? {}) as RunCriteriaText;
+    const key = JSON.stringify([c.inclusionCriteria ?? [], c.exclusionCriteria ?? []]);
+    if (!seen.has(key)) seen.set(key, seen.size + 1);
+    numbers.set(run.id, seen.get(key)!);
+  }
+  return numbers;
+}
+
+/** The criteria that decided against a paper, or left it open, from a run's compact result. */
+export function decidingCriteria(
+  result: CompactResult | null,
+  criteria: RunCriteriaText,
+  verdict: ToolVerdict,
+): Difference["criteria"] {
+  if (!result) return [];
+  const pick = (type: "inclusion" | "exclusion") => {
+    const texts =
+      (type === "inclusion" ? criteria.inclusionCriteria : criteria.exclusionCriteria) ?? [];
+    return result[type].flatMap((c, i) => {
+      const against = type === "inclusion" ? c.met === false : c.met === true;
+      if (verdict === "EXCLUDE" ? !against : c.met !== null) return [];
+      const name = criterionName(texts[i], type === "inclusion" ? "I" : "E", i, 90);
+      return [{ type, label: name.label, text: name.text, open: c.met === null }];
+    });
+  };
+  return [...pick("inclusion"), ...pick("exclusion")];
+}
+
+export async function loadEvaluation(
+  studyId: string,
+  asked: { rater?: string | null; run?: string | null } = {},
+): Promise<EvaluationData> {
+  const groups = await prisma.referenceDecision.groupBy({
+    by: ["rater"],
+    where: { studyId },
+    _count: { _all: true },
+    orderBy: { rater: "asc" },
+  });
+  const raters = groups.map((g) => ({ rater: g.rater, count: g._count._all }));
+  if (raters.length === 0) {
+    return { raters, rater: null, runs: [], runId: null, evaluation: null, differences: [] };
+  }
+  const rater = raters.some((r) => r.rater === asked.rater) ? asked.rater! : raters[0].rater;
+
+  const [decisions, runs] = await Promise.all([
+    prisma.referenceDecision.findMany({
+      where: { studyId, rater },
+      select: {
+        decision: true,
+        reason: true,
+        note: true,
+        differenceCause: true,
+        differenceNote: true,
+        source: {
+          select: {
+            id: true,
+            title: true,
+            doi: true,
+            screeningVerdict: true,
+            analysis: { select: { inclusionCriteria: true, exclusionCriteria: true } },
+          },
+        },
+      },
+      orderBy: { source: { title: "asc" } },
+    }),
+    prisma.screeningRun.findMany({
+      where: { studyId, stage: "SCREENING", results: { some: {} } },
+      orderBy: { startedAt: "asc" },
+      select: {
+        id: true,
+        startedAt: true,
+        trigger: true,
+        criteria: true,
+        config: true,
+        serviceCommit: true,
+        results: {
+          where: { source: { referenceDecisions: { some: { rater } } } },
+          select: { sourceId: true, verdict: true, result: true },
+        },
+      },
+    }),
+  ]);
+
+  const wordings = wordingNumbers(runs);
+  const verdictsOf = (run: (typeof runs)[number]) =>
+    new Map(run.results.map((r) => [r.sourceId, r]));
+
+  const comparisons: RunComparison[] = runs
+    .filter((run) => run.results.length > 0)
+    .map((run) => {
+      const verdicts = verdictsOf(run);
+      const config = run.config as {
+        models?: { model: string }[];
+        promptFingerprint?: string;
+      } | null;
+      return {
+        id: run.id,
+        startedAt: run.startedAt.toISOString(),
+        trigger: run.trigger,
+        wording: wordings.get(run.id)!,
+        models: (config?.models ?? []).map((m) => m.model),
+        promptFingerprint: config?.promptFingerprint ?? null,
+        serviceCommit: run.serviceCommit,
+        // Papers the run did not screen are not its misses: they are left out
+        evaluation: evaluateScreening(
+          decisions.flatMap((d) => {
+            const result = verdicts.get(d.source.id);
+            return result
+              ? [{ human: d.decision as HumanDecision, tool: result.verdict as ToolVerdict }]
+              : [];
+          }),
+        ),
+      };
+    });
+
+  const chosen = runs.find((run) => run.id === asked.run && run.results.length > 0) ?? null;
+  const chosenVerdicts = chosen ? verdictsOf(chosen) : null;
+  const toolOf = (d: (typeof decisions)[number]) =>
+    (chosenVerdicts ? chosenVerdicts.get(d.source.id)?.verdict : d.source.screeningVerdict) as
+      | ToolVerdict
+      | undefined
+      | null;
+
+  const evaluation = evaluateScreening(
+    decisions
+      .filter((d) => !chosenVerdicts || chosenVerdicts.has(d.source.id))
+      .map((d) => ({ human: d.decision as HumanDecision, tool: toolOf(d) ?? null })),
+  );
+
+  const differences = decisions.flatMap((d): Difference[] => {
+    const tool = toolOf(d);
+    const person = d.decision as HumanDecision;
+    if (!tool || toolPassesOn(tool) === personPassesOn(person)) return [];
+    const kind: DifferenceKind = personPassesOn(person) ? "missed" : "extra";
+    const criteria = chosen
+      ? decidingCriteria(
+          (chosenVerdicts!.get(d.source.id)?.result ?? null) as CompactResult | null,
+          chosen.criteria as RunCriteriaText,
+          tool,
+        )
+      : currentCriteria(d.source.analysis, tool);
+    return [
+      {
+        sourceId: d.source.id,
+        title: d.source.title,
+        doi: d.source.doi,
+        kind,
+        person,
+        reason: d.reason,
+        note: d.note,
+        tool,
+        criteria,
+        cause: d.differenceCause,
+        causeNote: d.differenceNote,
+      },
+    ];
+  });
+
+  return {
+    raters,
+    rater,
+    runs: comparisons.reverse(),
+    runId: chosen?.id ?? null,
+    evaluation,
+    // The papers the tool lost first: they weigh more than extra reading
+    differences: [
+      ...differences.filter((d) => d.kind === "missed"),
+      ...differences.filter((d) => d.kind === "extra"),
+    ],
+  };
+}
+
+/** The same from the paper's stored analysis, which holds the criteria's texts. */
+function currentCriteria(
+  analysis: { inclusionCriteria: unknown; exclusionCriteria: unknown } | null,
+  verdict: ToolVerdict,
+): Difference["criteria"] {
+  if (verdict === "EXCLUDE") {
+    const all = [
+      ...((analysis?.inclusionCriteria as unknown[] | null) ?? []),
+      ...((analysis?.exclusionCriteria as unknown[] | null) ?? []),
+    ] as { criterion?: string }[];
+    const nInclusion = ((analysis?.inclusionCriteria as unknown[] | null) ?? []).length;
+    return excludingCriteria(analysis).map((c) => {
+      const index = all.findIndex(
+        (x, i) => x.criterion === c.criterion && i < nInclusion === (c.type === "inclusion"),
+      );
+      const position = c.type === "inclusion" ? index : index - nInclusion;
+      const name = criterionName(c.criterion, c.type === "inclusion" ? "I" : "E", position, 90);
+      return { type: c.type, label: name.label, text: name.text, open: false };
+    });
+  }
+  const open = (value: unknown, type: "inclusion" | "exclusion") =>
+    ((value as { criterion?: string; undecided?: boolean }[] | null) ?? []).flatMap((c, i) => {
+      if (!c.undecided) return [];
+      const name = criterionName(c.criterion, type === "inclusion" ? "I" : "E", i, 90);
+      return [{ type, label: name.label, text: name.text, open: true }];
+    });
+  return [
+    ...open(analysis?.inclusionCriteria, "inclusion"),
+    ...open(analysis?.exclusionCriteria, "exclusion"),
+  ];
+}

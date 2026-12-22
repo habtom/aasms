@@ -13,17 +13,18 @@ test.describe("Study Lifecycle", () => {
   });
 
   test("create a new study and verify it appears", async ({ page }) => {
+    // Unique, so that the test can run again on the same database
+    const title = `E2E Test Study ${Date.now()}`;
+
     // Navigate to create study page
     await page.goto("/studies/new");
     await expect(page.getByText("Create New Study")).toBeVisible();
 
     // Fill in the study form
-    await page.getByPlaceholder("e.g., Microservices Architecture").fill(
-      "E2E Test Study",
-    );
+    await page.getByPlaceholder("e.g., Microservices Architecture").fill(title);
     await page
       .getByPlaceholder("Describe the purpose and scope")
-      .fill("A study created by E2E tests");
+      .fill(`About ${title}`);
     await page
       .getByPlaceholder("Why is this study important")
       .fill("Testing the full workflow");
@@ -38,14 +39,12 @@ test.describe("Study Lifecycle", () => {
 
     // Should redirect to the study detail page
     await expect(page).toHaveURL(/\/studies\/[a-f0-9-]+$/);
-    await expect(page.getByText("E2E Test Study")).toBeVisible();
+    await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
 
     // Navigate to studies list and verify the study appears
     await page.goto("/studies");
-    await expect(page.getByText("E2E Test Study")).toBeVisible();
-    await expect(
-      page.getByText("A study created by E2E tests"),
-    ).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(page.getByText(`About ${title}`)).toBeVisible();
   });
 
   test("study detail page shows overview information", async ({
@@ -53,7 +52,7 @@ test.describe("Study Lifecycle", () => {
     request,
   }) => {
     // Create study via API for fast setup
-    const response = await request.post("http://localhost:3001/api/studies", {
+    const response = await request.post("/api/studies", {
       data: {
         title: "Overview Test Study",
         description: "Testing overview display",

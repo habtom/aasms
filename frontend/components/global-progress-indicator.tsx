@@ -2,6 +2,7 @@
 
 import { useImport } from "@/context/import-context";
 import { screeningIssuesNote } from "@/lib/import-progress";
+import { OutcomeTiles } from "@/components/screening/outcome-tiles";
 import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
 import { formatUsd } from "@/lib/services/screening/usage";
 import { Progress } from "@/components/ui/progress";
@@ -39,10 +40,10 @@ export function GlobalProgressIndicator() {
     } else if (activeStudyId) {
       // Screening papers a stopped run left behind: they belong to no single import
       router.push(`/studies/${activeStudyId}/sources`);
-      // If complete, we might want to reset or keep showing until dismissed.
-      // Let's keep showing until user clicks "X" or explicit close.
-      // But if we navigate, maybe we minimize?
     }
+    // Finished and looked at: the card would only cover the page
+    if (status === "complete") reset();
+    else setIsMinimized(true);
   };
 
   const isFetchingPdfs = status === "fetching_pdfs";
@@ -141,30 +142,21 @@ export function GlobalProgressIndicator() {
                   <Progress value={percent} className="h-2" />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 py-2">
+                <div className="py-2">
                   {isFetchingPdfs ? (
-                    <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                      <span className="text-xs text-muted-foreground">PDFs found</span>
-                      <span className="font-bold text-green-600">{progress.pdfsRetrieved}</span>
-                    </div>
+                    <p className="text-sm">
+                      <span className="font-bold text-green-600">{progress.pdfsRetrieved}</span>{" "}
+                      PDFs found, {remaining} to look for
+                    </p>
                   ) : (
-                    <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                      <span className="text-xs text-muted-foreground">Included</span>
-                      <span className="font-bold text-green-600 flex items-center gap-1">
-                        {progress.included}
-                      </span>
-                    </div>
+                    <OutcomeTiles
+                      size="sm"
+                      kept={progress.included}
+                      toReview={progress.needsReview}
+                      excluded={progress.excluded}
+                      remaining={status === "complete" ? undefined : remaining}
+                    />
                   )}
-                  <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                    <span className="text-xs text-muted-foreground">Excluded</span>
-                    <span className="font-bold text-muted-foreground flex items-center gap-1">
-                      {progress.excluded}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center bg-muted/50 p-2 rounded-md">
-                    <span className="text-xs text-muted-foreground">Remaining</span>
-                    <span className="font-bold text-blue-500">{remaining}</span>
-                  </div>
                 </div>
 
                 {issuesNote && <p className="text-xs text-orange-700 pb-2">{issuesNote}</p>}

@@ -23,11 +23,6 @@ async function globalSetup() {
   run(`npx next build`, {
     DATABASE_URL: TEST_DB_URL,
     PYTHON_SERVICE_URL: "http://localhost:8001",
-    MINIO_ENDPOINT: "localhost",
-    MINIO_PORT: "9000",
-    MINIO_ACCESS_KEY: "minioadmin",
-    MINIO_SECRET_KEY: "minioadmin",
-    MINIO_USE_SSL: "false",
   });
 
   console.log("Test database ready, Next.js built.");

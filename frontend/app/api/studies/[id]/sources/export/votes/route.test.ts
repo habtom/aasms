@@ -65,11 +65,22 @@ describe("GET /api/studies/[id]/sources/export/votes", () => {
     // No stage filter: votes of every stage
     const query = mockPrisma.source.findMany.mock.calls[0][0];
     expect(query.where).toEqual({ studyId: "study-1" });
-    expect(query.select.analysis.select.votes.where).toBeUndefined();
+    // Of papers screened more than once, the latest votes
+    expect(query.select.analysis.select.votes.where).toEqual({ superseded: false });
   });
 
   it("can limit the file to the votes of one stage", async () => {
     await GET(makeRequest("?stage=SCREENING"), routeParams);
+
+    const query = mockPrisma.source.findMany.mock.calls[0][0];
+    expect(query.select.analysis.select.votes.where).toEqual({
+      stage: "SCREENING",
+      superseded: false,
+    });
+  });
+
+  it("gives the votes of every run when asked", async () => {
+    await GET(makeRequest("?stage=SCREENING&runs=all"), routeParams);
 
     const query = mockPrisma.source.findMany.mock.calls[0][0];
     expect(query.select.analysis.select.votes.where).toEqual({ stage: "SCREENING" });

@@ -38,6 +38,8 @@ export interface PaperVotes {
       createdAt: Date;
       /** The screening run that cast the vote (null for votes from before runs were kept) */
       runId?: string | null;
+      /** A later run of the same stage voted again on the paper */
+      superseded?: boolean;
     }[];
   } | null;
 }
@@ -73,6 +75,7 @@ export const VOTES_CSV_HEADER = [
   "reasoning",
   "voted_at",
   "run_id",
+  "superseded",
 ];
 
 /**
@@ -140,6 +143,7 @@ export function votesCsv(papers: PaperVotes[]): string {
         vote.reasoning,
         vote.createdAt.toISOString(),
         vote.runId,
+        vote.superseded ? "yes" : "no",
       ]);
     }
   }

@@ -3,23 +3,41 @@ import { normalizeDoi, normalizeTitle } from "@/lib/import-duplicates";
 /**
  * Measuring the title and abstract screening against a person's own decisions on the
  * same papers. The tool passes a paper on when it keeps it or sends it to review, as
- * a person reads both; recall is the share of the person's kept papers the tool
- * passed on.
+ * a person reads both; a person passes it on by including it or being uncertain. Recall
+ * is the share of the papers the person passed on that the tool passed on too.
  */
 
-export type HumanDecision = "INCLUDE" | "EXCLUDE";
+export type HumanDecision = "INCLUDE" | "UNCERTAIN" | "EXCLUDE";
 export type ToolVerdict = "INCLUDE" | "EXCLUDE" | "REVIEW";
+export const HUMAN_DECISIONS: HumanDecision[] = ["INCLUDE", "UNCERTAIN", "EXCLUDE"];
 
 const INCLUDE_WORDS = ["include", "included", "keep", "kept", "yes", "y", "1", "i", "in", "true"];
 const EXCLUDE_WORDS = ["exclude", "excluded", "no", "n", "0", "e", "out", "false"];
+const UNCERTAIN_WORDS = [
+  "uncertain",
+  "unsure",
+  "unclear",
+  "not sure",
+  "undecided",
+  "maybe",
+  "borderline",
+  "discuss",
+  "u",
+  "?",
+];
 
-/** A person's decision as written in a sheet, or null when it is neither (e.g. "unsure"). */
+/** A person's decision as written in a sheet, or null when it is none of the three. */
 export function parseHumanDecision(value: string | undefined): HumanDecision | null {
   const v = (value ?? "").trim().toLowerCase();
   if (INCLUDE_WORDS.includes(v)) return "INCLUDE";
   if (EXCLUDE_WORDS.includes(v)) return "EXCLUDE";
+  if (UNCERTAIN_WORDS.includes(v)) return "UNCERTAIN";
   return null;
 }
+
+/** Whether a paper goes on to the full text: unless it is excluded, in doubt too. */
+export const personPassesOn = (decision: HumanDecision) => decision !== "EXCLUDE";
+export const toolPassesOn = (verdict: ToolVerdict) => verdict !== "EXCLUDE";
 
 const DOI_NAMES = ["doi"];
 const TITLE_NAMES = ["title", "document title", "paper title", "titel"];
@@ -70,7 +88,7 @@ export interface ReferenceMatch {
   unmatched: string[];
   /** Rows whose title fits several papers and that have no DOI to tell them apart */
   ambiguous: string[];
-  /** Rows with a decision that is neither include nor exclude (row number, value) */
+  /** Rows with a decision that is not include, exclude or uncertain (row number, value) */
   unrecognized: { row: number; value: string }[];
   /** Rows for a paper that an earlier row already decided */
   repeated: number;
@@ -196,11 +214,11 @@ export interface ScreeningEvaluation {
   notScreened: number;
   /** Rows: the person's decision; columns: the tool's verdict */
   table: Record<HumanDecision, Record<ToolVerdict, number>>;
-  /** Of the papers the person kept, the share the tool passed on (kept or to review) */
+  /** Of the papers the person passed on, the share the tool passed on (kept or to review) */
   recall: Rate | null;
   /** Of the papers the person excluded, the share the tool passed on anyway */
   passedOnOfExcluded: Rate | null;
-  /** Of the papers the tool passed on, the share the person kept */
+  /** Of the papers the tool passed on, the share the person passed on */
   precision: Rate | null;
   /** Of all papers compared, the share the tool excluded: reading it saves */
   excludedByTool: Rate | null;
@@ -212,6 +230,7 @@ export interface ScreeningEvaluation {
 export function evaluateScreening(pairs: EvaluationPair[]): ScreeningEvaluation {
   const table: ScreeningEvaluation["table"] = {
     INCLUDE: { INCLUDE: 0, REVIEW: 0, EXCLUDE: 0 },
+    UNCERTAIN: { INCLUDE: 0, REVIEW: 0, EXCLUDE: 0 },
     EXCLUDE: { INCLUDE: 0, REVIEW: 0, EXCLUDE: 0 },
   };
   let notScreened = 0;
@@ -220,8 +239,9 @@ export function evaluateScreening(pairs: EvaluationPair[]): ScreeningEvaluation 
     else notScreened++;
   }
 
-  const keptPassed = table.INCLUDE.INCLUDE + table.INCLUDE.REVIEW;
-  const keptMissed = table.INCLUDE.EXCLUDE;
+  const passed = (row: Record<ToolVerdict, number>) => row.INCLUDE + row.REVIEW;
+  const keptPassed = passed(table.INCLUDE) + passed(table.UNCERTAIN);
+  const keptMissed = table.INCLUDE.EXCLUDE + table.UNCERTAIN.EXCLUDE;
   const excludedPassed = table.EXCLUDE.INCLUDE + table.EXCLUDE.REVIEW;
   const excludedAgreed = table.EXCLUDE.EXCLUDE;
   const compared = keptPassed + keptMissed + excludedPassed + excludedAgreed;

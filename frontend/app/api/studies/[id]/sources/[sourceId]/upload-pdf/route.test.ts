@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 const mockPrisma = vi.hoisted(() => ({
   source: { findFirst: vi.fn(), update: vi.fn() },
   sourceAnalysis: { findUnique: vi.fn(), upsert: vi.fn() },
-  analysisVote: { deleteMany: vi.fn(), createMany: vi.fn() },
+  analysisVote: { updateMany: vi.fn(), createMany: vi.fn() },
 }));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/file-store", () => ({

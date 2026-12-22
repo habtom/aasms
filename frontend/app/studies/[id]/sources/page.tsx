@@ -354,14 +354,25 @@ export default function SourcesPage() {
                       New Import <span className="ml-1 font-semibold">({counts.new_import})</span>
                     </TabsTrigger>
                   )}
+                  {counts.review > 0 && (
+                    <TabsTrigger
+                      value="review"
+                      title="The tool left these papers to you: at least one criterion stayed open"
+                      className="text-amber-700 data-[state=active]:bg-amber-50 data-[state=active]:text-amber-800 dark:text-amber-400 dark:data-[state=active]:bg-amber-950 dark:data-[state=active]:text-amber-300"
+                    >
+                      Needs review <span className="ml-1 font-semibold">({counts.review})</span>
+                    </TabsTrigger>
+                  )}
                   <TabsTrigger
                     value="needs_pdf"
+                    title="Kept on title and abstract; the full-text step wants their PDF"
                     className={`data-[state=active]:bg-orange-50 data-[state=active]:text-orange-700 dark:data-[state=active]:bg-orange-950 dark:data-[state=active]:text-orange-300 ${counts.needs_pdf > 0 ? "text-orange-600 dark:text-orange-400" : ""}`}
                   >
                     Needs PDF <span className="ml-1 font-semibold">({counts.needs_pdf})</span>
                   </TabsTrigger>
                   <TabsTrigger
                     value="pending"
+                    title="Kept, and ready for the full-text screening"
                     className={`data-[state=active]:bg-blue-50 data-[state=active]:text-blue-700 dark:data-[state=active]:bg-blue-950 dark:data-[state=active]:text-blue-300 ${counts.pending > 0 ? "text-blue-600 dark:text-blue-400" : ""}`}
                   >
                     Pending <span className="ml-1 font-semibold">({counts.pending})</span>
@@ -374,6 +385,7 @@ export default function SourcesPage() {
                   </TabsTrigger>
                   <TabsTrigger
                     value="included"
+                    title="Decided: part of the study"
                     className={`data-[state=active]:bg-green-50 data-[state=active]:text-green-700 dark:data-[state=active]:bg-green-950 dark:data-[state=active]:text-green-300 ${counts.included > 0 ? "text-green-600 dark:text-green-400" : ""}`}
                   >
                     Included <span className="ml-1 font-semibold">({counts.included})</span>

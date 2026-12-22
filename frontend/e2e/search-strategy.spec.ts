@@ -11,7 +11,7 @@ test.describe("Search Strategy Editor", () => {
 
   test("GET endpoint returns empty strategy for new study", async ({ request }) => {
     const response = await request.get(
-      `http://localhost:3001/api/studies/${studyId}/parameters/search-strategy`,
+      `/api/studies/${studyId}/parameters/search-strategy`,
     );
     expect(response.ok()).toBeTruthy();
     const body = await response.json();
@@ -33,7 +33,7 @@ test.describe("Search Strategy Editor", () => {
     };
 
     const patchResp = await request.patch(
-      `http://localhost:3001/api/studies/${studyId}/parameters/search-strategy`,
+      `/api/studies/${studyId}/parameters/search-strategy`,
       { data: payload },
     );
     expect(patchResp.ok()).toBeTruthy();
@@ -45,7 +45,7 @@ test.describe("Search Strategy Editor", () => {
 
     // Verify persistence via GET
     const getResp = await request.get(
-      `http://localhost:3001/api/studies/${studyId}/parameters/search-strategy`,
+      `/api/studies/${studyId}/parameters/search-strategy`,
     );
     const getBody = await getResp.json();
     expect(getBody.data.picoPopulation).toBe("Autonomous AI agents");
@@ -71,7 +71,7 @@ test.describe("Search Strategy Editor", () => {
     };
 
     const patchResp = await request.patch(
-      `http://localhost:3001/api/studies/${studyId}/parameters/search-strategy`,
+      `/api/studies/${studyId}/parameters/search-strategy`,
       { data: payload },
     );
     expect(patchResp.ok()).toBeTruthy();
@@ -87,7 +87,7 @@ test.describe("Search Strategy Editor", () => {
   test("PATCH does not affect existing criteria", async ({ request }) => {
     // Set up criteria via the parameters endpoint
     await request.post(
-      `http://localhost:3001/api/studies/${studyId}/parameters`,
+      `/api/studies/${studyId}/parameters`,
       {
         data: {
           inclusionCriteria: [
@@ -102,7 +102,7 @@ test.describe("Search Strategy Editor", () => {
 
     // Now save search strategy
     await request.patch(
-      `http://localhost:3001/api/studies/${studyId}/parameters/search-strategy`,
+      `/api/studies/${studyId}/parameters/search-strategy`,
       {
         data: {
           picoPopulation: "Test population",
@@ -119,7 +119,7 @@ test.describe("Search Strategy Editor", () => {
 
     // Verify criteria are still intact
     const paramResp = await request.get(
-      `http://localhost:3001/api/studies/${studyId}/parameters`,
+      `/api/studies/${studyId}/parameters`,
     );
     expect(paramResp.ok()).toBeTruthy();
     const paramBody = await paramResp.json();

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockPrisma = vi.hoisted(() => ({
-  analysisVote: { deleteMany: vi.fn(), createMany: vi.fn() },
+  analysisVote: { updateMany: vi.fn(), createMany: vi.fn() },
   source: { update: vi.fn() },
 }));
 
@@ -36,11 +36,12 @@ describe("persistVotingData", () => {
     vi.clearAllMocks();
   });
 
-  it("replaces only the votes of the full-text stage by default", async () => {
+  it("supersedes only the votes of the full-text stage by default", async () => {
     await persistVotingData("analysis-1", criteria, []);
 
-    expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
-      where: { analysisId: "analysis-1", stage: "FULL_TEXT" },
+    expect(mockPrisma.analysisVote.updateMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-1", stage: "FULL_TEXT", superseded: false },
+      data: { superseded: true },
     });
     expect(mockPrisma.analysisVote.createMany.mock.calls[0][0].data[0]).toMatchObject({
       stage: "FULL_TEXT",
@@ -49,11 +50,12 @@ describe("persistVotingData", () => {
     });
   });
 
-  it("replaces only the votes of the stage it is given", async () => {
+  it("supersedes only the votes of the stage it is given", async () => {
     await persistVotingData("analysis-1", [], criteria, "SCREENING");
 
-    expect(mockPrisma.analysisVote.deleteMany).toHaveBeenCalledWith({
-      where: { analysisId: "analysis-1", stage: "SCREENING" },
+    expect(mockPrisma.analysisVote.updateMany).toHaveBeenCalledWith({
+      where: { analysisId: "analysis-1", stage: "SCREENING", superseded: false },
+      data: { superseded: true },
     });
     expect(mockPrisma.analysisVote.createMany.mock.calls[0][0].data[0]).toMatchObject({
       stage: "SCREENING",

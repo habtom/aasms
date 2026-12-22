@@ -132,7 +132,7 @@ describe("votesCsv", () => {
       votesCsv([paper([vote("claude", { runId: "run-7" }), vote("openai", { runId: null })])]),
     );
     const runColumn = VOTES_CSV_HEADER.indexOf("run_id");
-    expect(runColumn).toBe(VOTES_CSV_HEADER.length - 1);
+    expect(VOTES_CSV_HEADER.at(-1)).toBe("superseded");
     expect(rows[1][runColumn]).toBe("run-7");
     expect(rows[2][runColumn]).toBe("");
   });

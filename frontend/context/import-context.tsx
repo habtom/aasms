@@ -19,7 +19,7 @@ interface ImportProgress {
   processed: number;
   included: number;
   excluded: number;
-  /** Screened, but a vote failed or tied: left to a person to decide. */
+  /** Screened, but a criterion stayed open: left to a person to decide. */
   needsReview: number;
   errors: number;
   // Open-access PDF retrieval, run after screening when enabled
@@ -54,6 +54,8 @@ interface PdfBatchEvent {
 
 /** "import" for a file being imported, "resume" for screening papers a stopped run left behind. */
 type ImportMode = "import" | "resume";
+/** Why the papers are screened, as the run records it. */
+type ScreeningTrigger = "import" | "resume" | "again";
 
 const EMPTY_PROGRESS: ImportProgress = {
   total: 0,
@@ -100,6 +102,8 @@ interface ImportContextType {
     studyId: string,
     sourceIds: string[],
     estimate?: ScreeningEstimate | null,
+    /** "again" for papers that were screened before, e.g. with other criteria */
+    trigger?: "resume" | "again",
   ) => Promise<void>;
   reset: () => void;
   minimize: () => void; // Allow user to "background" it explicitly if we add that UI
@@ -183,7 +187,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
 
   /** Runs the title and abstract screening of the papers and counts the results as they come. */
   const screenSources = useCallback(
-    async (studyId: string, sourceIds: string[], trigger: "import" | "resume" = "import") => {
+    async (studyId: string, sourceIds: string[], trigger: ScreeningTrigger = "import") => {
       const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -232,7 +236,12 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   );
 
   const resumeScreening = useCallback(
-    async (studyId: string, sourceIds: string[], estimate?: ScreeningEstimate | null) => {
+    async (
+      studyId: string,
+      sourceIds: string[],
+      estimate?: ScreeningEstimate | null,
+      trigger: "resume" | "again" = "resume",
+    ) => {
       setMode("resume");
       setActiveStudyId(studyId);
       setBatchId(null);
@@ -241,7 +250,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       takeEstimate(estimate);
 
       try {
-        await screenSources(studyId, sourceIds, "resume");
+        await screenSources(studyId, sourceIds, trigger);
         setStatus("complete");
         toast.success("Screening complete", {
           description: `Screened ${sourceIds.length} papers.`,

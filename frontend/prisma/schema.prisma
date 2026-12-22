@@ -27,6 +27,7 @@ model Study {
   auditDraws              AuditDraw[]
   screeningRuns           ScreeningRun[]
   referenceDecisions      ReferenceDecision[]
+  reviewSets              ReviewSet[]
   knownPapers             KnownPaper[]
   stabilityChecks         StabilityCheck[]
   facets                  Facet[]
@@ -223,6 +224,8 @@ model Source {
   auditDraw              AuditDraw?          @relation(fields: [auditDrawId], references: [id])
   referenceDecisions     ReferenceDecision[]
   stabilityPapers        StabilityPaper[]
+  runResults             ScreeningRunResult[]
+  reviewSetPapers        ReviewSetPaper[]
 
   @@index([studyId])
   @@index([status])
@@ -303,17 +306,55 @@ model AuditDraw {
 // A person's own title and abstract decision on a paper, made apart from the tool,
 // against which the screening is measured (recall, kappa). One per paper and person.
 model ReferenceDecision {
-  id        String   @id @default(uuid())
+  id        String         @id @default(uuid())
   studyId   String
   sourceId  String
-  rater     String   // who decided, e.g. "Marc"
-  decision  Decision // INCLUDE: kept; EXCLUDE: excluded
-  createdAt DateTime @default(now())
-  study     Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
-  source    Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  rater     String         // who decided, e.g. "Marc"; "Consensus" for what two reviewers agreed on
+  decision  ReviewDecision
+  reason    String?        // the criterion the person names for it, e.g. "I2"
+  note      String?
+  origin    String         @default("UPLOAD") // UPLOAD: from a file; APP: decided in the app
+  seconds   Int?           // time the person spent on the paper in the app
+  decidedBy String?        // ORCID iD, on a server with sign-in
+  // Why this person and the tool differ, found out when reading the paper again:
+  // WORDING, AMBIGUOUS, TOOL, PERSON or OPEN (see lib/differences.ts)
+  differenceCause String?
+  differenceNote  String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @default(now()) @updatedAt
+  study     Study          @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  source    Source         @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@unique([sourceId, rater])
   @@index([studyId, rater])
+}
+
+// Papers that people read for the title and abstract screening, each on their own:
+// all papers of the study or a seeded random sample. The decisions are ReferenceDecisions.
+model ReviewSet {
+  id         String           @id @default(uuid())
+  studyId    String
+  name       String
+  seed       Int?             // null when the set holds every paper it was made from
+  population Int              // the papers it was made from
+  createdBy  String?          // ORCID iD, on a server with sign-in
+  createdAt  DateTime         @default(now())
+  study      Study            @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  papers     ReviewSetPaper[]
+
+  @@index([studyId])
+}
+
+model ReviewSetPaper {
+  id       String    @id @default(uuid())
+  setId    String
+  sourceId String
+  position Int       // the order to read them in, the same for everyone
+  set      ReviewSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  source   Source    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([setId, sourceId])
+  @@index([sourceId])
 }
 
 // A paper known to be relevant before the search (a quasi-gold standard, e.g. from
@@ -392,7 +433,7 @@ model ScreeningRun {
   studyId        String
   importBatchId  String?
   stage          AnalysisStage
-  trigger        String        // import, resume, single (one paper), full_text, stability
+  trigger        String        // import, resume, again, single (one paper), full_text, stability
   startedBy      String?       // ORCID iD of who started it, on a server with sign-in
   status         RunStatus     @default(RUNNING)
   startedAt      DateTime      @default(now())
@@ -412,8 +453,25 @@ model ScreeningRun {
   study          Study         @relation(fields: [studyId], references: [id], onDelete: Cascade)
   importBatch    ImportBatch?  @relation(fields: [importBatchId], references: [id])
   votes          AnalysisVote[]
+  results        ScreeningRunResult[]
 
   @@index([studyId])
+}
+
+// What a title and abstract screening run decided on each paper. The paper itself holds
+// the verdict of the latest run only; here runs with other wordings can be compared.
+model ScreeningRunResult {
+  id        String           @id @default(uuid())
+  runId     String
+  sourceId  String
+  verdict   ScreeningVerdict
+  result    Json?            // its criteria, compact: met, not met or undecided, and each vote
+  createdAt DateTime         @default(now())
+  run       ScreeningRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  source    Source           @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, sourceId])
+  @@index([sourceId])
 }
 
 model AnalysisVote {
@@ -432,6 +490,7 @@ model AnalysisVote {
   error           String?        // Error message if the vote failed
   stage           AnalysisStage  @default(FULL_TEXT)
   runId           String?        // The screening run that cast this vote
+  superseded      Boolean        @default(false) // A later run of the same stage voted again
   createdAt       DateTime       @default(now())
   analysis        SourceAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
   run             ScreeningRun?  @relation(fields: [runId], references: [id])
@@ -650,6 +709,13 @@ enum Decision {
 
 // What the title and abstract screening decided for a paper. Kept as it was, whatever
 // people decide later, so that the tool can be compared with them.
+// A reviewer's own decision on title and abstract
+enum ReviewDecision {
+  INCLUDE
+  UNCERTAIN
+  EXCLUDE
+}
+
 enum AuditKind {
   SAMPLE // a random share of the exclusions the models agreed on
   FULL // all the remaining ones, after the sample found a wrong exclusion
