@@ -68,6 +68,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Check of the exclusions | Seeded 10% draw of the agreed exclusions per import, read by a person; all of the import when one should have been kept | ✅ | Sources → Exclusion check tab |
 | Tool against a person | Recall, precision, agreement and Cohen's kappa with 95% intervals against a person's own decisions; every difference with the quotes, to note its cause | ✅ | Screening page |
 | Pilot the wording of the criteria | Screen the same papers again after a change; every run's results stay and are compared with the same person; report for the protocol | ✅ | Screening page → Screen again, By run |
+| Compare the models | Each model alone against the vote and a person, the votes that failed with what the provider said, and a table for the paper | ✅ | Screening page → By model; Analysis → For the Paper |
 | Stability of the screening | A seeded sample (half passed on, half excluded) screened once more; agreement, weighted kappa, changes by criterion and by model | ✅ | Screening page → Stability check |
 | PRISMA flow diagram | Counts per stage, the excluded papers by their first exclusion reason, PNG export | ✅ | Analysis → Overview |
 | Every vote as data | One row per vote with model, quote, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |

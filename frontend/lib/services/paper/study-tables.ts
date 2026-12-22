@@ -4,14 +4,16 @@
  * and the excluded borderline papers (Petersen et al. 2015, Section 5.3).
  */
 import { prisma } from "@/lib/db";
-import { kappaFigure, kappaWord } from "@/lib/agreement";
+import { CONSENSUS, kappaFigure, kappaWord } from "@/lib/agreement";
 import { latexText, type PaperTable, type TableCell } from "@/lib/latex";
+import type { Rate, ScreeningEvaluation } from "@/lib/evaluation";
 import { PHASES } from "@/lib/method-checklist";
 import { criterionName } from "@/lib/plain-verdict";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
 import { studyCiteKeys } from "@/lib/services/export/bibtex-generator";
 import { methodChecklist } from "@/lib/services/method/checklist";
 import { reliability } from "@/lib/services/method/reliability";
+import { loadEvaluation } from "@/lib/services/screening/evaluation-service";
 import { searchCheck } from "@/lib/services/screening/search-check";
 import { snowballingOverview } from "@/lib/services/snowballing/overview";
 import { loadStudyMap, type StudyMap } from "@/lib/services/analysis/dimension-utils";
@@ -31,6 +33,8 @@ export interface StudyTableEntry {
   /** What it is for, in a line */
   about: string;
   table: PaperTable;
+  /** Its cells name people, whom the replication package calls Reviewer 1, 2, ... */
+  namesPeople?: boolean;
 }
 
 const day = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? "";
@@ -188,6 +192,60 @@ async function reliabilityTable(studyId: string): Promise<PaperTable> {
     note:
       "People on the screening: include, uncertain or exclude. A person and the tool: passed on " +
       "or excluded. Facets that take several categories: pooled kappa over the categories.",
+  };
+}
+
+/** The tool's screening held against people: by the vote of its models, and by each alone. */
+async function measuredTable(studyId: string): Promise<PaperTable> {
+  const { raters } = await loadEvaluation(studyId);
+  const measured = await Promise.all(
+    raters
+      .filter(({ rater }) => rater !== CONSENSUS)
+      .map(({ rater }) => loadEvaluation(studyId, { rater })),
+  );
+  const figure = (value: number) => `${(value * 100).toFixed(1)}%`;
+  const share = (r: Rate | null) => (r ? `${r.count} of ${r.total} (${figure(r.value)})` : "");
+  const interval = (r: Rate | null) => (r ? `${figure(r.low)} to ${figure(r.high)}` : "");
+  const row = (person: string | null, who: string, e: ScreeningEvaluation): TableCell[] => [
+    person,
+    who,
+    e.compared,
+    share(e.recall),
+    interval(e.recall),
+    share(e.passedOnOfExcluded),
+    interval(e.passedOnOfExcluded),
+    e.kappa ? kappaFigure(e.kappa.value) : "",
+  ];
+  const lost = measured[0]?.models.filter((m) => m.failed > 0) ?? [];
+  return {
+    caption: "The title and abstract screening of the tool against people's own decisions",
+    label: "screening-measured",
+    columns: [
+      { title: "Person" },
+      { title: "Decided by" },
+      { title: "Papers", numeric: true },
+      { title: "Recall" },
+      { title: "95% interval" },
+      { title: "Exclusions passed on" },
+      { title: "95% interval" },
+      { title: "Cohen's kappa", numeric: true },
+    ],
+    rows: measured.flatMap(({ rater, evaluation, models }) =>
+      evaluation && evaluation.compared > 0
+        ? [
+            row(rater, models.length > 0 ? "vote of all models" : "the tool", evaluation),
+            ...models.map((m) => row(null, `${m.model} alone`, m.evaluation)),
+          ]
+        : [],
+    ),
+    note:
+      "Recall: of the papers the person passed on, those the tool passed on, that is kept or " +
+      "left for a person. Exclusions passed on: of the papers the person excluded, those the " +
+      "tool passed on all the same. One model alone: the same rule with its votes only. " +
+      "Wilson intervals." +
+      (lost.length > 0
+        ? ` Votes that failed: ${lost.map((m) => `${m.model} ${m.failed} of ${m.votes}`).join(", ")}.`
+        : ""),
   };
 }
 
@@ -503,12 +561,12 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     getStudyFlow(studyId),
     studyCiteKeys(studyId),
   ]);
-  const method = (id: string, about: string, table: PaperTable): StudyTableEntry => ({
-    id,
-    group: "Method",
-    about,
-    table,
-  });
+  const method = (
+    id: string,
+    about: string,
+    table: PaperTable,
+    namesPeople = false,
+  ): StudyTableEntry => ({ id, group: "Method", about, table, namesPeople });
   const [
     questions,
     search,
@@ -516,6 +574,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     known,
     snowballing,
     agreement,
+    measured,
     scheme,
     runs,
     checklist,
@@ -528,6 +587,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     knownTable(studyId),
     snowballingTable(studyId),
     reliabilityTable(studyId),
+    measuredTable(studyId),
     schemeTable(studyId, keys),
     runsTable(studyId),
     checklistTable(studyId),
@@ -542,10 +602,11 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     method("snowballing", "What following references and citations brought", snowballing),
     method("flow", "The numbers of the flow diagram", flowTable(flow)),
     method("reasons", "Why papers were excluded, at each step", reasonsTable(flow)),
-    method("agreement", "How reliable the decisions are, as far as measured", agreement),
+    method("agreement", "How reliable the decisions are, as far as measured", agreement, true),
+    method("measured", "The calibration: what the tool keeps of what people keep", measured, true),
     method("scheme", "The codebook: every category with its definition and an example", scheme),
     method("runs", "Which models did what, when, and with which prompts", runs),
-    method("checklist", "The method checklist with how each action was done", checklist),
+    method("checklist", "The method checklist with how each action was done", checklist, true),
     ...resultTables(map),
     {
       id: "venues",

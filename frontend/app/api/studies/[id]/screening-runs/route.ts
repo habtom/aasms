@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { liveScreeningRuns } from "@/lib/screening-runs";
 import { personLabel } from "@/lib/current-user";
+import { failedVotesByRun } from "@/lib/services/screening/failed-votes";
 
 /**
  * The record of every screening run of a study, newest first. A run still marked as
@@ -53,8 +54,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         ]);
 
     const live = new Set(liveScreeningRuns(studyId).map((run) => run.id));
+    const failedVotes = await failedVotesByRun(runs.map((run) => run.id));
     const records = runs.map((run) => ({
       ...run,
+      failedVotes: failedVotes.get(run.id) ?? [],
       status: run.status === "RUNNING" && !live.has(run.id) ? "STOPPED" : run.status,
       startedByName: personLabel(run.startedBy),
       endRecorded: run.finishedAt !== null,

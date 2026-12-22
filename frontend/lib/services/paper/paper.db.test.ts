@@ -364,6 +364,29 @@ describe.skipIf(!url)("what a study reports", () => {
       "67%",
       "0.40",
     ]);
+    // The tool against each of them, with one more exclusion of Ben's passed on
+    expect(table("measured").rows).toEqual([
+      [
+        "Ada",
+        "the tool",
+        3,
+        "2 of 2 (100.0%)",
+        "34.2% to 100.0%",
+        "0 of 1 (0.0%)",
+        "0.0% to 79.3%",
+        "1.00",
+      ],
+      [
+        "Ben",
+        "the tool",
+        3,
+        "1 of 1 (100.0%)",
+        "20.7% to 100.0%",
+        "1 of 2 (50.0%)",
+        "9.5% to 90.5%",
+        "0.40",
+      ],
+    ]);
     const facet = all.find((t) => t.id.startsWith("facet-"))!;
     expect(facet.table.rows).toEqual([
       ["Planning", 2, "100.0"],

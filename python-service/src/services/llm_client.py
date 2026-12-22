@@ -245,8 +245,8 @@ def _to_gemini_schema(response_schema: dict[str, Any] | None = None) -> dict[str
     Convert a schema to Gemini-compatible format.
     Gemini doesn't support 'additionalProperties', so we strip it. Gemini also
     generates object properties in `propertyOrdering` (default: alphabetical),
-    so we pin it to the schema's declaration order — schemas place `reasoning`
-    before `decision` so the model reasons before committing the answer.
+    so we pin it to the schema's declaration order: the quote comes before the
+    answer that rests on it.
     """
     schema = _to_json_schema(response_schema)
     return _add_property_ordering(_strip_additional_properties(schema))

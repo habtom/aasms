@@ -115,14 +115,12 @@ async function promptFiles(): Promise<{ files: PackageFile[]; steps: PromptStep[
   };
 }
 
-/** The tables for the paper. Two of them say who did something. */
+/** The tables for the paper, with people's names as the package has them. */
 async function tableFiles(studyId: string, people: People): Promise<PackageFile[]> {
   const said = (cell: TableCell) => (typeof cell === "string" ? people.inWords(cell) : cell);
-  const tables = (await studyTables(studyId)).map(({ id, about, table }) => ({
+  const tables = (await studyTables(studyId)).map(({ about, table, namesPeople }) => ({
     about,
-    table: ["agreement", "checklist"].includes(id)
-      ? { ...table, rows: table.rows.map((row) => row.map(said)) }
-      : table,
+    table: namesPeople ? { ...table, rows: table.rows.map((row) => row.map(said)) } : table,
   }));
   const all = (write: (table: PaperTable) => string) =>
     tables.map((t) => write(t.table)).join("\n");

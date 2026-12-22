@@ -142,6 +142,54 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
     ]);
   });
 
+  it("says what each model alone would have decided", async () => {
+    const [first, , third] = (await (await get()).json()).models;
+    expect(first).toMatchObject({
+      model: "m0",
+      votes: 3,
+      unclear: 1,
+      evaluation: { recall: { count: 2, total: 2 }, passedOnOfExcluded: { count: 1, total: 1 } },
+    });
+    expect(third).toMatchObject({
+      model: "m2",
+      evaluation: { recall: { count: 2, total: 2 }, passedOnOfExcluded: { count: 0, total: 1 } },
+    });
+    // With the first wording the vote lost paper B, which this model alone would have kept
+    const earlier = (await (await get(`?run=${runs[0]}`)).json()).models;
+    expect(earlier[2]).toMatchObject({
+      compared: 3,
+      against: 1,
+      evaluation: { recall: { count: 2, total: 2 } },
+    });
+  });
+
+  it("gives the calibration as a table for the paper", async () => {
+    const { studyTables } = await import("@/lib/services/paper/study-tables");
+    const { table } = (await studyTables(studyId)).find((t) => t.id === "measured")!;
+    expect(table.rows.map((r) => [r[0], r[1], r[2], r[3], r[5]])).toEqual([
+      ["Marc", "vote of all models", 3, "2 of 2 (100.0%)", "1 of 1 (100.0%)"],
+      [null, "m0 alone", 3, "2 of 2 (100.0%)", "1 of 1 (100.0%)"],
+      [null, "m1 alone", 3, "2 of 2 (100.0%)", "1 of 1 (100.0%)"],
+      [null, "m2 alone", 3, "2 of 2 (100.0%)", "0 of 1 (0.0%)"],
+    ]);
+  });
+
+  it("keeps to the title and abstract when the full text has been screened since", async () => {
+    const where = { sourceId: papers.C };
+    const before = await prisma.sourceAnalysis.findUniqueOrThrow({ where });
+    const inclusionCriteria = [{ criterion: "On the full text", fulfilled: true }];
+    await prisma.sourceAnalysis.update({ where, data: { inclusionCriteria } });
+    const body = await (await get()).json();
+    expect(body.differences).toMatchObject([
+      { title: "Paper C", criteria: [{ label: "I1", text: "Plans or acts", open: true }] },
+    ]);
+    expect(body.models).toHaveLength(3);
+    await prisma.sourceAnalysis.update({
+      where,
+      data: { inclusionCriteria: before.inclusionCriteria ?? [] },
+    });
+  });
+
   it("shows an earlier run with its own differences and wording", async () => {
     const body = await (await get(`?rater=Marc&run=${runs[0]}`)).json();
     expect(body.runId).toBe(runs[0]);
@@ -189,7 +237,20 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
     expect(text).toContain("- The criterion can be read both ways: 1");
     expect(text).toContain("| Paper C |  | Excluded | left for review | I1 (open) |");
     expect(text).toContain("acts \\| without a plan |");
+    expect(text).toMatch(/\| m2 alone \| 100\.0% \(2 of 2; .* \| 0 of 1 \| 1 of 3 \| 0 of 3 \|/);
     expect(text).not.toContain("\u2014");
+  });
+
+  it("names the votes that failed in the text", async () => {
+    await prisma.analysisVote.updateMany({
+      where: { runId: runs[1], model: "m2", analysis: { sourceId: papers.B } },
+      data: { error: "the model declined to answer (frontier_llm)" },
+    });
+    const text = await (await get("?rater=Marc&report=1")).text();
+    expect(text).toContain("and 1 failed (11.1%)");
+    expect(text).toContain(
+      "  - m2: 1 of 3 votes failed, on 1 paper: the model declined to answer (frontier_llm) (1)",
+    );
   });
 });
 

@@ -35,6 +35,7 @@ import { DifferenceList } from "@/components/screening/difference-list";
 import { kappaFigure } from "@/lib/agreement";
 import { getJson, RequestError, sendForm, sendJson } from "@/lib/client";
 import { HUMAN_DECISIONS, type HumanDecision, type Rate } from "@/lib/evaluation";
+import type { ModelAlone } from "@/lib/model-comparison";
 import type { EvaluationData, RunComparison } from "@/lib/services/screening/evaluation-service";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +83,8 @@ const RUN_KIND: Record<string, string> = {
   single: "one paper",
 };
 
+const share = (rate: Rate | null) => (rate ? `${rate.count} of ${rate.total}` : "n/a");
+
 /** The same figures for every run on record, so that wordings can be compared. */
 function RunTable({
   runs,
@@ -93,7 +96,6 @@ function RunTable({
   onChoose: (id: string | null) => void;
 }) {
   if (runs.length < 2) return null;
-  const share = (rate: Rate | null) => (rate ? `${rate.count} of ${rate.total}` : "n/a");
   return (
     <div className="space-y-2">
       <h3 className="font-medium">By run</h3>
@@ -147,6 +149,66 @@ function RunTable({
       <p className="max-w-3xl text-xs text-muted-foreground">
         Wording counts the versions of the criteria this study has used: 1 is the first. The models
         and prompts of each run are in the list of runs above.
+      </p>
+    </div>
+  );
+}
+
+/** What each model alone would have decided, next to what their vote decided. */
+export function ModelTable({ vote, models }: { vote: EvaluationData["evaluation"]; models: ModelAlone[] }) {
+  if (!vote || models.length === 0) return null;
+  const figures = (e: NonNullable<typeof vote>) => (
+    <>
+      <TableCell className="text-right tabular-nums">{share(e.recall)}</TableCell>
+      <TableCell className="text-right tabular-nums">{share(e.passedOnOfExcluded)}</TableCell>
+      <TableCell className="text-right tabular-nums">
+        {e.kappa ? kappaFigure(e.kappa.value) : "n/a"}
+      </TableCell>
+    </>
+  );
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium">By model</h3>
+      <Table className="max-w-5xl">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Who decides</TableHead>
+            <TableHead className="text-right">Recall</TableHead>
+            <TableHead className="text-right">Exclusions passed on</TableHead>
+            <TableHead className="text-right">Kappa</TableHead>
+            <TableHead className="text-right">Against the vote</TableHead>
+            <TableHead className="text-right">Unclear</TableHead>
+            <TableHead className="text-right">Failed</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow className="font-medium">
+            <TableCell>The vote of all</TableCell>
+            {figures(vote)}
+            <TableCell colSpan={3} />
+          </TableRow>
+          {models.map((m) => (
+            <TableRow key={`${m.provider}-${m.model}`}>
+              <TableCell className="font-mono text-xs">{m.model} alone</TableCell>
+              {figures(m.evaluation)}
+              <TableCell className="text-right tabular-nums">
+                {m.against} of {m.compared}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {m.unclear} of {m.votes}
+              </TableCell>
+              <TableCell className={cn("text-right tabular-nums", m.failed && "text-amber-700")}>
+                {m.failed} of {m.votes}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <p className="max-w-3xl text-xs text-muted-foreground">
+        What the same rule would have decided with the votes of one model only; no model was asked
+        again. Against the vote: criteria that the vote decided and the model answered the other
+        way. A paper with a failed or unclear vote of the model goes to review, unless another
+        criterion excludes it.
       </p>
     </div>
   );
@@ -468,6 +530,8 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
               ))}
             </TableBody>
           </Table>
+
+          <ModelTable vote={evaluation} models={data.models} />
 
           <RunTable runs={data.runs} chosen={runId} onChoose={setRunId} />
 

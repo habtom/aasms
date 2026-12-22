@@ -44,3 +44,19 @@ export function tallyText(tally: VoteTally): string {
     .map((answer) => `${tally[answer]} ${answer}`)
     .join(", ");
 }
+
+/** The votes of one model that failed in a run, and what its provider said. */
+export interface FailedVotes {
+  provider: string;
+  model: string | null;
+  failed: number;
+  /** All votes of the model in the run */
+  votes: number;
+  /** Papers with a failed vote of the model */
+  papers: number;
+  reasons: { reason: string; count: number }[];
+}
+
+/** "12 of 90 votes failed, on 5 papers" */
+export const failedVotesText = ({ failed, votes, papers }: FailedVotes) =>
+  `${failed} of ${votes} votes failed, on ${papers} ${papers === 1 ? "paper" : "papers"}`;

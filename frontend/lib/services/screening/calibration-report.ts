@@ -13,9 +13,13 @@ import {
   type ToolVerdict,
 } from "@/lib/evaluation";
 import { countCauses, DIFFERENCE_CAUSES, isDifferenceCause } from "@/lib/differences";
+import type { ModelAlone } from "@/lib/model-comparison";
+import { criterionName } from "@/lib/plain-verdict";
 import { stabilityOverview } from "@/lib/services/stability/stability-service";
 import type { StabilityReport } from "@/lib/stability";
+import { failedVotesText, type FailedVotes } from "@/lib/votes";
 import type { Difference, EvaluationData, RunComparison } from "./evaluation-service";
+import { failedVotesByRun } from "./failed-votes";
 import { formatUsd, parseUsage, usageCost, type ModelPrice } from "./usage";
 
 export interface ReportRun {
@@ -56,9 +60,11 @@ export interface ReportInput {
   rater: string;
   madeAt: Date;
   evaluation: ScreeningEvaluation;
+  models: ModelAlone[];
   runs: RunComparison[];
   run: ReportRun | null;
   votes: { total: number; unclear: number; failed: number; quotesNotFound: number } | null;
+  failedVotes: FailedVotes[];
   differences: Difference[];
   stability: { report: StabilityReport; seed: number; createdAt: Date } | null;
 }
@@ -81,6 +87,10 @@ const TOOL: Record<ToolVerdict, string> = {
   REVIEW: "left for review",
   EXCLUDE: "excluded",
 };
+
+/** The criteria by their label: the one their text starts with ("IC3: ..."), or their number. */
+const named = (items: string[] | undefined, kind: "I" | "E") =>
+  (items ?? []).map((text, i) => criterionName(text, kind, i, Infinity));
 
 /** Text for a table cell or list item: one line, without the table's own sign. */
 const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
@@ -122,6 +132,29 @@ export function renderReport(input: ReportInput): string {
   line(
     "A paper counts as passed on when it is kept or left for review (tool), or included or uncertain (person): a person then reads it. Intervals of shares are Wilson intervals.",
   );
+
+  if (input.models.length > 0) {
+    const kappa = (of: ScreeningEvaluation) => (of.kappa ? kappaFigure(of.kappa.value) : "n/a");
+    line();
+    line("## By model");
+    line();
+    line(
+      "| Who decides | Recall | Exclusions passed on | Kappa | Against the vote | Unclear | Failed |",
+    );
+    line("|---|---|---|---:|---:|---:|---:|");
+    line(
+      `| The vote of all | ${rate(e.recall)} | ${rate(e.passedOnOfExcluded)} | ${kappa(e)} | | | |`,
+    );
+    for (const m of input.models) {
+      line(
+        `| ${m.model} alone | ${rate(m.evaluation.recall)} | ${rate(m.evaluation.passedOnOfExcluded)} | ${kappa(m.evaluation)} | ${m.against} of ${m.compared} | ${m.unclear} of ${m.votes} | ${m.failed} of ${m.votes} |`,
+      );
+    }
+    line();
+    line(
+      "What the same rule would have decided with the votes of one model only, from the votes on record. Against the vote: criteria that the vote decided and the model answered the other way.",
+    );
+  }
 
   if (input.runs.length > 1) {
     line();
@@ -182,19 +215,27 @@ export function renderReport(input: ReportInput): string {
       line(
         `- Votes: ${v.total}, of which ${v.unclear} unclear (${pct(v.unclear / v.total)}) and ${v.failed} failed (${pct(v.failed / v.total)}); ${v.quotesNotFound} quotes were not found in the paper's text`,
       );
+      for (const f of input.failedVotes) {
+        const reasons = f.reasons.map(({ reason, count }) => `${reason} (${count})`).join("; ");
+        line(`  - ${f.model ?? f.provider}: ${failedVotesText(f)}: ${reasons}`);
+      }
     }
-    const list = (title: string, items: string[] | undefined, prefix: string) => {
-      if (!items?.length) return;
+    const list = (title: string, items: { label: string; text: string }[]) => {
+      if (items.length === 0) return;
       line();
       line(`### ${title}`);
       line();
-      items.forEach((item, i) =>
-        line(`- **${prefix}${i + 1}.** ${item.replace(/\s+/g, " ").trim()}`),
-      );
+      for (const { label, text } of items) line(`- **${label}.** ${text}`);
     };
-    list("Research questions as sent", run.criteria.researchQuestions, "RQ");
-    list("Inclusion criteria as sent", run.criteria.inclusionCriteria, "I");
-    list("Exclusion criteria as sent", run.criteria.exclusionCriteria, "E");
+    list(
+      "Research questions as sent",
+      (run.criteria.researchQuestions ?? []).map((question, i) => ({
+        label: `RQ${i + 1}`,
+        text: question.replace(/\s+/g, " ").trim(),
+      })),
+    );
+    list("Inclusion criteria as sent", named(run.criteria.inclusionCriteria, "I"));
+    list("Exclusion criteria as sent", named(run.criteria.exclusionCriteria, "E"));
   }
 
   line();
@@ -258,7 +299,7 @@ export function renderReport(input: ReportInput): string {
 /** Collects what the report needs for the chosen run (or the latest one) and writes it. */
 export async function calibrationReport(studyId: string, data: EvaluationData): Promise<string> {
   const runId = data.runId ?? data.runs[0]?.id ?? null;
-  const [study, run, votes, overview] = await Promise.all([
+  const [study, run, votes, failedVotes, overview] = await Promise.all([
     prisma.study.findUnique({ where: { id: studyId }, select: { title: true } }),
     runId ? prisma.screeningRun.findUnique({ where: { id: runId } }) : null,
     runId
@@ -267,6 +308,7 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
           select: { decision: true, error: true, quoteFound: true },
         })
       : [],
+    failedVotesByRun(runId ? [runId] : []),
     stabilityOverview(studyId).catch(() => null),
   ]);
   const stability =
@@ -282,6 +324,7 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
     rater: data.rater ?? "a person",
     madeAt: new Date(),
     evaluation: data.evaluation!,
+    models: data.models,
     runs: data.runs,
     run: run as unknown as ReportRun | null,
     votes: votes.length
@@ -292,6 +335,7 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
           quotesNotFound: votes.filter((v) => v.quoteFound === false).length,
         }
       : null,
+    failedVotes: (runId && failedVotes.get(runId)) || [],
     differences: data.differences,
     stability,
   });

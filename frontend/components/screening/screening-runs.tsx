@@ -12,6 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { failedVotesText, type FailedVotes } from "@/lib/votes";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 import {
   formatMinutes,
@@ -54,6 +55,8 @@ export interface RunRecord {
     testMode: boolean;
     pricesAsOf?: string | null;
   } | null;
+  /** Votes that failed, by model, with what the providers said */
+  failedVotes?: FailedVotes[];
   /** Calls and tokens per model, as the providers reported them */
   usage?: unknown;
   /** What the run was expected to cost and take, when it started */
@@ -101,6 +104,26 @@ function CriteriaList({ title, items }: { title: string; items: string[] }) {
       </ol>
     </div>
   );
+}
+
+/** The votes a run lost: its verdicts rest on the other models, or wait for a person. */
+function LostVotes({ of }: { of: FailedVotes[] | undefined }) {
+  return of?.map((f) => (
+    <div key={`${f.provider}-${f.model}`} className="mt-1 flex gap-1 text-xs text-amber-700">
+      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+      <div>
+        <span className="break-all font-mono">{f.model ?? f.provider}</span>: {failedVotesText(f)}
+        <ul className="list-disc pl-4">
+          {f.reasons.map(({ reason, count }) => (
+            <li key={reason} className="break-words">
+              {f.reasons.length > 1 && `${count} × `}
+              {reason}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  ));
 }
 
 /** What a run cost and took, next to what was expected when it started. */
@@ -301,6 +324,7 @@ export function ScreeningRuns({
                       Not recorded: the python service did not answer
                     </span>
                   )}
+                  <LostVotes of={run.failedVotes} />
                 </TableCell>
               </TableRow>
             ))}
