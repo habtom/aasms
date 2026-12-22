@@ -56,6 +56,7 @@ export interface ServiceReport {
   prices_as_of: string;
   pdf_retrieval: {
     contact_email: boolean;
+    openalex: boolean;
     semantic_scholar: boolean;
     elsevier: boolean;
     ieee: boolean;
@@ -231,13 +232,30 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
     title: "Open-access PDFs",
     status: report.pdf_retrieval.contact_email ? "ok" : "note",
     detail: report.pdf_retrieval.contact_email
-      ? "Contact email set for Unpaywall and OpenAlex." +
-        (report.pdf_retrieval.semantic_scholar ? " Semantic Scholar key set." : "")
+      ? "Contact email set for Unpaywall."
       : "No contact email, so Unpaywall cannot be asked for open-access PDFs. Optional: the " +
         "title and abstract screening does not need it.",
     fix: report.pdf_retrieval.contact_email
       ? undefined
       : "To fetch PDFs later, set OA_CONTACT_EMAIL in python-service/.env.",
+  });
+  const { openalex, semantic_scholar } = report.pdf_retrieval;
+  checks.push({
+    id: "citations",
+    title: "References and citations",
+    status: openalex ? "ok" : "note",
+    detail:
+      (openalex
+        ? "OpenAlex key set."
+        : "No OpenAlex key. Without one, OpenAlex answers only a few calls a day, which is " +
+          "not enough for snowballing. Nothing else needs it.") +
+      (semantic_scholar
+        ? " Semantic Scholar key set."
+        : " Semantic Scholar works without a key, but is often busy then, and slower."),
+    fix: openalex
+      ? undefined
+      : "For snowballing, get a free key at openalex.org/settings/api and set " +
+        "OPENALEX_API_KEY in python-service/.env.",
   });
   return checks;
 }

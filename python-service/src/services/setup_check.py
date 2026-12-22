@@ -80,6 +80,7 @@ def setup_report() -> dict[str, Any]:
         "prices_as_of": PRICES_AS_OF,
         "pdf_retrieval": {
             "contact_email": bool(settings.oa_contact_email),
+            "openalex": bool(settings.openalex_api_key),
             "semantic_scholar": bool(settings.semantic_scholar_api_key),
             "elsevier": bool(settings.elsevier_api_key),
             "ieee": bool(settings.ieee_api_key),

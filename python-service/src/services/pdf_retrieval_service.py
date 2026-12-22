@@ -35,43 +35,15 @@ from difflib import SequenceMatcher
 from urllib.parse import quote, urlparse
 
 import httpx
-from aiolimiter import AsyncLimiter
 from bs4 import BeautifulSoup
 
 from src.core.config import settings
+from src.core.pace import limiter
+from src.services.citation_indexes import IndexUnavailable, OpenAlex
 
 logger = logging.getLogger(__name__)
 
 PDF_MAGIC = b"%PDF"
-
-# Polite rate limits — these are shared APIs and most of them ask for a
-# specific ceiling in their docs. arXiv asks for one request every three seconds.
-_LIMITER_RATES: dict[str, tuple[float, float]] = {
-    "unpaywall": (5, 1),
-    "openalex": (5, 1),
-    "semantic-scholar": (1, 1),
-    "arxiv": (1, 3),
-    "elsevier": (2, 1),
-    "ieee": (2, 1),
-    "acm": (1, 2),
-    "download": (4, 1),
-}
-_limiters: dict[tuple[str, int], AsyncLimiter] = {}
-
-
-def _limiter(name: str) -> AsyncLimiter:
-    """Return the limiter for ``name``, one instance per event loop.
-
-    aiolimiter warns (and misbehaves) when a limiter is shared across loops,
-    which happens in tests and anywhere a fresh loop is spun up.
-    """
-    key = (name, id(asyncio.get_running_loop()))
-    limiter = _limiters.get(key)
-    if limiter is None:
-        limiter = AsyncLimiter(*_LIMITER_RATES[name])
-        _limiters[key] = limiter
-    return limiter
-
 
 _ARXIV_NEW_ID = re.compile(r"(?:arxiv[.:/ ]|abs/|pdf/)(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE)
 _ARXIV_OLD_ID = re.compile(r"(?:abs/|pdf/)([a-z\-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?", re.IGNORECASE)
@@ -451,7 +423,7 @@ class PdfRetrievalService:
         """
         try:
             async with (
-                _limiter("download"),
+                limiter("download"),
                 self.client.stream(
                     "GET",
                     url,
@@ -511,7 +483,7 @@ class PdfRetrievalService:
             logger.info("Skipping Unpaywall: OA_CONTACT_EMAIL is not configured")
             return []
 
-        async with _limiter("unpaywall"):
+        async with limiter("unpaywall"):
             response = await self.client.get(
                 f"https://api.unpaywall.org/v2/{quote(doi, safe='')}",
                 params={"email": self.contact_email},
@@ -597,43 +569,12 @@ class PdfRetrievalService:
         return order_candidates(candidates)
 
     async def _openalex_work(self, query: PdfQuery) -> dict | None:
-        params: dict[str, str] = {}
-        if self.contact_email:
-            params["mailto"] = self.contact_email
-
-        doi = query.clean_doi
-        if doi:
-            async with _limiter("openalex"):
-                response = await self.client.get(
-                    f"https://api.openalex.org/works/doi:{quote(doi, safe='')}",
-                    params=params,
-                    headers=self._headers(),
-                    timeout=settings.pdf_retrieval_timeout_seconds,
-                )
-            if response.status_code == 200:
-                return response.json()
-
-        title = query.clean_title
-        if not title:
+        fields = "id,doi,title,best_oa_location,primary_location,locations,open_access"
+        try:
+            return await OpenAlex(self.client).work(query.clean_doi, query.clean_title, fields)
+        except IndexUnavailable as e:
+            logger.info("%s", e)
             return None
-
-        search_params = dict(params)
-        search_params["filter"] = f"title.search:{title}"
-        search_params["per-page"] = "5"
-        async with _limiter("openalex"):
-            response = await self.client.get(
-                "https://api.openalex.org/works",
-                params=search_params,
-                headers=self._headers(),
-                timeout=settings.pdf_retrieval_timeout_seconds,
-            )
-        if response.status_code != 200:
-            return None
-
-        for work in response.json().get("results") or []:
-            if titles_match(title, work.get("title") or work.get("display_name")):
-                return work
-        return None
 
     async def _from_semantic_scholar(self, query: PdfQuery) -> list[PdfCandidate]:
         paper = await self._semantic_scholar_paper(query)
@@ -660,7 +601,7 @@ class PdfRetrievalService:
             headers["x-api-key"] = self.semantic_scholar_api_key
 
         for attempt in range(2):
-            async with _limiter("semantic-scholar"):
+            async with limiter("semantic-scholar"):
                 response = await self.client.get(
                     url,
                     params=params,
@@ -708,7 +649,7 @@ class PdfRetrievalService:
             return []
 
         escaped = title.replace('"', "")
-        async with _limiter("arxiv"):
+        async with limiter("arxiv"):
             response = await self.client.get(
                 "http://export.arxiv.org/api/query",
                 params={"search_query": f'ti:"{escaped}"', "max_results": 5},
@@ -791,7 +732,7 @@ class PdfRetrievalService:
         else:
             return None
 
-        async with _limiter("ieee"):
+        async with limiter("ieee"):
             response = await self.client.get(
                 "https://ieeexploreapi.ieee.org/api/v1/search/articles",
                 params=params,
@@ -901,7 +842,7 @@ class PdfRetrievalService:
             "count": 5,
             "field": "dc:title,prism:doi,prism:coverDate",
         }
-        async with _limiter("elsevier"):
+        async with limiter("elsevier"):
             response = await self.client.get(
                 "https://api.elsevier.com/content/search/scopus",
                 params=params,

@@ -35,6 +35,7 @@ model Study {
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
+  snowballRounds          SnowballRound[]
 }
 
 model ResearchQuestion {
@@ -236,6 +237,8 @@ model Source {
   stabilityPapers        StabilityPaper[]
   runResults             ScreeningRunResult[]
   reviewSetPapers        ReviewSetPaper[]
+  snowballSeeds          SnowballSeed[]
+  snowballCandidates     SnowballCandidate[]
 
   @@index([studyId])
   @@index([status])
@@ -739,9 +742,109 @@ model ImportBatch {
   searchProtocolEntry   SearchProtocolEntry?
   auditDraws            AuditDraw[]
   screeningRuns         ScreeningRun[]
+  snowballRound         SnowballRound?
 
   @@index([studyId])
   @@index([status])
+}
+
+// ============ SNOWBALLING ============
+
+// One round of snowballing after Wohlin (2014): the reference lists of included papers and
+// the papers that cite them. What it finds goes through the screening like any import, and
+// the papers that are included at the end are where the next round starts.
+model SnowballRound {
+  id            String              @id @default(uuid())
+  studyId       String
+  number        Int
+  backward      Boolean
+  forward       Boolean
+  yearFrom      Int?                // papers from outside these years are left out
+  yearTo        Int?
+  startedAt     DateTime            @default(now())
+  startedBy     String?             // ORCID iD, on a server with sign-in
+  importBatchId String?             @unique // what was taken into the screening
+  study         Study               @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  importBatch   ImportBatch?        @relation(fields: [importBatchId], references: [id])
+  seeds         SnowballSeed[]
+  candidates    SnowballCandidate[]
+
+  @@unique([studyId, number])
+}
+
+// An included paper that a round goes out from
+model SnowballSeed {
+  id             String         @id @default(uuid())
+  roundId        String
+  sourceId       String
+  lookedUpAt     DateTime?      // null while it waits, or when it failed (see error)
+  referenceCount Int?           // papers found in its reference list
+  citationCount  Int?           // papers found that cite it
+  problems       String[]       // where the lists may not be complete
+  error          String?        // why it could not be looked up
+  details        Json?          // what each index said
+  round          SnowballRound  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  source         Source         @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  links          SnowballLink[]
+
+  @@unique([roundId, sourceId])
+  @@index([sourceId])
+}
+
+enum SnowballState {
+  OPEN     // to look at
+  KNOWN    // in the study before the round found it
+  LEFT_OUT // left out on its record, by a basic criterion or by its title
+  TAKEN    // went into the screening
+}
+
+// A paper a round found, once for each round
+model SnowballCandidate {
+  id                String         @id @default(uuid())
+  roundId           String
+  state             SnowballState  @default(OPEN)
+  reason            String?        // why it was left out
+  decidedBy         String?        // ORCID iD of who left it out, on a server with sign-in
+  sourceId          String?        // the paper of the study that it is
+  title             String
+  authors           String[]
+  year              Int?
+  publicationDate   DateTime?
+  venue             String?
+  doi               String?
+  abstract          String?
+  url               String?
+  type              String?
+  language          String?
+  retracted         Boolean        @default(false)
+  citedBy           Int?
+  openAlexId        String?
+  semanticScholarId String?
+  round             SnowballRound  @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  source            Source?        @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  links             SnowballLink[]
+
+  @@index([roundId, state])
+  @@index([sourceId])
+}
+
+enum SnowballDirection {
+  BACKWARD // in the seed's reference list
+  FORWARD  // cites the seed
+}
+
+// Through which paper a candidate was found, with the sentences around the reference
+model SnowballLink {
+  id          String            @id @default(uuid())
+  candidateId String
+  seedId      String
+  direction   SnowballDirection
+  contexts    String[]
+  candidate   SnowballCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  seed        SnowballSeed      @relation(fields: [seedId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, seedId, direction])
+  @@index([seedId])
 }
 
 // ============ SEARCH PROTOCOL ============

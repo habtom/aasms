@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 import { Header } from "@/components/layout/header";
+import { IndexTestCard } from "@/components/snowballing/index-test";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Check, CheckStatus } from "@/lib/setup-check";
@@ -172,6 +173,8 @@ export default function SetupPage() {
             })}
           </CardContent>
         </Card>
+
+        <IndexTestCard />
       </main>
     </div>
   );

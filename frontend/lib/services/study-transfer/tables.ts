@@ -21,6 +21,7 @@ const byAnalysis = (studyId: string) => ({ analysis: { source: { studyId } } });
 const byCheck = (studyId: string) => ({ check: { studyId } });
 const byRun = (studyId: string) => ({ run: { studyId } });
 const bySet = (studyId: string) => ({ set: { studyId } });
+const byRound = (studyId: string) => ({ round: { studyId } });
 
 export const STUDY_TABLES: StudyTable[] = [
   { model: "Study", where: (studyId) => ({ id: studyId }) },
@@ -55,6 +56,10 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "KnownPaper", where: byStudy },
   { model: "StabilityCheck", where: byStudy },
   { model: "StabilityPaper", where: byCheck },
+  { model: "SnowballRound", where: byStudy },
+  { model: "SnowballSeed", where: byRound },
+  { model: "SnowballCandidate", where: byRound },
+  { model: "SnowballLink", where: (studyId) => ({ seed: { round: { studyId } } }) },
 ];
 
 export type DmmfModel = Prisma.DMMF.Model;

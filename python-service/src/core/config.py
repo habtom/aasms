@@ -71,8 +71,11 @@ class Settings(BaseSettings):
     full_text_concurrency: int = Field(default=3, ge=1, le=50)
 
     # Open-access PDF retrieval
-    # Unpaywall requires a contact email; OpenAlex uses it for its polite pool.
+    # Unpaywall requires a contact email; the other open services are told it, too.
     oa_contact_email: str = ""
+    # Free, from openalex.org/settings/api. Since 2026 OpenAlex answers only a few calls
+    # a day without a key. Used for open-access PDFs and for snowballing.
+    openalex_api_key: str = ""
     # Optional; without it Semantic Scholar shares one throttled pool with
     # every anonymous caller and answers 429 for most batch lookups.
     semantic_scholar_api_key: str = ""

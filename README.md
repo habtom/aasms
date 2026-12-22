@@ -29,6 +29,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Chrome Extension**: Add individual papers directly from academic databases with metadata extraction
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
 - **Web Sources**: Add web pages and grey literature (blogs, technical reports) by URL with the metadata entered by hand, or with the Chrome extension, which extracts it
+- **Snowballing** after Wohlin (2014): round by round, what the included papers cite and what cites them, from OpenAlex and Semantic Scholar together, with the sentences around a reference; what is found goes through the same screening, and the app counts the efficiency of each round, draws the citation matrix and says when it is done (see [How Snowballing Works](#how-snowballing-works))
 - **Open-Access PDFs**: Look up freely available PDFs (Unpaywall, OpenAlex, Semantic Scholar, arXiv, and publisher APIs if you have keys) after an import or with "Fetch PDFs"
 
 ### 🤖 AI-Powered Analysis
@@ -239,6 +240,8 @@ GOOGLE_API_KEY="your-google-key-here"
 LLM_PROVIDER="claude"
 # Required for Unpaywall lookups when fetching open-access PDFs
 OA_CONTACT_EMAIL="you@example.org"
+# Needed for snowballing; free, from https://openalex.org/settings/api
+OPENALEX_API_KEY=""
 # Optional publisher keys. Each one adds a database to the PDF search
 ELSEVIER_API_KEY=""   # Scopus lookup + Elsevier PDFs, from https://dev.elsevier.com
 ELSEVIER_INST_TOKEN="" # Institutional token from your library (paywalled Elsevier articles)
@@ -342,7 +345,8 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
 | `FULL_TEXT_CONCURRENCY` | Papers the full-text screening and the classification work on at the same time | `3` |
 | `LLM_TIMEOUT_SECONDS` | Seconds one call to a model may take before it is given up and tried again | `180` |
-| `OA_CONTACT_EMAIL` | Contact email for Unpaywall and the OpenAlex polite pool. Without it, open-access PDF retrieval skips Unpaywall | - |
+| `OA_CONTACT_EMAIL` | Contact email for Unpaywall. Without it, open-access PDF retrieval skips Unpaywall | - |
+| `OPENALEX_API_KEY` | Free key from https://openalex.org/settings/api. Since 2026, OpenAlex answers only a few calls a day without one: enough for some PDFs, not for snowballing | - |
 | `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per open-access API call and PDF download | `30` |
 | `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded | `50` |
 | `SEMANTIC_SCHOLAR_API_KEY` | Optional key from https://www.semanticscholar.org/product/api. Without it, Semantic Scholar throttles batch lookups with HTTP 429 | - |
@@ -406,6 +410,7 @@ frontend/
 │   ├── reading/            # Reading papers one by one, and two reviewers compared
 │   ├── screening/          # Run records and the comparison with a person
 │   ├── shared/             # Components used on several pages
+│   ├── snowballing/        # Rounds, what they found, citation matrix
 │   ├── source/             # Source cards, forms, tables
 │   ├── study/              # Study-level components
 │   └── ui/                 # shadcn/ui base components
@@ -424,6 +429,7 @@ frontend/
 python-service/src/
 ├── api/routers/
 │   ├── analysis.py         # Inclusion analysis and classification endpoints
+│   ├── citations.py        # References and citations, for snowballing
 │   ├── coding.py           # Open coding endpoints
 │   ├── export.py           # Full dataset export (Excel)
 │   ├── imports.py          # Import parsing and screening (streamed)
@@ -442,6 +448,8 @@ python-service/src/
 │   ├── version.py          # Commit, models and prompt fingerprint for run records
 │   └── schemas/            # Request and response models
 └── services/
+    ├── citation_indexes.py            # OpenAlex and Semantic Scholar
+    ├── citation_service.py            # What a paper cites and what cites it, from both
     ├── classification_service.py      # Places a paper on the facets, with one model or several
     ├── classification_answers.py      # The form of an answer, and how it is read
     ├── classification_estimate.py     # Cost and time of a classification before it runs
@@ -513,6 +521,8 @@ chrome-extension/
 - **StabilityCheck** / **StabilityPaper**: A sample of screened papers screened once more: the seed, the populations it was drawn from, and for each paper the stored first result and the second
 - **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time, a note and, on a team server, who gave it
 - **SearchProtocolEntry**: One documented database search, linked to its import
+- **SnowballRound** / **SnowballSeed**: One round of snowballing with its directions and years, and the included papers it goes out from, each with what was found, and what may be missing from its lists
+- **SnowballCandidate** / **SnowballLink**: A paper a round found, once, with its state (to look at, in the study already, left out with the reason, or taken into the screening), and through which papers it was found, with the sentences around the reference
 
 ### Kinds of Facets
 
@@ -535,10 +545,11 @@ chrome-extension/
 6. **Measure the Screening** (optional): Let one or two people read a random set on their own under "Read papers" and compare them; on the Screening page, compare the tool with a person's decisions, change the wording and screen again, screen a sample twice (stability check), and check the search against papers known to be relevant
 7. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
 8. **Full-Text Screening**: "Screen the full texts" (Sources page, Batch Actions) screens the papers that passed again, on their full text
-9. **Set up the Scheme and Classify**: On the Classification page, add the facets, try them on a few papers, classify the included papers and check the answers that wait for you
-10. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
-11. **Classify a Sample Again**: A second person, or you some weeks later, for the agreement on each facet
-12. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
+9. **Snowball** (optional): On the Snowballing page, look up what the included papers cite and what cites them, leave out what does not belong, and screen the rest; repeat until a round brings nothing new
+10. **Set up the Scheme and Classify**: On the Classification page, add the facets, try them on a few papers, classify the included papers and check the answers that wait for you
+11. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
+12. **Classify a Sample Again**: A second person, or you some weeks later, for the agreement on each facet
+13. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
 
 ## How Screening Works
 
@@ -586,6 +597,24 @@ chrome-extension/
 
 ---
 
+## How Snowballing Works
+
+Wohlin (2014) describes snowballing as a search of its own or as a complement to a database search: it finds papers that use other words than the search string, because papers on a topic refer to each other. The Snowballing page follows his procedure.
+
+**The start set** is made of included papers. Snowballing should go out only from papers that are in for good, after their full text was read; otherwise papers found through them have to go out with them later (the page lists such papers when it happens). For the start set the page shows how many venues, years and authors it covers, because papers of one group tend to cite each other.
+
+**A round** looks up what each paper cites (backward), what cites it (forward), or both, in OpenAlex and Semantic Scholar, and puts their lists together; a preprint and its published version count as one paper. The look-up goes on in the server when the page is closed. Neither index is complete: where one did not answer, or no index has a paper's reference list, the page says so under "More", and that list is yours to go through. A year range given at the start leaves out everything else, as do retractions.
+
+**Going through what was found.** Papers that are in the study already, included or not, are set apart, and so are those an earlier round left out. The others are listed with those first that were found through the most papers; opened, each shows its abstract and the sentences in which it is cited. Leave out by language, by kind of publication, or by title, each with its reason on record; when in doubt, leave a paper to the screening. "Take the papers into the screening" makes an import of them ("Snowballing, round 1"), which is screened like any other.
+
+**The next round** goes out from the papers of this one that are included in the end, and starts only when this one has been gone through, so that it stays clear how each paper came into the study. When a round brings no new paper, the snowballing is complete; the page then lists the most active authors, whom Wohlin recommends to ask for missing papers. The table of rounds gives, for each, how many papers were found, new, left out, taken and included, and the efficiency (included for each new paper examined), also apart for references and citations. If later rounds do not bring fewer new papers, the page suggests another search with synonyms.
+
+**The citation matrix** shows which included paper cites which, in the order of publication, with a dash where a paper appeared too late to be cited; it downloads as CSV and LaTeX. Papers that fall into several groups without references between them hint at further groups nobody has found.
+
+OpenAlex needs a free key (`OPENALEX_API_KEY`); Semantic Scholar works without one (`SEMANTIC_SCHOLAR_API_KEY`), more slowly. "Test the citation indexes" on the setup check tries both.
+
+---
+
 ## How Classification Works
 
 **The scheme.** The Classification page holds the facets of the study: the questions every included paper is sorted by. A facet has a question and either categories with definitions (a paper takes one, or several), concepts that are coded later, or a field of the record (year, venue, type of venue). "Standard facets" adds the ones most mapping studies need: research type, contribution type, research method and topic. The models are given the question and the definitions exactly as you write them. The scheme may change while you classify, as it should (Petersen et al. 2008): change a definition, add, merge or remove categories at any time. A change that would take papers out of their place says so first, nothing is asked again by itself, and answers given under other words are marked, so that a run can renew just those. "How the scheme came about" lists every change with its date and downloads as CSV for the paper.
@@ -606,7 +635,7 @@ chrome-extension/
 
 ## Documentation
 
-- [Methodology Reference](docs/methodology.md): SMS/MLR process summary (Petersen et al. 2008 and 2015, Garousi et al. 2019)
+- [Methodology Reference](docs/methodology.md): SMS/MLR process summary (Petersen et al. 2008 and 2015, Wohlin 2014, Garousi et al. 2019)
 - [Platform Workflows & Gap Analysis](docs/workflows.md): maps methodology phases to platform features
 
 ## Current Limitations / Work in Progress

@@ -76,7 +76,7 @@ class RQSummaryService:
         # Never dress a failed generation up as an evidence judgement — the
         # caller reports it as a failure the user can retry instead.
         if not result.get("summary"):
-            raise RuntimeError("LLM returned no summary after %d attempts" % _SUMMARY_ATTEMPTS)
+            raise RuntimeError(f"LLM returned no summary after {_SUMMARY_ATTEMPTS} attempts")
 
         # Validate and normalize
         return {
@@ -113,7 +113,7 @@ class RQSummaryService:
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         summaries = []
-        for rq, result in zip(research_questions, results):
+        for rq, result in zip(research_questions, results, strict=True):
             if isinstance(result, Exception):
                 logger.error("rq-summary: failed for RQ %s: %s", rq["id"], result)
                 summaries.append(

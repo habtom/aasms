@@ -43,6 +43,7 @@ function report(overrides: Partial<ServiceReport> = {}): ServiceReport {
     prices_as_of: "2026-12-21",
     pdf_retrieval: {
       contact_email: true,
+      openalex: true,
       semantic_scholar: false,
       elsevier: false,
       ieee: false,
@@ -92,6 +93,13 @@ describe("checks from the python service", () => {
     expect(byId(checks, "pdf").fix).toMatch(/OA_CONTACT_EMAIL/);
     // Optional, so it does not count as something to look at
     expect(byId(checks, "pdf").status).toBe("note");
+  });
+
+  it("says what snowballing needs, without a warning", () => {
+    const { pdf_retrieval } = report();
+    const checks = serviceChecks(report({ pdf_retrieval: { ...pdf_retrieval, openalex: false } }));
+    expect(byId(checks, "citations").status).toBe("note");
+    expect(byId(checks, "citations").fix).toMatch(/OPENALEX_API_KEY/);
   });
 
   it("fails without keys or without the service, and flags test mode", () => {
@@ -157,6 +165,7 @@ describe("database and file store", () => {
       "model-openai",
       "mode",
       "pdf",
+      "citations",
       "version",
       "gate",
     ]);

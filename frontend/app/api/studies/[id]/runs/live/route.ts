@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveScreeningRuns } from "@/lib/screening-runs";
 
-/** The screenings and classifications this server is working on for a study right now. */
+/** What this server is working on for a study right now: screenings, classifications, look-ups. */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
   return NextResponse.json({

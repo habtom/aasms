@@ -18,10 +18,10 @@ def test_settings_load_from_a_foreign_working_directory(tmp_path):
     """Regression: uvicorn started from frontend/ read the wrong .env, so every
     LLM call failed with "No LLM provider credentials configured"."""
     script = (
-        "import sys; sys.path.insert(0, %r)\n"
+        f"import sys; sys.path.insert(0, {str(SERVICE_ROOT)!r})\n"
         "from src.core.config import settings, ENV_FILE\n"
         "print(ENV_FILE)\n"
-        "print(settings.database_url)\n" % str(SERVICE_ROOT)
+        "print(settings.database_url)\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", script],

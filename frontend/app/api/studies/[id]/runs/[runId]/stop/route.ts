@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestStop } from "@/lib/screening-runs";
 
-/** Asks a full-text screening or a classification to stop after the papers in hand. */
+/** Asks a run (all but the import screening) to stop after the papers in hand. */
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string; runId: string }> },

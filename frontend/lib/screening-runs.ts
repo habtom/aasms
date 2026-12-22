@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 
 /**
- * The screenings and classifications running in this server process. A screening goes
+ * The screenings, classifications and look-ups running in this server process. They go
  * on when the browser is closed, so this is how the app tells papers that are being
  * screened right now from papers that a stopped screening left behind (the computer
  * slept, a service was restarted, a paper failed).
@@ -12,8 +12,8 @@ export const SCREENING_STALL_MS = 10 * 60 * 1000;
 /** A waiting paper counts as left behind only once it has not changed for this long. */
 export const LEFT_BEHIND_AFTER_MS = 2 * 60 * 1000;
 
-/** Title and abstract screening, full-text screening, or classification. */
-export type RunKind = "screening" | "full_text" | "classification";
+/** Three kinds that ask models, and the look-up of references and citations. */
+export type RunKind = "screening" | "full_text" | "classification" | "snowballing";
 
 export interface ScreeningRun {
   id: string;

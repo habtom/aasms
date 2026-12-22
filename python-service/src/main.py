@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routers import (
     analysis,
+    citations,
     coding,
     export,
     imports,
@@ -49,6 +50,7 @@ app.include_router(scraping.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(coding.router, prefix="/api")
+app.include_router(citations.router, prefix="/api")
 app.include_router(export.router, prefix="/api")
 app.include_router(pdf_retrieval.router, prefix="/api")
 

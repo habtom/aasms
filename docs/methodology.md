@@ -5,6 +5,7 @@ This document summarizes the systematic mapping study (SMS) and multivocal liter
 **References:**
 - Petersen, K., Feldt, R., Mujtaba, S., & Mattsson, M. (2008). *Systematic mapping studies in software engineering.* EASE 2008.
 - Petersen, K., Vakkalanka, S., & Kuzniarz, L. (2015). *Guidelines for conducting systematic mapping studies in software engineering: An update.* Information and Software Technology, 64, 1–18.
+- Wohlin, C. (2014). *Guidelines for snowballing in systematic literature studies and a replication in software engineering.* EASE 2014.
 - Garousi, V., Felderer, M., & Mäntylä, M. V. (2019). *Guidelines for including grey literature and conducting multivocal literature reviews in software engineering.* Information and Software Technology, 106, 101–121.
 
 ---
@@ -29,7 +30,7 @@ A systematic mapping study provides a structured overview of a research area by 
 - **Select databases**: Common choices include IEEE Xplore, ACM Digital Library, Scopus, Web of Science, SpringerLink
 - **Define search strings**: Boolean combinations of keywords derived from RQs (AND/OR operators)
 - **Document the protocol**: Record databases searched, search strings used, date ranges, number of results per database
-- **Snowballing** (optional): Forward and backward citation chasing from included studies
+- **Snowballing** (Wohlin 2014; optional beside a database search): From a diverse start set of included papers, go through their reference lists (backward) and the papers that cite them (forward): basic criteria, papers seen before, title and venue, the place and context of the reference, abstract, full text. One iteration at a time; those included start the next one. Stop when an iteration finds nothing new, then contact the most active authors. Report the efficiency (included papers for each candidate) and a citation matrix
 - **Manual search** (optional): Browse specific venues or conference proceedings
 
 ### Phase 3: Study Selection (Screening)
@@ -137,6 +138,7 @@ The SMS Assistant platform implements the above methodology as follows:
 | Define criteria | Parameters → Criteria tab (inclusion + exclusion) |
 | Search strategy documentation | Parameters → Search Protocol tab |
 | Source import | Bulk import (IEEE, ACM, SCOPUS), PDF upload, URL import, Chrome extension |
+| Snowballing | Rounds from the included papers, with efficiency, stopping rule and citation matrix |
 | Screening | AI-powered inclusion/exclusion with per-criterion analysis |
 | Pilot of the criteria | Screen a pilot file, compare with a person, note why they differ, change the wording, screen again, compare the runs |
 | Several reviewers | People read the same random set on their own in the app; cases A to F, Cohen's kappa and decision rules after Petersen et al. (2015). In the screening itself, Claude, OpenAI and Gemini answer yes, no or unclear on every criterion, each with a quote, and more than half decide |

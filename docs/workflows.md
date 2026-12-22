@@ -36,6 +36,8 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Record databases searched | Search protocol entries (database, string, date range, count) | ✅ | |
 | Execute database searches | Manual (external) | ✅ By design | User searches databases outside the tool |
 | Grey literature search | Manual (external) | ✅ By design | User searches Google etc. outside the tool |
+| Snowballing (Wohlin 2014) | Backward and forward from included papers, one round after the other, from two citation indexes; basic criteria, titles, then the normal screening; efficiency of each round; when to stop; the most active authors | ✅ | Snowballing page |
+| Citation matrix (Wohlin 2014) | Which included paper cites which, and groups without references between them; CSV and LaTeX | ✅ | Snowballing page → Who cites whom |
 | Check the search against known papers | Search check: a quasi-gold standard (CSV of titles or DOIs) looked for among the study's papers; share found with 95% interval, and what the screening decided on them | ✅ | Screening page → Search check |
 
 ### Phase 3: Screening (Source Import & Selection)
@@ -145,7 +147,8 @@ These are the end-to-end workflows that the E2E tests verify:
 3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
 4. **Calibration**: Write criteria → import and screen a pilot file → compare with a person → note why they differ → change the criteria, screen again, compare the runs → two reviewers read the papers, are compared, and a decision rule is applied
 5. **Full text**: Keep a paper with its PDF → screen the full texts → leave the page → the paper is included
-6. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
-7. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
+6. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
+7. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
+8. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
 
 The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.
