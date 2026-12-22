@@ -170,6 +170,10 @@ jobs:
           print("Setup check:", {k: c["status"] for k, c in checks.items()})
           PY
           curl -fsS -X POST http://localhost:3000/api/setup-check/models > /dev/null
+          # The file to send with a question: the state and the words of every part
+          ./scripts/up.sh logs
+          grep -q "python" aasms-logs.txt
+          grep -q "GET /api/setup-check" aasms-logs.txt
       - name: Export a study and import it again
         run: |
           set -euo pipefail

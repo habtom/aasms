@@ -88,3 +88,6 @@ deploy/allowed-orcids.txt
 
 # Copies of the database and files (scripts/backup.sh)
 backups/
+
+# Written by ./scripts/up.sh logs
+aasms-logs.txt

@@ -147,6 +147,7 @@ The first build takes a few minutes. Then open **http://localhost:3000** and the
 
 - `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. It copies the database to `backups/` first. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays. If that step fails, the script shows its message. Containers of services the new version no longer has, such as MinIO, are removed.
 - `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
+- `./scripts/up.sh logs` writes what every part said last to `aasms-logs.txt`, to send with a question.
 - The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
 - Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
 - PDFs and other files are kept in the Docker volume `files_data`, the database in `postgres_data`.
@@ -159,7 +160,7 @@ The first build takes a few minutes. Then open **http://localhost:3000** and the
 | "The app does not answer" | `./scripts/up.sh` starts it again. On a team server, reload the page: you may have to sign in again |
 | Papers in Needs review because of failed votes | **Setup check** > "Test the models" shows which model fails and why (no key, no credit, a limit). Then screen those papers again |
 | A screening that stopped half-way (the computer slept, a restart) | The Sources page says how many papers are left and offers "Screen them now"; what was screened is stored |
-| "This page stopped on an error" | "Try again"; if it stays, report the text shown there. The logs: `docker compose --profile app logs --tail 200 frontend python-service` |
+| "This page stopped on an error" | "Try again"; if it stays, report the text shown there, with the file that `./scripts/up.sh logs` writes: what every part of the app said last, without the API keys |
 | An update or a mistake spoiled the data | `./scripts/restore.sh` with the copy made before the update, see [Backups](#backups) |
 
 ---

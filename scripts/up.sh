@@ -6,6 +6,8 @@
 #   ./scripts/up.sh server    a team server: HTTPS and ORCID sign-in in front
 #                             (settings in .env, see .env.example)
 #   ./scripts/up.sh down      stops it (the data stays)
+#   ./scripts/up.sh logs      writes what every part said last to aasms-logs.txt, to send
+#                             with a question
 #
 # Containers of services this version no longer has, such as MinIO, are removed. When the
 # app holds studies, its database is copied to backups/ first (see backup.sh).
@@ -14,6 +16,14 @@ cd "$(dirname "$0")/.."
 
 if [ "${1:-}" = "down" ]; then
   exec docker compose --profile app --profile server down --remove-orphans
+fi
+
+if [ "${1:-}" = "logs" ]; then
+  docker compose --profile app --profile server ps --all > aasms-logs.txt
+  docker compose --profile app --profile server logs --no-color --timestamps --tail 500 \
+    >> aasms-logs.txt 2>&1
+  echo "The last lines of every part are in aasms-logs.txt. The API keys are left out of them."
+  exit 0
 fi
 
 # Runs `docker compose` with the given arguments. Compose reports only that the
