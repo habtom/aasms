@@ -12,7 +12,7 @@ from typing import Any
 from src.core.config import settings
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_classification_prompt
-from src.core.rate_limiter import limits_with_sources
+from src.core.rate_limiter import limits_with_sources, tokens_counted
 from src.core.version import classification_config
 from src.services.classification_service import (
     MAX_QUESTIONS_PER_CALL,
@@ -145,8 +145,12 @@ def estimate_classification(
         if limiter_key and calls:
             (rpm, rpm_source), (tpm, tpm_source) = limits_with_sources(limiter_key, model)
             counted = sum(
-                min(chars // 4 + reply_tokens(n), tpm // 2) * likely[1]
-                for chars, n, likely in calls
+                min(
+                    tokens_counted(limiter_key, model, chars // 4, reply_tokens(n), written.mid),
+                    tpm // 2,
+                )
+                * likely[1]
+                for written, (chars, n, likely) in zip(per_call, calls, strict=True)
             )
             by_requests = max(0.0, expected_calls.mid - rpm) / rpm
             by_tokens = max(0.0, counted - tpm) / tpm
@@ -160,7 +164,9 @@ def estimate_classification(
                     "limit": "tokens" if tokens_win else "requests",
                     "per_minute": tpm if tokens_win else rpm,
                     "source": tpm_source if tokens_win else rpm_source,
-                    "reply_cap_counted": reply_tokens(min(len(questions), MAX_QUESTIONS_PER_CALL)),
+                    "reply_cap_counted": None
+                    if provider == "claude"
+                    else reply_tokens(min(len(questions), MAX_QUESTIONS_PER_CALL)),
                 }
         if per_call:
             slowest_call = max(slowest_call, _call_seconds(provider, per_call[0].mid))

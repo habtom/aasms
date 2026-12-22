@@ -1,5 +1,7 @@
 """The setup check: the set-up without model calls, and a test call to each model."""
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -114,6 +116,18 @@ async def test_a_failing_model_says_why(monkeypatch):
     result = await setup_check.test_model("gemini", "x")
     assert result["ok"] is False
     assert result["error"].startswith("malformed answer")
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_keeps_somebody_waiting_is_given_up(monkeypatch):
+    async def endless(provider, model, prompt, **kwargs):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(setup_check, "generate_json", endless)
+    monkeypatch.setattr(setup_check, "TEST_SECONDS", 0.01)
+    result = await setup_check.test_model("claude", "claude-haiku-5-5")
+    assert result["ok"] is False
+    assert "Anthropic may be overloaded" in result["error"]
 
 
 @pytest.mark.asyncio

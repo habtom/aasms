@@ -93,4 +93,13 @@ describe("leftBehind", () => {
     );
     expect(ids).toEqual(["left"]);
   });
+
+  it("does not wait with papers that the last run was there for", () => {
+    const papers = [
+      paper("left", { updatedAt: new Date(now - 20_000) }),
+      paper("imported-since", { updatedAt: new Date(now - 1000) }),
+    ];
+    expect(leftBehind(papers, [], now)).toEqual([]);
+    expect(leftBehind(papers, [], now, new Date(now - 10_000))).toEqual(["left"]);
+  });
 });

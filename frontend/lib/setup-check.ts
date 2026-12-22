@@ -27,6 +27,8 @@ export interface Check {
 interface LimitInfo {
   per_minute: number;
   source: "setting" | "account" | "default";
+  /** The tokens are those the model writes, not those of the whole call */
+  written?: boolean;
 }
 
 export interface ServiceModel {
@@ -138,9 +140,15 @@ export function limitsText(limits: ServiceModel["limits"]): string {
   const n = (value: number) => value.toLocaleString("en-US");
   return (
     `${n(limits.requests.per_minute)} calls (${SOURCE_TEXT[limits.requests.source]}) and ` +
-    `${n(limits.tokens.per_minute)} tokens (${SOURCE_TEXT[limits.tokens.source]}) a minute`
+    `${n(limits.tokens.per_minute)} tokens${limits.tokens.written ? " written" : ""} ` +
+    `(${SOURCE_TEXT[limits.tokens.source]}) a minute`
   );
 }
+
+/** A key without billing passes every test here and then stops a screening after some papers. */
+const GOOGLE_NEEDS_BILLING =
+  "Google does not say what a key may use. One without billing answers only a few calls a day, " +
+  "so link a billing account to its project before the first screening.";
 
 type NamedModel = Pick<ServiceModel, "provider" | "model" | "offered" | "setting">;
 
@@ -240,6 +248,7 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
       status: problems.length ? "warn" : "ok",
       detail:
         `${settingsText}. Paced to ${limitsText(model.limits)}.` +
+        (model.provider === "gemini" ? ` ${GOOGLE_NEEDS_BILLING}` : "") +
         (problems.length ? ` Note: ${problems.join("; ")}.` : ""),
       fix: fixes.join(" ") || undefined,
     });

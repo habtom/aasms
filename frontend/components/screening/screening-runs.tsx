@@ -38,6 +38,8 @@ export interface RunRecord {
   excluded: number;
   needsReview: number;
   failed: number;
+  /** What ended it early, or kept papers from being judged */
+  problem?: string | null;
   frontendCommit: string | null;
   serviceCommit: string | null;
   localChanges: boolean | null;
@@ -247,6 +249,11 @@ export function ScreeningRuns({
                   {run.status === "STOPPED" && !run.endRecorded && (
                     <p className="mt-1 max-w-40 text-xs text-muted-foreground">
                       No end recorded: the server stopped while it ran
+                    </p>
+                  )}
+                  {run.problem && (
+                    <p className="mt-1 max-w-64 break-words text-xs text-orange-700">
+                      {run.problem}
                     </p>
                   )}
                 </TableCell>

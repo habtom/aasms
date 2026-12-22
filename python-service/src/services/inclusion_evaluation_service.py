@@ -4,12 +4,12 @@ Supports both single-LLM and multi-LLM voting modes for inter-rater reliability.
 When multiple LLM providers are configured (3+), voting is automatically enabled.
 """
 
-import asyncio
 import logging
 import statistics
 import time
 from typing import Any
 
+from src.core.concurrency import together
 from src.core.config import settings
 from src.core.context_cache import initialize_context, normalize_criteria
 from src.core.llm_provider import LLMProvider, get_voting_providers, voting_available
@@ -19,6 +19,7 @@ from src.services.multi_llm_voting_service import (
     AggregatedVote,
     MultiLLMVotingService,
 )
+from src.services.provider_trouble import ProviderTrouble
 from src.services.screening_answers import ANSWER_SCHEMA, Answer, answer_word, read_answer
 
 logger = logging.getLogger(__name__)
@@ -419,10 +420,9 @@ class InclusionEvaluationService:
                 self.voting_service.vote_on_criterion(prompt, criterion, source_content)
             )
 
-        # Execute all voting in parallel
-        inclusion_votes: list[AggregatedVote] = await asyncio.gather(*inclusion_tasks)
-        exclusion_votes: list[AggregatedVote] = await asyncio.gather(*exclusion_tasks)
-        return inclusion_votes, exclusion_votes
+        # All calls about the paper at the same time
+        votes: list[AggregatedVote] = await together(*inclusion_tasks, *exclusion_tasks)
+        return votes[: len(inclusion_tasks)], votes[len(inclusion_tasks) :]
 
     async def _evaluate_single_llm(
         self,
@@ -488,8 +488,9 @@ class InclusionEvaluationService:
                 )
             )
 
-        inclusion_results = list(await asyncio.gather(*inclusion_tasks))
-        exclusion_results = list(await asyncio.gather(*exclusion_tasks))
+        results = await together(*inclusion_tasks, *exclusion_tasks)
+        inclusion_results = results[: len(inclusion_tasks)]
+        exclusion_results = results[len(inclusion_tasks) :]
 
         # Deterministic recommendation logic
         inclusion_votes = [r["decision"] for r in inclusion_results]
@@ -559,6 +560,8 @@ class InclusionEvaluationService:
                 previous_response_id=context_id,
             )
             answer = read_answer(reply, source_content)
+        except ProviderTrouble:
+            raise
         except Exception as e:
             logger.exception(f"inclusion_evaluation: criterion failed: {criterion[:50]}...")
             answer = Answer(None, error=str(e) or type(e).__name__)

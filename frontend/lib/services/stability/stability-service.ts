@@ -174,6 +174,7 @@ export async function runStabilityCheck(
         check.papers.map((p) => p.source.id),
       ),
     ]);
+    if (!setup.config) throw new StabilityError("The python service does not answer.", 502);
     const record = await startRunRecord({
       studyId: check.studyId,
       stage: "SCREENING",
@@ -225,6 +226,8 @@ async function screenPapers(
 ) {
   let handled = 0;
   let usage: ModelUsage[] = [];
+  // What stopped the run, or why papers of it were not judged
+  let problem: string | null = null;
   const count = (outcome: RunOutcome) => countRunOutcome(runId, outcome, usage).catch(() => {});
   try {
     const response = await fetch(`${PYTHON_SERVICE_URL}/api/import/process-batch-stream`, {
@@ -252,12 +255,20 @@ async function screenPapers(
     }
 
     for await (const line of readNdjsonLines(response.body.getReader())) {
-      let event: { type?: string; index: number; result?: ScreeningResult; error?: string };
+      let event: {
+        type?: string;
+        index: number;
+        result?: ScreeningResult;
+        error?: string;
+        usage?: unknown;
+        reason?: string;
+      };
       try {
         event = JSON.parse(line);
       } catch {
         continue;
       }
+      if (event.type === "stopped") problem = event.reason ?? null;
       const paper = papers[event.index];
       if (!paper) continue;
       if (event.type === "progress" && event.result) {
@@ -280,21 +291,24 @@ async function screenPapers(
         await count(outcome);
       } else if (event.type === "error") {
         handled++;
+        problem = event.error ?? "The screening failed";
+        usage = addUsage(usage, event.usage);
         await prisma.stabilityPaper.update({
           where: { id: paper.id },
-          data: { error: event.error ?? "The screening failed" },
+          data: { error: problem },
         });
         await count("failed");
       }
     }
   } catch (error) {
     console.error("[stability] the second screening stopped", error);
+    problem = "The python service ended in the middle. ./scripts/up.sh starts it again.";
   } finally {
     try {
       const left = await prisma.stabilityPaper.count({
         where: { checkId, secondVerdict: null },
       });
-      await finishRunRecord(runId, handled, papers.length);
+      await finishRunRecord(runId, handled, papers.length, problem);
       await prisma.stabilityCheck.update({
         where: { id: checkId },
         data: { status: left === 0 ? "FINISHED" : "STOPPED" },
@@ -345,7 +359,10 @@ export async function stabilityOverview(studyId: string, checkId?: string | null
       },
     }),
     selected.runId
-      ? prisma.screeningRun.findUnique({ where: { id: selected.runId }, select: { config: true } })
+      ? prisma.screeningRun.findUnique({
+          where: { id: selected.runId },
+          select: { config: true, problem: true },
+        })
       : null,
   ]);
 
@@ -392,6 +409,8 @@ export async function stabilityOverview(studyId: string, checkId?: string | null
       ...selected,
       status: selected.status === "RUNNING" && !runningNow ? "STOPPED" : selected.status,
       running: runningNow,
+      // Why papers of it are still to be screened, where a problem kept them from it
+      problem: runningNow ? null : (secondRun?.problem ?? null),
     },
     report,
     notes:

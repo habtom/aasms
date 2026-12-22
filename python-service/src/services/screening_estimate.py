@@ -21,7 +21,7 @@ from src.core.llm_provider import resolve_provider_name
 from src.core.model_params import claude_legacy
 from src.core.pricing import PRICES_AS_OF, model_price
 from src.core.prompts import build_all_criteria_prompt, build_per_criterion_prompt
-from src.core.rate_limiter import limits_with_sources
+from src.core.rate_limiter import limits_with_sources, tokens_counted
 from src.core.version import _model_entry, screening_config
 
 # The most text of a PDF the full-text analysis reads (PDF_MAX_CHARS in analysis.py)
@@ -242,13 +242,19 @@ def estimate_screening(
         elif calls:
             unpriced.append(model)
 
-        # The rate limiter counts each call's prompt (characters / 4) and reply cap. Its
-        # buckets start full, so a minute's worth goes through at once, then the rate.
+        # Counted as the rate limiter counts. Its buckets start full, so a minute's worth
+        # goes through at once, then the rate.
         limiter_key = LIMITER_KEYS.get(provider)
         minutes_at_limit = None
         if limiter_key and calls:
             (rpm, rpm_source), (tpm, tpm_source) = limits_with_sources(limiter_key, model)
-            counted = sum(min(c // 4 + max_tokens, tpm // 2) for c in prompt_chars)
+            counted = sum(
+                min(
+                    tokens_counted(limiter_key, model, c // 4, max_tokens, per_call.mid),
+                    tpm // 2,
+                )
+                for c in prompt_chars
+            )
             by_requests = max(0, calls - rpm) / rpm
             by_tokens = max(0, counted - tpm) / tpm
             minutes_at_limit = max(by_requests, by_tokens)
@@ -263,7 +269,8 @@ def estimate_screening(
                     # setting: from .env; account: reported by the provider; default: the
                     # table in rate_limiter.py
                     "source": tpm_source if by_tokens_wins else rpm_source,
-                    "reply_cap_counted": max_tokens,
+                    # Anthropic counts what a model writes, not the cap
+                    "reply_cap_counted": None if provider == "claude" else max_tokens,
                 }
         slowest_call = max(slowest_call, _call_seconds(provider, per_call.mid))
 

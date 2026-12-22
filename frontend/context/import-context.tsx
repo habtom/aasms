@@ -55,8 +55,16 @@ interface PdfBatchEvent {
 
 /** "import" for a file being imported, "resume" for screening papers a stopped run left behind. */
 type ImportMode = "import" | "resume";
+type OfferingPage = "Sources" | "Screening";
 /** Why the papers are screened, as the run records it. */
 type ScreeningTrigger = "import" | "resume" | "again";
+
+interface ResumeOptions {
+  /** "again" for papers that were screened before, e.g. with other criteria */
+  trigger?: "resume" | "again";
+  /** Where the papers are offered that it leaves when it stops */
+  offeredOn?: OfferingPage;
+}
 
 const EMPTY_PROGRESS: ImportProgress = {
   total: 0,
@@ -82,6 +90,8 @@ type ImportStatus =
   | "confirming"
   | "fetching_pdfs"
   | "complete"
+  // The screening ended early; the papers it did not reach wait on the Sources page
+  | "stopped"
   | "error";
 
 interface ImportContextType {
@@ -89,6 +99,8 @@ interface ImportContextType {
   status: ImportStatus;
   mode: ImportMode;
   progress: ImportProgress;
+  /** Why the import failed or the screening stopped; null while all is well */
+  problem: string | null;
   activeStudyId: string | null;
   batchId: string | null;
   startImport: (studyId: string, formData: FormData, options?: StartImportOptions) => Promise<void>;
@@ -103,14 +115,28 @@ interface ImportContextType {
     studyId: string,
     sourceIds: string[],
     estimate?: ScreeningEstimate | null,
-    /** "again" for papers that were screened before, e.g. with other criteria */
-    trigger?: "resume" | "again",
+    options?: ResumeOptions,
   ) => Promise<void>;
+  /** The page that offers the papers a stopped screening has left */
+  offeredOn: OfferingPage;
   reset: () => void;
   minimize: () => void; // Allow user to "background" it explicitly if we add that UI
 }
 
 const ImportContext = createContext<ImportContextType | undefined>(undefined);
+
+/** The lines as they come. The server screens on when the connection to it breaks. */
+async function* connected(lines: AsyncIterable<string>) {
+  try {
+    yield* lines;
+  } catch (error) {
+    console.error("The connection broke during the screening", error);
+    throw new Error(
+      "The connection to the app was lost. The screening may go on in the background: the " +
+        "Sources page shows how far it is, or offers to screen the papers that are left.",
+    );
+  }
+}
 
 export function ImportProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ImportStatus>("idle");
@@ -118,6 +144,8 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const [activeStudyId, setActiveStudyId] = useState<string | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [progress, setProgress] = useState<ImportProgress>(EMPTY_PROGRESS);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [offeredOn, setOfferedOn] = useState<OfferingPage>("Sources");
   const [pendingScreening, setPendingScreening] = useState<PendingScreening | null>(null);
   // The prices of the running screening's models, for its cost so far
   const prices = useRef<{ model: string; price: ModelPrice | null }[]>([]);
@@ -138,6 +166,14 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     setBatchId(null);
     setPendingScreening(null);
     setProgress(EMPTY_PROGRESS);
+    setProblem(null);
+  }, []);
+
+  /** Ends with what went wrong, which the page or the card says until it is dismissed. */
+  const endWith = useCallback((how: "stopped" | "error", title: string, error: unknown) => {
+    setProblem(error instanceof Error ? error.message : String(error));
+    setStatus(how);
+    toast.error(title);
   }, []);
 
   /** Takes the prices and the expected cost of a screening that is about to start. */
@@ -196,9 +232,16 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     return retrieved;
   }, []);
 
-  /** Runs the title and abstract screening of the papers and counts the results as they come. */
+  /**
+   * Runs the title and abstract screening of the papers and counts the results as they
+   * come. Resolves to why it ended early, or null when it reached every paper.
+   */
   const screenSources = useCallback(
-    async (studyId: string, sourceIds: string[], trigger: ScreeningTrigger = "import") => {
+    async (
+      studyId: string,
+      sourceIds: string[],
+      trigger: ScreeningTrigger = "import",
+    ): Promise<string | null> => {
       const streamRes = await fetch(`/api/studies/${studyId}/import/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -211,16 +254,17 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       }
       if (!streamRes.body) throw new Error("No response body");
 
-      const reader = streamRes.body.getReader();
-
-      for await (const line of readNdjsonLines(reader)) {
-        let event: { type?: string; result?: ScreeningResult };
+      let stopped: string | null = null;
+      for await (const line of connected(readNdjsonLines(streamRes.body.getReader()))) {
+        let event: { type?: string; result?: ScreeningResult; reason?: string | null };
         try {
           event = JSON.parse(line);
         } catch (e) {
           console.error("Error parsing stream event", e);
           continue;
         }
+
+        if (event.type === "stopped") stopped = event.reason || "The screening stopped early.";
 
         if (event.type === "progress" && event.result) {
           const outcome = screeningOutcome(event.result);
@@ -242,6 +286,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
           }));
         }
       }
+      return stopped;
     },
     [],
   );
@@ -251,40 +296,42 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       studyId: string,
       sourceIds: string[],
       estimate?: ScreeningEstimate | null,
-      trigger: "resume" | "again" = "resume",
+      { trigger = "resume", offeredOn = "Sources" }: ResumeOptions = {},
     ) => {
       setMode("resume");
+      setOfferedOn(offeredOn);
       setActiveStudyId(studyId);
       setBatchId(null);
       setStatus("importing");
+      setProblem(null);
       setProgress({ ...EMPTY_PROGRESS, total: sourceIds.length });
       takeEstimate(estimate);
 
       try {
-        await screenSources(studyId, sourceIds, trigger);
+        const stopped = await screenSources(studyId, sourceIds, trigger);
+        if (stopped) return endWith("stopped", "Screening stopped", stopped);
         setStatus("complete");
         toast.success("Screening complete", {
           description: `Screened ${sourceIds.length} papers.`,
         });
       } catch (error) {
         console.error("Screening failed:", error);
-        setStatus("error");
-        toast.error("Screening Failed", {
-          description: error instanceof Error ? error.message : "An error occurred.",
-        });
+        endWith("error", "Screening failed", error);
       } finally {
         refreshStudy(studyId);
       }
     },
-    [screenSources, takeEstimate, refreshStudy],
+    [screenSources, takeEstimate, refreshStudy, endWith],
   );
 
   const startImport = useCallback(
     async (studyId: string, formData: FormData, options?: StartImportOptions) => {
       setMode("import");
+      setOfferedOn("Sources");
       setActiveStudyId(studyId);
       setStatus("importing");
       setPendingScreening(null);
+      setProblem(null);
       setProgress(EMPTY_PROGRESS);
 
       try {
@@ -328,13 +375,10 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         setStatus("confirming");
       } catch (error) {
         console.error("Global import failed:", error);
-        setStatus("error");
-        toast.error("Import Failed", {
-          description: error instanceof Error ? error.message : "An error occurred during import.",
-        });
+        endWith("error", "Import failed", error);
       }
     },
-    [refreshStudy],
+    [refreshStudy, endWith],
   );
 
   /** Open-access PDFs, if the import asked for them. A failure leaves the import as it is. */
@@ -365,24 +409,24 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       setStatus("importing");
       takeEstimate(estimate);
       try {
-        await screenSources(pending.studyId, pending.sourceIds);
+        const stopped = await screenSources(pending.studyId, pending.sourceIds);
         refreshStudy(pending.studyId);
-        toast.success("Import Complete", {
-          description: `Processed ${pending.sourceIds.length} sources.`,
-        });
+        if (!stopped) {
+          toast.success("Import Complete", {
+            description: `Processed ${pending.sourceIds.length} sources.`,
+          });
+        }
         await fetchPdfsIfAsked(pending);
-        setStatus("complete");
+        if (stopped) endWith("stopped", "Screening stopped", stopped);
+        else setStatus("complete");
       } catch (error) {
         console.error("Screening failed:", error);
-        setStatus("error");
-        toast.error("Import Failed", {
-          description: error instanceof Error ? error.message : "An error occurred during import.",
-        });
+        endWith("error", "Screening failed", error);
       } finally {
         refreshStudy(pending.studyId);
       }
     },
-    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate, refreshStudy],
+    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate, refreshStudy, endWith],
   );
 
   const postponeScreening = useCallback(async () => {
@@ -403,6 +447,8 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     status,
     mode,
     progress,
+    problem,
+    offeredOn,
     activeStudyId,
     batchId,
     startImport,

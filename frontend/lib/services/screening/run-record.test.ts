@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
 
 const mockPrisma = vi.hoisted(() => ({
-  screeningRun: { create: vi.fn(), update: vi.fn() },
+  screeningRun: { create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -12,6 +12,7 @@ import {
   commonImportBatch,
   countRunOutcome,
   finishRunRecord,
+  stoppedRuns,
   runConfig,
   startRunRecord,
 } from "./run-record";
@@ -140,5 +141,26 @@ describe("run record", () => {
     expect(finished.status).toBe("FINISHED");
     expect(stopped.status).toBe("STOPPED");
     expect(stopped.finishedAt).toBeInstanceOf(Date);
+    expect(stopped.problem).toBeNull();
+  });
+
+  it("keeps what went wrong, and tells it until another run of the kind has started", async () => {
+    await finishRunRecord("run-1", 12, 30, "OpenAI answers no more.");
+    expect(mockPrisma.screeningRun.update.mock.calls[0][0].data.problem).toBe(
+      "OpenAI answers no more.",
+    );
+
+    const run = { paperCount: 30, included: 7, excluded: 3, needsReview: 1, problem: "No credit." };
+    // The newest run of each stage
+    mockPrisma.screeningRun.findMany.mockResolvedValue([
+      { ...run, id: "a", stage: "FULL_TEXT", status: "STOPPED" },
+      // Went through, though papers of it were not judged
+      { ...run, id: "b", stage: "SCREENING", status: "FINISHED" },
+      // Stopped by a person
+      { ...run, id: "c", stage: "CLASSIFICATION", status: "STOPPED", problem: null },
+    ]);
+    expect(await stoppedRuns("study-1")).toEqual([
+      { id: "a", kind: "full_text", problem: "No credit.", judged: 11, total: 30 },
+    ]);
   });
 });

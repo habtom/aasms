@@ -1,13 +1,14 @@
 "use client";
 
 import { useImport } from "@/context/import-context";
-import { screeningIssuesNote } from "@/lib/import-progress";
+import { screeningIssuesNote, unjudged } from "@/lib/import-progress";
 import { OutcomeTiles } from "@/components/screening/outcome-tiles";
 import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
 import { formatUsd } from "@/lib/services/screening/usage";
 import { Progress } from "@/components/ui/progress";
 import { Card } from "@/components/ui/card";
 import {
+  AlertTriangle,
   Loader2,
   CheckCircle2,
   CircleHelp,
@@ -22,36 +23,50 @@ import { cn } from "@/lib/utils";
 import { useLayoutEffect, useRef, useState } from "react";
 
 export function GlobalProgressIndicator() {
-  const { isImporting, status, mode, progress, activeStudyId, batchId, reset } = useImport();
+  const {
+    isImporting,
+    status,
+    mode,
+    progress,
+    problem,
+    offeredOn,
+    activeStudyId,
+    batchId,
+    reset,
+  } = useImport();
   const router = useRouter();
   const pathname = usePathname();
   const [isMinimized, setIsMinimized] = useState(false);
 
-  // The import page shows all of this itself. What it has shown as complete, the card does
-  // not say again: it would cover the page that comes next
+  const ended = status === "complete" || status === "stopped" || status === "error";
+
+  // The import page shows all of this itself. How an import ended there, the card does not
+  // say again: it would cover the page that comes next
   const onImportPage = pathname?.endsWith("/sources/add") ?? false;
-  const seenComplete = useRef(false);
+  const seenEnd = useRef(false);
   useLayoutEffect(() => {
-    if (onImportPage) seenComplete.current = status === "complete";
-    else if (seenComplete.current) {
-      seenComplete.current = false;
+    if (onImportPage) seenEnd.current = ended;
+    else if (seenEnd.current) {
+      seenEnd.current = false;
       reset();
     }
-  }, [onImportPage, status, reset]);
+  }, [onImportPage, ended, reset]);
 
   // Only show if we are working on something or just finished
   // If status is idle, don't show
   if (status === "idle" || onImportPage) return null;
 
   const handleViewResults = () => {
-    if (activeStudyId && batchId) {
+    if (problem && offeredOn === "Screening") {
+      router.push(`/studies/${activeStudyId}/screening`);
+    } else if (activeStudyId && batchId) {
       router.push(`/studies/${activeStudyId}/sources?filter=new_import&batchId=${batchId}`);
     } else if (activeStudyId) {
       // Screening papers a stopped run left behind: they belong to no single import
       router.push(`/studies/${activeStudyId}/sources`);
     }
-    // Finished and looked at: the card would only cover the page
-    if (status === "complete") reset();
+    // Ended and looked at: the card would only cover the page
+    if (ended) reset();
     else setIsMinimized(true);
   };
 
@@ -70,8 +85,11 @@ export function GlobalProgressIndicator() {
   // Calculate remaining
   const remaining = isFetchingPdfs
     ? progress.pdfsTotal - progress.pdfsProcessed
-    : progress.total - progress.processed;
-  const issuesNote = screeningIssuesNote(progress);
+    : ended
+      ? unjudged(progress)
+      : progress.total - progress.processed;
+  // One that ended early has its own words on the papers that are left
+  const issuesNote = problem ? null : screeningIssuesNote(progress);
 
   return (
     <div
@@ -88,6 +106,8 @@ export function GlobalProgressIndicator() {
           >
             {status === "complete" ? (
               <CheckCircle2 className="h-5 w-5 text-green-500" />
+            ) : ended ? (
+              <AlertTriangle className="h-5 w-5 text-orange-500" />
             ) : isConfirming ? (
               <CircleHelp className="h-5 w-5 text-primary" />
             ) : (
@@ -98,8 +118,8 @@ export function GlobalProgressIndicator() {
                 {isFetchingPdfs ? "Fetching PDFs" : isResume ? "Screening" : "Bulk Import"}
               </span>
               <span className="text-[10px] text-muted-foreground">
-                {status === "complete"
-                  ? "Done"
+                {ended
+                  ? { complete: "Done", stopped: "Stopped", error: "Failed" }[status]
                   : isConfirming
                     ? "Screen now?"
                     : `${Math.round(percent)}%`}
@@ -114,6 +134,7 @@ export function GlobalProgressIndicator() {
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 )}
                 {status === "complete" && <CheckCircle2 className="h-4 w-4 text-green-500" />}
+                {status === "stopped" && <AlertTriangle className="h-4 w-4 text-orange-500" />}
                 {status === "error" && <XCircle className="h-4 w-4 text-destructive" />}
 
                 {status === "importing" &&
@@ -121,7 +142,9 @@ export function GlobalProgressIndicator() {
                 {isConfirming && "Papers imported"}
                 {isFetchingPdfs && "Fetching PDFs..."}
                 {status === "complete" && (isResume ? "Screening Complete" : "Import Complete")}
-                {status === "error" && (isResume ? "Screening Failed" : "Import Failed")}
+                {status === "stopped" && "Screening Stopped"}
+                {status === "error" &&
+                  (isResume || progress.total > 0 ? "Screening Failed" : "Import Failed")}
               </h4>
               <div className="flex gap-1">
                 <Button
@@ -135,9 +158,14 @@ export function GlobalProgressIndicator() {
               </div>
             </div>
 
+            {problem && (
+              <p className="max-h-48 overflow-y-auto break-words text-sm text-orange-800 dark:text-orange-200">
+                {problem}
+              </p>
+            )}
             {isConfirming ? (
               <ScreeningConfirmCard />
-            ) : (
+            ) : status === "error" && progress.total === 0 ? null : (
               <>
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs text-muted-foreground">
@@ -176,6 +204,12 @@ export function GlobalProgressIndicator() {
                       `, expected about ${formatUsd(progress.expectedCostUsd)}`}
                   </p>
                 )}
+                {problem && remaining > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    The {offeredOn} page offers to screen the {remaining} that are left once this
+                    is solved.
+                  </p>
+                )}
                 {progress.postponed > 0 && (
                   <p className="text-xs text-muted-foreground">
                     {progress.postponed} papers wait to be screened. The Sources page offers to
@@ -186,18 +220,17 @@ export function GlobalProgressIndicator() {
             )}
 
             <div className="flex gap-2 justify-end">
-              {status === "complete" && (
+              {ended && (
                 <Button variant="outline" size="sm" onClick={reset}>
                   Dismiss
                 </Button>
               )}
-              {(status === "complete" || status === "importing" || isFetchingPdfs) &&
-                activeStudyId && (
-                  <Button size="sm" onClick={handleViewResults}>
-                    View Results
-                    <ExternalLink className="ml-1 h-3 w-3" />
-                  </Button>
-                )}
+              {!isConfirming && progress.total > 0 && activeStudyId && (
+                <Button size="sm" onClick={handleViewResults}>
+                  {problem ? `Go to ${offeredOn}` : "View Results"}
+                  <ExternalLink className="ml-1 h-3 w-3" />
+                </Button>
+              )}
             </div>
           </div>
         )}

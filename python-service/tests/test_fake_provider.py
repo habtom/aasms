@@ -3,9 +3,11 @@
 import pytest
 
 from src.core import llm_provider
-from src.core.fake_provider import VariedFakeProvider
+from src.core.fake_provider import FakeProvider, VariedFakeProvider
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
 from src.services.multi_llm_voting_service import MultiLLMVotingService
+from src.services.provider_trouble import ProviderTrouble
+from src.services.screening_answers import ANSWER_SCHEMA
 
 
 def _paper(n: int) -> dict:
@@ -57,3 +59,13 @@ def test_the_setting_chooses_the_fake_models(monkeypatch):
     assert not isinstance(llm_provider.get_llm_provider(), VariedFakeProvider)
     monkeypatch.setattr(llm_provider.settings, "e2e_test_answers", "varied")
     assert [p.model for p in llm_provider.get_voting_providers()] == ["fake-a", "fake-b", "fake-c"]
+
+
+@pytest.mark.asyncio
+async def test_a_title_can_ask_for_a_provider_without_credit_once():
+    prompt = "Title: Plans of run 7 (no credit)\nAbstract: ..."
+    with pytest.raises(ProviderTrouble) as met:
+        await FakeProvider().generate_structured_output(prompt, response_schema=ANSWER_SCHEMA)
+    assert met.value.lasting
+    reply = await FakeProvider().generate_structured_output(prompt, response_schema=ANSWER_SCHEMA)
+    assert reply["answer"] == "yes"

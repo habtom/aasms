@@ -10,12 +10,12 @@ paper is marked for a person.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections import Counter
 from statistics import mean
 from typing import Any
 
+from src.core.concurrency import together
 from src.core.llm_provider import LLMProvider
 from src.core.prompts import build_classification_prompt
 from src.services import research_type
@@ -30,6 +30,7 @@ from src.services.classification_answers import (
     read_facet_answer,
     replies_by_id,
 )
+from src.services.provider_trouble import ProviderTrouble
 from src.services.reading_depth import content_at, depths_for
 
 logger = logging.getLogger(__name__)
@@ -135,13 +136,16 @@ class ClassificationService:
         content: dict[str, Any],
         research_questions: list[str],
     ) -> dict[str, FacetAnswer]:
-        """One call; questions the reply leaves out are missing from the result."""
+        """One call; questions the reply leaves out are missing from the result. A provider
+        that does not answer at all raises ProviderTrouble."""
         try:
             result = await provider.generate_structured_output(
                 prompt=build_classification_prompt(content, questions, research_questions),
                 response_schema=CLASSIFICATION_SCHEMA,
                 max_tokens=reply_tokens(len(questions)),
             )
+        except ProviderTrouble:
+            raise
         except Exception as e:
             logger.warning(f"classification: {getattr(provider, 'model', provider)} failed: {e}")
             error = f"{type(e).__name__}: {e}"[:300]
@@ -165,7 +169,7 @@ class ClassificationService:
             questions[i : i + MAX_QUESTIONS_PER_CALL]
             for i in range(0, len(questions), MAX_QUESTIONS_PER_CALL)
         ]
-        parts = await asyncio.gather(
+        parts = await together(
             *(self._call(provider, group, content, research_questions) for group in groups)
         )
         answers = {i: answer for part in parts for i, answer in part.items()}
@@ -355,7 +359,7 @@ class ClassificationService:
         open_questions = questions
         for level in depths_for(depth, source_content):
             content = content_at(level, source_content)
-            replies = await asyncio.gather(
+            replies = await together(
                 *(self._ask(p, open_questions, content, rq) for p in self.providers)
             )
             for i, question in open_questions:

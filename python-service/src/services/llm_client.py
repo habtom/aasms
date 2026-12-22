@@ -7,16 +7,18 @@ import base64
 import inspect
 import json
 import logging
+import random
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import anthropic
-import httpx
-import openai
 from tenacity import (
+    RetryCallState,
     retry,
     retry_if_exception,
     stop_after_attempt,
+    stop_after_delay,
+    stop_any,
     wait_random_exponential,
 )
 
@@ -32,50 +34,35 @@ from src.core.rate_limiter import (
     get_anthropic_limiter,
     get_gemini_limiter,
     get_openai_limiter,
+    note_written,
     observe_limits,
 )
 from src.core.usage import record_usage
+from src.services.provider_trouble import kind_of, told_to_wait, trouble_of
 
 logger = logging.getLogger(__name__)
 
-# Only retry on rate-limit and transient server errors, not on bad requests or auth errors
-_RETRYABLE_EXCEPTIONS = (
-    openai.RateLimitError,
-    openai.APITimeoutError,
-    openai.InternalServerError,
-    openai.APIConnectionError,
-    anthropic.RateLimitError,
-    anthropic.APITimeoutError,
-    anthropic.InternalServerError,
-    anthropic.APIConnectionError,
-    asyncio.TimeoutError,
-    ConnectionError,
-)
-# Newer anthropic SDKs raise OverloadedError for HTTP 529 instead of InternalServerError.
-# Keep it retryable after an upgrade, since the generate_json calls turn SDK retries off.
-if hasattr(anthropic, "OverloadedError"):
-    _RETRYABLE_EXCEPTIONS += (anthropic.OverloadedError,)
-
-# Google's SDK does not retry by itself and reports every refusal as an APIError with the
-# HTTP status: 429 is a rate limit, 503 an overloaded model, which is common and passes.
-_RETRYABLE_GEMINI_CODES = frozenset({408, 429, 500, 502, 503, 504})
+_backoff = wait_random_exponential(min=1, max=60)
+# A provider that asks for a longer pause than this is asked again all the same
+_LONGEST_PAUSE = 120.0
 
 
-def _is_retryable(error: BaseException) -> bool:
-    """True for refusals that pass (rate limits, overload, time-outs, lost connections)."""
-    if isinstance(error, _RETRYABLE_EXCEPTIONS + (httpx.TransportError,)):
-        return True
-    if type(error).__module__.startswith("google.genai"):
-        return getattr(error, "code", None) in _RETRYABLE_GEMINI_CODES
-    return False
+def _pause(state: RetryCallState) -> float:
+    """Growing pauses, and never shorter than the provider asks for."""
+    error = state.outcome.exception() if state.outcome else None
+    told = min(told_to_wait(error) or 0.0, _LONGEST_PAUSE)
+    # Not all at once when the time is up: many calls are told the same
+    return max(_backoff(state), told + random.uniform(0.0, 1.0) if told else 0.0)
 
 
-# One rule for every provider: up to six attempts with growing pauses, then the last
-# error itself, so that a failed vote says what went wrong
+# One rule for every provider: what passes (rate limits, overload, time-outs, lost
+# connections) is tried again, for two minutes on average, since a run stops when papers go
+# unanswered. What lasts, such as an account without credit, is not tried again, nor is a
+# request that was refused
 _with_retries = retry(
-    wait=wait_random_exponential(min=1, max=60),
-    stop=stop_after_attempt(6),
-    retry=retry_if_exception(_is_retryable),
+    wait=_pause,
+    stop=stop_any(stop_after_attempt(10), stop_after_delay(600)),
+    retry=retry_if_exception(lambda error: kind_of(error) == "passing"),
     reraise=True,
 )
 
@@ -304,7 +291,7 @@ async def generate_json(
     A reply that was cut off at max_tokens (reasoning models spend part of it before they
     answer) or malformed is asked for once more, after a cut with twice the room. Raises
     UnusableReply when the second one cannot be used either or the model declines to
-    answer, and the provider's own error when the calls keep failing.
+    answer, and ProviderTrouble when the provider does not answer at all.
     """
     room = max_tokens
     for attempt in (1, 2):
@@ -325,6 +312,10 @@ async def generate_json(
                 raise
             if e.cut_off:
                 room = max_tokens * 2
+        except Exception as e:
+            if trouble := trouble_of(provider_name, model_name, e):
+                raise trouble from e
+            raise
     raise AssertionError("unreachable")
 
 
@@ -376,10 +367,7 @@ async def _generate_json_claude_with_retry(
     response_schema: dict[str, Any] | None = None,
     pdf: bytes | None = None,
 ) -> dict[str, Any]:
-    # 1. Proactive Rate Limiting (Anthropic-specific)
-    # Estimate tokens: prompt + max_tokens (conservative)
-    estimated = (len(prompt) // 4) + max_tokens
-    await get_anthropic_limiter(model_name).acquire_permission(estimated)
+    await get_anthropic_limiter(model_name).acquire_permission(len(prompt) // 4, max_tokens)
 
     return await _generate_json_claude(
         model_name, prompt, temperature, max_tokens, response_schema, pdf
@@ -396,9 +384,7 @@ async def _generate_json_openai_with_retry(
     previous_response_id: str | None = None,
     pdf: bytes | None = None,
 ) -> dict[str, Any]:
-    # 1. Proactive Rate Limiting (OpenAI-specific)
-    estimated = (len(prompt) // 4) + max_tokens
-    await get_openai_limiter(model_name).acquire_permission(estimated)
+    await get_openai_limiter(model_name).acquire_permission(len(prompt) // 4, max_tokens)
 
     return await _generate_json_openai(
         model_name,
@@ -458,7 +444,7 @@ async def _generate_json_claude(
     pdf: bytes | None = None,
 ) -> dict[str, Any]:
     # Tenacity (the wrapper above) is the only retry layer here: SDK retries inside its
-    # six attempts allowed up to 36 requests for one call.
+    # attempts would multiply the requests for one call.
     client = _get_anthropic_client().with_options(
         max_retries=0, timeout=settings.llm_timeout_seconds
     )
@@ -476,6 +462,7 @@ async def _generate_json_claude(
     )
     observe_limits("anthropic", model_name, headers)
     usage = getattr(msg, "usage", None)
+    note_written(model_name, getattr(usage, "output_tokens", 0) or 0)
     record_usage(
         "claude",
         model_name,
@@ -588,9 +575,7 @@ async def _generate_json_gemini_with_retry(
     response_schema: dict[str, Any] | None,
     pdf: bytes | None = None,
 ) -> dict[str, Any]:
-    # 1. Proactive Rate Limiting (Gemini-specific)
-    estimated = (len(prompt) // 4) + max_tokens
-    await get_gemini_limiter(model_name).acquire_permission(estimated)
+    await get_gemini_limiter(model_name).acquire_permission(len(prompt) // 4, max_tokens)
 
     return await _generate_json_gemini(
         model_name,

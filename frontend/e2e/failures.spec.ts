@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createStudyViaAPI } from "./helpers";
+import { createStudyViaAPI, createStudyWithCriteria } from "./helpers";
 
 test.describe("When something fails", () => {
   test("a study or page that does not exist is named as such", async ({ page }) => {
@@ -28,6 +28,73 @@ test.describe("When something fails", () => {
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByText("No screening has run in this study yet.")).toBeVisible();
     await expect(notice).toBeHidden();
+  });
+
+  test("a screening that a provider cuts short says why, and goes on later", async ({
+    page,
+    request,
+  }) => {
+    const study = await createStudyWithCriteria(request, "Credit Test");
+    await page.goto(`/studies/${study.id}/sources/add`);
+    await page.getByText("Bulk Upload").click();
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name: /plain CSV/ }).click();
+    // The fake provider refuses this title the first time it is asked about it
+    const refused = `Plans of run ${Date.now()} (no credit)`;
+    const rows = ["Title,Abstract", "A planner,It plans", `${refused},It acts`, "Another,It asks"];
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "papers.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(rows.join("\n")),
+    });
+    await page.getByRole("button", { name: /Preview Sources/ }).click();
+    await page.getByLabel(/Fetch PDFs automatically/).uncheck();
+    await page.getByRole("button", { name: "Start Import" }).click();
+    await page.getByRole("button", { name: "Screen now" }).click();
+
+    await expect(page.getByRole("heading", { name: "The screening stopped early" })).toBeVisible({
+      timeout: 30_000,
+    });
+    const reason = page.getByText(/the account has no credit left \(made up\)/);
+    await expect(reason.first()).toBeVisible();
+
+    // The papers wait, with the reason, and can be screened as soon as it is solved
+    await page.getByRole("button", { name: "Go to Sources" }).click();
+    await expect(
+      page.getByText(/not screened yet, because the last screening stopped/),
+    ).toBeVisible();
+    await expect(reason.first()).toBeVisible();
+    await page.getByRole("button", { name: /Screen (it|them) now/ }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Screening Complete" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/not screened yet/)).toBeHidden();
+
+    await page.goto(`/studies/${study.id}/screening`);
+    const runs = page.getByRole("row").filter({ hasText: "Title and abstract" });
+    await expect(runs.nth(0)).toContainText("Finished");
+    await expect(runs.nth(1)).toContainText("Stopped");
+    await expect(runs.nth(1)).toContainText("the account has no credit left");
+
+    // The same when papers are screened once more, here with another wording
+    await request.post(`/api/studies/${study.id}/parameters`, {
+      data: { inclusionCriteria: [{ criterion: "Must plan", order: 0 }], exclusionCriteria: [] },
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Screen again" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByText(/still have the verdict of an earlier one/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await page.getByRole("button", { name: /^Screen the other \d/ }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Screening Complete" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/still have the verdict of an earlier one/)).toBeHidden();
+    await expect(runs).toHaveCount(4);
   });
 
   test("criteria are never lost to a slow page", async ({ page, request }) => {

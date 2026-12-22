@@ -109,7 +109,20 @@ export async function addStoredText(
 }
 
 /** The python service gave no usable answer; the message says why. */
-export class PythonServiceError extends Error {}
+export class PythonServiceError extends Error {
+  constructor(
+    message: string,
+    /**
+     * Set when it is not about the paper: a provider, or the service itself, does not
+     * answer. "lasting" does not pass by itself (no credit, a used-up quota, a wrong key).
+     */
+    readonly trouble: "lasting" | "passing" | null = null,
+    /** What the calls before the error have used: they are billed all the same */
+    readonly usage: unknown = null,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * Asks the python service about a paper, with its PDF where there is one. The service
@@ -127,6 +140,7 @@ export async function askPythonService<T>(
   } catch (error) {
     throw new PythonServiceError(
       `The python service did not answer: ${error instanceof Error ? error.message : error}`,
+      "passing",
     );
   }
   const body = await response.json().catch(() => null);
@@ -134,6 +148,8 @@ export async function askPythonService<T>(
   if (!response.ok || !body || typeof body.error === "string") {
     throw new PythonServiceError(
       typeof said === "string" ? said : `The python service answered ${response.status}`,
+      body?.trouble ?? (body ? null : "passing"),
+      body?.usage,
     );
   }
   return body as T;

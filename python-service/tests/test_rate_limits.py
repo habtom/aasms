@@ -16,6 +16,7 @@ from src.services import screening_estimate as est
 def clean(monkeypatch):
     """No reported limits, no limits in .env, auto on, for every test."""
     monkeypatch.setattr(rate_limiter, "_reported", {})
+    monkeypatch.setattr(rate_limiter, "_written", {})
     for name in ("openai", "anthropic", "gemini"):
         monkeypatch.setattr(rate_limiter.settings, f"{name}_rpm", None)
         monkeypatch.setattr(rate_limiter.settings, f"{name}_tpm", None)
@@ -23,12 +24,18 @@ def clean(monkeypatch):
     monkeypatch.setattr(rate_limiter.MultiProviderRateLimiter, "_instance", None)
 
 
+OPENAI_DEFAULT = rate_limiter.PROVIDER_RATE_LIMITS["openai"]["default"]
+
+
 def test_without_settings_or_reports_the_defaults_apply():
-    assert rate_limiter.rate_limits("openai", "gpt-5-mini") == (500, 200_000)
+    assert rate_limiter.rate_limits("openai", "gpt-5-mini") == OPENAI_DEFAULT
     assert rate_limiter.limits_with_sources("openai", "gpt-5-mini") == [
-        (500, "default"),
-        (200_000, "default"),
+        (OPENAI_DEFAULT[0], "default"),
+        (OPENAI_DEFAULT[1], "default"),
     ]
+    # A model with limits of its own has them, any other those of its provider
+    assert rate_limiter.rate_limits("anthropic", "claude-haiku-4-5-20251001")[0] == 1_000
+    assert rate_limiter.rate_limits("anthropic", "claude-haiku-5-5")[0] == 4_000
 
 
 def test_an_openai_answer_reports_the_account_limits_and_90_percent_is_kept():
@@ -44,7 +51,7 @@ def test_an_openai_answer_reports_the_account_limits_and_90_percent_is_kept():
     # The model's limiter paces to them from now on
     assert (limiter.rpm, limiter.tpm) == (4500, 1_800_000)
     # Other models keep theirs: limits are per model
-    assert rate_limiter.rate_limits("openai", "gpt-5.2") == (500, 200_000)
+    assert rate_limiter.rate_limits("openai", "gpt-5.2") == OPENAI_DEFAULT
 
 
 def test_anthropic_reports_input_and_output_limits_and_the_smaller_counts():
@@ -54,6 +61,40 @@ def test_anthropic_reports_input_and_output_limits_and_the_smaller_counts():
         "anthropic-ratelimit-output-tokens-limit": "800000",
     }
     assert rate_limiter.parse_reported_limits("anthropic", headers) == (4000, 800_000)
+
+
+def test_a_claude_call_counts_what_the_model_writes_not_the_room_it_asks_for():
+    counted = rate_limiter.tokens_counted
+    assert counted("openai", "m", 1_000, 4_000) == 5_000
+    assert counted("gemini", "m", 1_000, 4_000) == 5_000
+
+    # Until its first answers show how much a Claude model writes, a guess
+    assert counted("anthropic", "m", 1_000, 4_000) == 1_000
+    rate_limiter.note_written("m", 300)
+    assert counted("anthropic", "m", 1_000, 4_000) == 300
+    rate_limiter.note_written("m", 800)
+    assert counted("anthropic", "m", 1_000, 4_000) == 400
+    # Never more than the model may write
+    assert counted("anthropic", "m", 1_000, 200) == 200
+    # What it reads is limited too, to five tokens for each one it writes
+    assert counted("anthropic", "m", 50_000, 4_000) == 10_000
+
+
+@pytest.mark.asyncio
+async def test_the_limiter_books_what_the_provider_counts(monkeypatch):
+    booked = []
+
+    class Tokens:
+        async def acquire(self, amount):
+            booked.append(amount)
+
+    for provider, tpm in (("openai", 1_000_000), ("anthropic", 400_000), ("openai", 6_000)):
+        monkeypatch.setattr(rate_limiter.settings, f"{provider}_tpm", tpm)
+        limiter = rate_limiter.ProviderRateLimiter(provider, "m")
+        limiter.token_limiter = Tokens()
+        await limiter.acquire_permission(700, 4_000)
+    # The last limit is so low that a call may take no more than half a minute of it
+    assert booked == [4_700, 1_000, 3_000]
 
 
 def test_settings_win_and_auto_can_be_switched_off(monkeypatch):
@@ -68,7 +109,7 @@ def test_settings_win_and_auto_can_be_switched_off(monkeypatch):
     monkeypatch.setattr(rate_limiter, "_reported", {})
     monkeypatch.setattr(rate_limiter.settings, "rate_limits_auto", False)
     rate_limiter.observe_limits("openai", "gpt-5-mini", headers)
-    assert rate_limiter.rate_limits("openai", "gpt-5-mini") == (500, 1_000_000)
+    assert rate_limiter.rate_limits("openai", "gpt-5-mini") == (OPENAI_DEFAULT[0], 1_000_000)
 
 
 def test_headers_without_limits_change_nothing():
@@ -107,6 +148,8 @@ async def test_a_real_claude_call_reads_the_limits_from_its_answer(monkeypatch):
         "decision": True
     }
     assert rate_limiter.rate_limits("anthropic", "claude-haiku-4-5") == (45, 9000)
+    # And how much the model wrote
+    assert rate_limiter.tokens_counted("anthropic", "claude-haiku-4-5", 20, 4_000) == 6
 
 
 def test_the_estimate_names_where_the_limit_comes_from(monkeypatch):
@@ -118,6 +161,8 @@ def test_the_estimate_names_where_the_limit_comes_from(monkeypatch):
     papers = [{"title": "T", "abstract": "A"}] * 3000
     inclusion = [f"I{i}" for i in range(7)]
     exclusion = [f"E{i}" for i in range(6)]
+    # Many papers at a time, so that the limits set the pace
+    monkeypatch.setattr(est.settings, "screening_concurrency", 50)
     result = est.estimate_screening(papers, [], inclusion, exclusion, config=config)
     assert result["bottleneck"]["source"] == "default"
 

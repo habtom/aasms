@@ -49,7 +49,7 @@ describe("stability checks", () => {
     runs.startRunRecord.mockResolvedValue({ id: "run-2" });
     runs.countRunOutcome.mockResolvedValue(undefined);
     runs.finishRunRecord.mockResolvedValue(undefined);
-    runs.currentSetup.mockResolvedValue({ frontend: {}, config: null });
+    runs.currentSetup.mockResolvedValue({ frontend: {}, config: {} });
     mockPrisma.stabilityCheck.update.mockResolvedValue({});
     mockPrisma.stabilityPaper.update.mockResolvedValue({});
   });
@@ -163,7 +163,7 @@ describe("stability checks", () => {
       "include",
       "review",
     ]);
-    expect(runs.finishRunRecord).toHaveBeenCalledWith("run-2", 3, 3);
+    expect(runs.finishRunRecord).toHaveBeenCalledWith("run-2", 3, 3, null);
     expect(mockPrisma.stabilityCheck.update).toHaveBeenLastCalledWith({
       where: { id: "check-1" },
       data: { status: "FINISHED" },
@@ -186,7 +186,12 @@ describe("stability checks", () => {
     mockPrisma.stabilityPaper.count.mockResolvedValue(1);
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(ndjson([{ type: "error", index: 0, error: "429" }])),
+      vi.fn().mockResolvedValue(
+        ndjson([
+          { type: "error", index: 0, error: "429", trouble: "lasting" },
+          { type: "stopped", reason: "No credit left.", left: 0 },
+        ]),
+      ),
     );
 
     await (
@@ -198,6 +203,7 @@ describe("stability checks", () => {
       data: { error: "429" },
     });
     expect(runs.countRunOutcome.mock.calls[0][1]).toBe("failed");
+    expect(runs.finishRunRecord).toHaveBeenCalledWith("run-2", 1, 1, "No credit left.");
     expect(mockPrisma.stabilityCheck.update).toHaveBeenLastCalledWith({
       where: { id: "check-1" },
       data: { status: "STOPPED" },

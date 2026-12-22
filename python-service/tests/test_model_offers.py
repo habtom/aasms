@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from google.genai import errors as google_errors
 
 from src.api.routers import system
+from src.core.config import settings
 from src.main import app
 from src.services import model_offers
 
@@ -91,8 +92,8 @@ def _estimate(path, monkeypatch, gone=()):
     monkeypatch.setattr(model_offers, "_ask", ask)
     entry = {"provider": "openai", "temperature": None, "price": None}
     config = {"mode": "per_criterion", "voting": True, "test_mode": False}
-    monkeypatch.setattr(model_offers.settings, "openai_small_model", "gpt-5-mini")
-    monkeypatch.setattr(model_offers.settings, "openai_model", "gpt-large")
+    monkeypatch.setattr(settings, "openai_small_model", "gpt-5-mini")
+    monkeypatch.setattr(settings, "openai_model", "gpt-large")
     monkeypatch.setattr(
         "src.services.screening_estimate.screening_config",
         lambda: {**config, "models": [{**entry, "model": "gpt-5-mini"}]},

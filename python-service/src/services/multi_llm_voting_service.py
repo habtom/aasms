@@ -6,14 +6,15 @@ The final decision is made by majority vote, mimicking traditional inter-rater
 reliability approaches in systematic mapping studies.
 """
 
-import asyncio
 import logging
 from dataclasses import dataclass, field
 from statistics import mean
 from typing import Any
 
+from src.core.concurrency import together
 from src.core.llm_provider import LLMProvider
 from src.core.prompts import build_all_criteria_prompt
+from src.services.provider_trouble import ProviderTrouble
 from src.services.screening_answers import (
     ALL_ANSWERS_SCHEMA,
     ANSWER_SCHEMA,
@@ -172,7 +173,8 @@ class MultiLLMVotingService:
     - Each LLM independently answers each criterion with yes, no or unclear
     - More than half of the valid votes decide (no confidence weighting); without such a
       majority the criterion stays undecided and the paper goes to a person
-    - Falls back to fewer providers if one fails (minimum 2 required for valid vote)
+    - A model whose answer cannot be used has no vote (minimum 2 for a majority)
+    - A provider that does not answer at all is no vote either way: nothing is judged
     - Stores individual votes for audit trail
     """
 
@@ -216,7 +218,7 @@ class MultiLLMVotingService:
             for provider, name in zip(self.providers, self.provider_names, strict=True)
         ]
 
-        votes: list[VoteResult] = await asyncio.gather(*tasks)
+        votes: list[VoteResult] = await together(*tasks)
         return self._aggregate(criterion, votes)
 
     async def vote_on_all_criteria(
@@ -256,7 +258,7 @@ class MultiLLMVotingService:
         # criterion at once. (Each per-criterion call gets the provider default, 4000.)
         max_tokens = 4000 + 500 * len(criteria)
 
-        replies = await asyncio.gather(
+        replies = await together(
             *[
                 self._get_batch_reply(
                     provider, name, prompt, ALL_ANSWERS_SCHEMA, max_tokens, criterion_ids
@@ -291,8 +293,9 @@ class MultiLLMVotingService:
     ) -> tuple[dict[str, dict[str, Any]], str | None]:
         """Call one provider for all criteria; return its evaluations keyed by criterion id.
 
-        A failed call, or a reply without an "evaluations" list, returns an error message
-        instead, which becomes a failed vote on every criterion for this provider.
+        An unusable reply, or one without an "evaluations" list, returns an error message
+        instead, which becomes a failed vote on every criterion for this provider. A
+        provider that does not answer at all raises ProviderTrouble.
         """
         try:
             result = await provider.generate_structured_output(
@@ -300,6 +303,8 @@ class MultiLLMVotingService:
                 response_schema=response_schema,
                 max_tokens=max_tokens,
             )
+        except ProviderTrouble:
+            raise
         except Exception as e:
             logger.error(f"Batch vote failed for {provider_name}: {e}")
             return {}, str(e)
@@ -444,14 +449,17 @@ class MultiLLMVotingService:
     ) -> VoteResult:
         """Get a single provider's vote.
 
-        An error of the provider, or a reply without a usable answer, is a failed vote: it
-        counts for neither side and is excluded from the majority.
+        A reply without a usable answer is a failed vote: it counts for neither side and is
+        excluded from the majority. A provider that does not answer at all raises
+        ProviderTrouble: the paper is then not judged without it.
         """
         try:
             reply = await provider.generate_structured_output(
                 prompt=prompt, response_schema=ANSWER_SCHEMA
             )
             answer = read_answer(reply, source_content)
+        except ProviderTrouble:
+            raise
         except Exception as e:
             answer = Answer(None, error=str(e) or type(e).__name__)
         if answer.error is not None:

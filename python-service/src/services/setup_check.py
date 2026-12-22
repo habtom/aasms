@@ -14,11 +14,13 @@ from src.core.config import settings
 from src.core.llm_provider import available_providers, voting_available
 from src.core.pricing import PRICES_AS_OF
 from src.core.prompts import build_per_criterion_prompt
+from src.core.provider_names import PROVIDER_NAMES, setting_of
 from src.core.rate_limiter import limits_with_sources
 from src.core.usage import measure_usage
 from src.core.version import classification_config, code_version, screening_config
 from src.services.llm_client import generate_json
-from src.services.model_offers import offered, setting_of
+from src.services.model_offers import offered
+from src.services.provider_trouble import ProviderTrouble
 from src.services.screening_answers import ANSWER_SCHEMA, answer_word, read_answer
 
 # The rate limiter's name for each provider
@@ -38,6 +40,8 @@ TEST_PAPER = {
 }
 TEST_CRITERION = "The paper presents a planner for robots."
 TEST_QUESTIONS = ["Which planners for robots have been proposed?"]
+# Somebody waits for the test; a screening is more patient
+TEST_SECONDS = 90
 
 
 def model_limits(provider: str, model: str) -> dict[str, Any] | None:
@@ -48,7 +52,8 @@ def model_limits(provider: str, model: str) -> dict[str, Any] | None:
     (rpm, rpm_source), (tpm, tpm_source) = limits_with_sources(key, model)
     return {
         "requests": {"per_minute": rpm, "source": rpm_source},
-        "tokens": {"per_minute": tpm, "source": tpm_source},
+        # Anthropic's limit is on what a model writes, the others' on the whole call
+        "tokens": {"per_minute": tpm, "source": tpm_source, "written": provider == "claude"},
     }
 
 
@@ -119,16 +124,24 @@ async def test_model(provider: str, model: str) -> dict[str, Any]:
     answer = None
     with measure_usage() as meter:
         try:
-            reply = await generate_json(
-                provider,
-                model,
-                build_per_criterion_prompt(TEST_CRITERION, TEST_PAPER, TEST_QUESTIONS),
-                temperature=0.1,
-                max_tokens=4000,
-                response_schema=ANSWER_SCHEMA,
-            )
+            async with asyncio.timeout(TEST_SECONDS):
+                reply = await generate_json(
+                    provider,
+                    model,
+                    build_per_criterion_prompt(TEST_CRITERION, TEST_PAPER, TEST_QUESTIONS),
+                    temperature=0.1,
+                    max_tokens=4000,
+                    response_schema=ANSWER_SCHEMA,
+                )
             answer = read_answer(reply, TEST_PAPER)
             error = answer.error
+        except ProviderTrouble as e:
+            error = str(e)
+        except TimeoutError:
+            error = (
+                f"No answer within {TEST_SECONDS} seconds, after several attempts. "
+                f"{PROVIDER_NAMES.get(provider, provider)} may be overloaded: try again later."
+            )
         except Exception as e:
             error = f"{type(e).__name__}: {str(e)[:300]}"
     if answer and not error:

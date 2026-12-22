@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PythonServiceError } from "@/lib/api-utils/source-preparation";
 import { runInBackground } from "./background-run";
 import type { ModelUsage } from "./usage";
 
-const stored: { outcomes: string[]; usage: ModelUsage[]; closed: [number, number] | null } = {
+const stored: {
+  outcomes: string[];
+  usage: ModelUsage[];
+  closed: [number, number, string | null] | null;
+} = {
   outcomes: [],
   usage: [],
   closed: null,
@@ -19,22 +24,26 @@ vi.mock("./run-record", () => ({
     stored.outcomes.push(outcome);
     stored.usage = taken;
   },
-  finishRunRecord: async (_id: string, handled: number, papers: number) => {
-    stored.closed = [handled, papers];
+  finishRunRecord: async (_id: string, handled: number, papers: number, problem: string | null) => {
+    stored.closed = [handled, papers, problem];
   },
 }));
 
 const used = [{ provider: "fake", model: "fake", calls: 1, input_tokens: 100, output_tokens: 10 }];
-const work = (papers: string[]) =>
+const work = (papers: string[], concurrency = 3) =>
   runInBackground({
     runId: "run",
     studyId: "study",
     kind: "classification",
     papers,
     idOf: (paper) => paper,
-    concurrency: 3,
+    concurrency,
     handle: async (paper) => {
       if (paper === "broken") throw new Error("no reply");
+      if (paper === "no credit") {
+        throw new PythonServiceError("OpenAI answers no more.", "lasting", used);
+      }
+      if (paper === "busy") throw new PythonServiceError("Google did not answer.", "passing");
       return { outcome: "include", usage: used };
     },
   });
@@ -51,7 +60,23 @@ describe("a run that works on several papers at a time", () => {
     await work(["a", "b", "broken", "c"]);
     expect(stored.outcomes.sort()).toEqual(["failed", "include", "include", "include"]);
     expect(stored.usage).toMatchObject([{ model: "fake", calls: 3, input_tokens: 300 }]);
-    expect(stored.closed).toEqual([4, 4]);
+    expect(stored.closed).toEqual([4, 4, "no reply"]);
+  });
+
+  it("stops at once when a provider will not answer until something is done", async () => {
+    await work(["a", "no credit", "b", "c"], 1);
+    expect(stored.outcomes).toEqual(["include", "failed"]);
+    expect(stored.closed).toEqual([2, 4, "OpenAI answers no more."]);
+    // The other models' answers about that paper are billed all the same
+    expect(stored.usage).toMatchObject([{ calls: 2 }]);
+  });
+
+  it("stops after five papers in a row that nobody answered", async () => {
+    const busy = (n: number) => Array<string>(n).fill("busy");
+    await work([...busy(4), "a", ...busy(4), "broken", ...busy(4), "b"], 1);
+    expect(stored.closed).toEqual([15, 15, "Google did not answer."]);
+    await work([...busy(9), "a"], 1);
+    expect(stored.closed).toEqual([5, 10, "Google did not answer."]);
   });
 
   it("goes on counting after a write that failed", async () => {

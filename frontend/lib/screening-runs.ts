@@ -124,12 +124,14 @@ export interface WaitingPaper {
 /**
  * Papers a stopped screening left behind: still waiting for the title and abstract
  * screening, without any result, not in a live run, and unchanged for a while (so a
- * paper an import has just created is not counted before its screening starts).
+ * paper an import has just created is not counted before its screening starts). A paper
+ * that was there when the last run started, which has ended, has waited long enough.
  */
 export function leftBehind(
   papers: WaitingPaper[],
   live: ScreeningRun[],
   now = Date.now(),
+  lastRunStarted?: Date,
 ): string[] {
   const inRun = new Set(live.flatMap((r) => r.sourceIds));
   return papers
@@ -138,7 +140,8 @@ export function leftBehind(
         p.status === "ANALYZING_INCLUSION" &&
         !p.screened &&
         !inRun.has(p.id) &&
-        now - p.updatedAt.getTime() > LEFT_BEHIND_AFTER_MS,
+        (now - p.updatedAt.getTime() > LEFT_BEHIND_AFTER_MS ||
+          (lastRunStarted !== undefined && p.updatedAt < lastRunStarted)),
     )
     .map((p) => p.id);
 }

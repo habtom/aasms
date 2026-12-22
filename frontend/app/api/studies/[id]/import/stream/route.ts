@@ -25,6 +25,22 @@ import { publicationYear } from "@/lib/publication-year";
 // Force dynamic needed to stream response?
 export const dynamic = "force-dynamic";
 
+const SERVICE_AWAY = "The python service does not answer. ./scripts/up.sh starts it.";
+const SERVICE_GONE =
+  "The python service ended in the middle of the screening. ./scripts/up.sh starts it again.";
+
+type StreamEvent = {
+  type?: string;
+  index: number;
+  total?: number;
+  result?: ScreeningResult;
+  /** Of an "error": why the paper was not judged, and what its calls used all the same */
+  error?: string;
+  usage?: unknown;
+  /** Of "stopped": the provider that answers no more, and what to do */
+  reason?: string;
+};
+
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
@@ -118,6 +134,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       ),
     ]);
 
+    if (!setup.config) return NextResponse.json({ error: SERVICE_AWAY }, { status: 502 });
+
     // 2. Call Python Streaming Endpoint
     console.log(`[StreamProxy] Calling Python stream for ${sources.length} sources...`);
     const pythonRes = await fetch(`${PYTHON_SERVICE_URL}/api/import/process-batch-stream`, {
@@ -129,18 +147,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         inclusion_criteria,
         exclusion_criteria,
       }),
-    });
+    }).catch(() => null);
 
-    if (!pythonRes.ok) {
-      const txt = await pythonRes.text();
-      return NextResponse.json(
-        { error: "Python service failed", details: txt },
-        { status: pythonRes.status },
-      );
-    }
-
-    if (!pythonRes.body) {
-      return NextResponse.json({ error: "No response body from Python" }, { status: 500 });
+    if (!pythonRes?.ok || !pythonRes.body) {
+      const said = await pythonRes?.text().catch(() => "");
+      const error = said ? `The python service answered: ${said.slice(0, 500)}` : SERVICE_AWAY;
+      return NextResponse.json({ error }, { status: 502 });
     }
 
     // 3. Save each result as it arrives and pass the events on to the browser.
@@ -172,6 +184,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       record.id,
     );
     let handled = 0;
+    // What stopped the run, or why papers of it were not judged
+    let problem: string | null = null;
     // Tokens per model so far, from the usage each paper's result reports
     let usage: ModelUsage[] = [];
 
@@ -188,7 +202,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
         try {
           for await (const line of readNdjsonLines(reader)) {
-            let event: { type?: string; index: number; total?: number; result?: ScreeningResult };
+            let event: StreamEvent;
             try {
               event = JSON.parse(line);
             } catch (e) {
@@ -197,6 +211,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             }
             recordScreeningEvent(run.id, event.type === "progress" || event.type === "error");
 
+            if (event.type === "stopped") {
+              problem = event.reason ?? SERVICE_GONE;
+              continue;
+            }
             if (event.type === "progress" && event.result) {
               const source = sourceMap[event.index];
               if (source) {
@@ -209,33 +227,39 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
                   // Report it as an error so the browser does not count the paper as
                   // screened; the paper keeps its "analyzing" status.
                   console.error("[StreamProxy] could not save a screening result", e);
+                  problem = "A screening result could not be saved.";
                   await countRunOutcome(run.id, "failed", usage).catch(() => {});
                   forward({
                     type: "error",
                     index: event.index,
                     total: event.total,
-                    error: "The screening result could not be saved.",
+                    error: problem,
                   });
                   continue;
                 }
               }
             } else if (event.type === "error") {
               handled++;
+              problem = event.error ?? null;
+              usage = addUsage(usage, event.usage);
               await countRunOutcome(run.id, "failed", usage).catch(() => {});
             }
 
             forward(event);
           }
-
-          if (clientConnected) controller.close();
+          if (handled < sources.length) problem ??= SERVICE_GONE;
         } catch (err) {
           console.error("Stream error", err);
-          if (clientConnected) controller.error(err);
+          problem = SERVICE_GONE;
         } finally {
           endScreeningRun(run.id);
-          await finishRunRecord(run.id, handled, sources.length).catch((e) =>
+          await finishRunRecord(run.id, handled, sources.length, problem).catch((e) =>
             console.error("[StreamProxy] could not close the run record", e),
           );
+          // Told last, when the pages can already load the record
+          const left = sources.length - handled;
+          if (left > 0) forward({ type: "stopped", reason: problem, left });
+          if (clientConnected) controller.close();
         }
       },
       cancel() {

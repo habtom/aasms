@@ -63,7 +63,7 @@ export function estimateNotes(estimate: ScreeningEstimate): string[] {
     notes.push(
       `${PROVIDER_NAME[b.provider] ?? b.provider}'s limit sets the pace: ` +
         `${formatTokens(b.per_minute)} ${b.limit} a minute, ${source}` +
-        (b.limit === "tokens"
+        (b.limit === "tokens" && b.reply_cap_counted !== null
           ? `. Every call counts its reply cap of ${formatTokens(b.reply_cap_counted)} tokens.`
           : "."),
     );

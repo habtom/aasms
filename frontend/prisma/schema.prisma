@@ -488,6 +488,7 @@ model ScreeningRun {
   excluded       Int           @default(0)
   needsReview    Int           @default(0)
   failed         Int           @default(0)
+  problem        String?       // what stopped the run, or kept papers from being judged, in words
   frontendCommit String?
   serviceCommit  String?
   localChanges   Boolean?      // either service ran code that differs from its commit

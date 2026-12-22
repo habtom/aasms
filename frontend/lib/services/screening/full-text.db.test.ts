@@ -290,6 +290,39 @@ describe.skipIf(!url)("full-text screening", () => {
     expect(left).toBe(6 - record.included);
   });
 
+  it("stops when a provider answers no more, says so until the next run, and goes on", async () => {
+    const { startFullTextScreening } = await import("./full-text");
+    const { GET } = await import("@/app/api/studies/[id]/runs/live/route");
+    const live = async () => {
+      const params = { params: Promise.resolve({ id: studyId }) };
+      return (await GET(new NextRequest("http://localhost/live"), params)).json();
+    };
+    for (let i = 0; i < 8; i++) await withPdf(`Paper ${i}`);
+    const error = "OpenAI answers no more: the account has no credit left.";
+    reply = () =>
+      calls.length > 3 ? { error, trouble: "lasting", usage: include.usage } : include;
+    const run = await startFullTextScreening(studyId);
+    await run.done;
+
+    const record = await prisma.screeningRun.findUniqueOrThrow({ where: { id: run.runId } });
+    expect(record).toMatchObject({ status: "STOPPED", included: 3, problem: error });
+    // No more than the papers in hand were asked about, and what they used is counted
+    expect(calls.length).toBe(3 + record.failed);
+    expect(record.failed).toBeLessThanOrEqual(2);
+    expect(record.usage).toMatchObject([{ model: "m1", calls: calls.length }]);
+    expect(await live()).toEqual({
+      runs: [],
+      stopped: [{ id: run.runId, kind: "full_text", problem: error, judged: 3, total: 8 }],
+    });
+
+    reply = () => include;
+    const rest = await startFullTextScreening(studyId);
+    expect(rest.papers).toBe(5);
+    await rest.done;
+    expect((await live()).stopped).toEqual([]);
+    expect(await prisma.source.count({ where: { studyId, status: "INCLUDED" } })).toBe(8);
+  });
+
   it("screens a paper added by hand on title and abstract when it has no text", async () => {
     const paper = await add("By hand", { status: "READY_FOR_ANALYSIS", needsPdf: false });
     reply = () => ({

@@ -19,6 +19,7 @@ from src.core.usage import measure_usage
 from src.services.classification_service import ClassificationService, normalize_facets
 from src.services.document_parser import DocumentParser
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
+from src.services.provider_trouble import ProviderTrouble
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,8 @@ async def _run_inclusion_analysis(
                 ),
             },
         )
+    except ProviderTrouble:
+        raise
     except Exception as e:
         logger.exception("analyze-inclusion: failed")
         raise HTTPException(status_code=500, detail=f"Inclusion analysis failed: {str(e)}") from e

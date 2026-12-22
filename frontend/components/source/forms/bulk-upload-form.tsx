@@ -22,14 +22,22 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Loader2, Info, CheckCircle2, FileText, ArrowRight, ArrowLeft } from "lucide-react";
+import {
+  AlertTriangle,
+  Loader2,
+  Info,
+  CheckCircle2,
+  FileText,
+  ArrowRight,
+  ArrowLeft,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useImport } from "@/context/import-context";
 import { saidBy, sendForm } from "@/lib/client";
-import { screeningIssuesNote } from "@/lib/import-progress";
+import { screeningIssuesNote, unjudged } from "@/lib/import-progress";
 import { OutcomeTiles } from "@/components/screening/outcome-tiles";
 import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
 import { formatUsd } from "@/lib/services/screening/usage";
@@ -51,7 +59,7 @@ type UploadStep = "upload" | "review" | "importing" | "complete";
 
 export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   const router = useRouter();
-  const { startImport, isImporting, status, progress, batchId, reset } = useImport();
+  const { startImport, isImporting, status, progress, problem, batchId, reset } = useImport();
 
   const [file, setFile] = useState<File | null>(null);
   const [databaseSource, setDatabaseSource] = useState<string>("");
@@ -59,12 +67,6 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   const [previewData, setPreviewData] = useState<ParsedSourcePreview[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetchPdfs, setFetchPdfs] = useState(true);
-
-  // Sync local step with global status if we are in this study context
-  // This helps when navigating back to this page while import is running
-  // For simplicity, if global import is running, we show the 'importing' view
-  const showImportingState =
-    isImporting || (status === "complete" && progress.total > 0 && step === "importing");
 
   const handlePreview = async () => {
     if (!file || !databaseSource) return;
@@ -101,14 +103,6 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
     await startImport(studyId, formData, { fetchPdfs });
   };
 
-  // If we are 'importing' locally but global status becomes complete, update local state
-  if (step === "importing" && status === "complete" && !isImporting) {
-    // Only switch to complete if we haven't already
-    // We can use a ref or just let the render cycle handle it, but better to be explicit in useEffect or here
-    // But since we are inside render, we shouldn't set state directly.
-    // Let's use the UI derive logic.
-  }
-
   const getFileTypeHint = () => {
     switch (databaseSource) {
       case "IEEE":
@@ -128,6 +122,9 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   // If global is importing, we override local view to show progress
   const effectivelyImporting = isImporting;
   const effectivelyComplete = !isImporting && step === "importing" && status === "complete";
+  // Nothing came of it, or the screening ended early: the page says why
+  const effectivelyFailed =
+    !isImporting && step === "importing" && (status === "error" || status === "stopped");
   // The papers are in; their screening waits for a yes or a "later"
   const effectivelyConfirming = step === "importing" && status === "confirming";
 
@@ -326,6 +323,37 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
           </div>
         )}
 
+        {/* VIEW 3b: FAILED, OR STOPPED EARLY */}
+        {effectivelyFailed && (
+          <div className="mx-auto flex max-w-xl flex-col items-center space-y-4 py-8 text-center">
+            <AlertTriangle className="h-12 w-12 text-orange-500" />
+            <h3 className="text-lg font-medium">
+              {status === "stopped"
+                ? "The screening stopped early"
+                : progress.total > 0
+                  ? "The screening failed"
+                  : "The import failed"}
+            </h3>
+            <p className="break-words text-sm">{problem}</p>
+            {progress.total > 0 && (
+              <>
+                <div className="w-full max-w-sm">
+                  <OutcomeTiles
+                    kept={progress.included}
+                    toReview={progress.needsReview}
+                    excluded={progress.excluded}
+                    remaining={unjudged(progress)}
+                  />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  The papers are imported, and what was screened is kept. The Sources page offers to
+                  screen the {unjudged(progress)} that are left once this is solved.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         {/* VIEW 4: COMPLETE */}
         {effectivelyComplete && (
           <div className="space-y-6 py-4">
@@ -404,7 +432,20 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
           </>
         )}
 
-        {effectivelyComplete && (
+        {effectivelyFailed && progress.total === 0 && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setStep("review");
+              reset();
+            }}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back
+          </Button>
+        )}
+
+        {(effectivelyComplete || (effectivelyFailed && progress.total > 0)) && (
           <Button
             className="w-full"
             onClick={() => {
@@ -415,7 +456,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
               onSuccess?.();
             }}
           >
-            View Results
+            {effectivelyFailed ? "Go to Sources" : "View Results"}
             <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
         )}

@@ -56,7 +56,8 @@ export interface ScreeningEstimate {
     per_minute: number;
     /** "setting": .env; "account": reported by the provider; "default": rate_limiter.py */
     source?: "setting" | "account" | "default";
-    reply_cap_counted: number;
+    /** What each call counts for its answer; null where only what is written counts */
+    reply_cap_counted: number | null;
   } | null;
   concurrency: number;
   /** Full text: some PDFs are not read yet, so the longest text was assumed */

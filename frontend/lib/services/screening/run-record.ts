@@ -118,11 +118,62 @@ export async function countRunOutcome(runId: string, outcome: RunOutcome, usage?
 
 /**
  * Closes the record. A run that handled fewer papers than it was given counts as
- * stopped, even when its stream ended without an error.
+ * stopped, even when its stream ended without an error. `problem` is what stopped it, or
+ * why papers were not judged, in words for the person.
  */
-export async function finishRunRecord(runId: string, handled: number, paperCount: number) {
+export async function finishRunRecord(
+  runId: string,
+  handled: number,
+  paperCount: number,
+  problem: string | null = null,
+) {
   await prisma.screeningRun.update({
     where: { id: runId },
-    data: { status: handled >= paperCount ? "FINISHED" : "STOPPED", finishedAt: new Date() },
+    data: {
+      status: handled >= paperCount ? "FINISHED" : "STOPPED",
+      finishedAt: new Date(),
+      problem: problem?.slice(0, 1000) ?? null,
+    },
   });
+}
+
+/** A run that a problem ended early, as the pages say it. */
+export interface StoppedRun {
+  id: string;
+  kind: "screening" | "full_text" | "classification";
+  problem: string;
+  /** Papers judged, of those it was given */
+  judged: number;
+  total: number;
+}
+
+const KIND_OF_STAGE = {
+  SCREENING: "screening",
+  FULL_TEXT: "full_text",
+  CLASSIFICATION: "classification",
+} as const;
+
+/**
+ * The newest run of each kind, where a problem ended it early. Once another run of the
+ * kind has started, the problem is out of date.
+ */
+export async function stoppedRuns(studyId: string): Promise<StoppedRun[]> {
+  const newest = await prisma.screeningRun.findMany({
+    where: { studyId, trigger: { not: "stability" } },
+    orderBy: { startedAt: "desc" },
+    distinct: ["stage"],
+  });
+  return newest.flatMap((run) =>
+    run.status === "STOPPED" && run.problem
+      ? [
+          {
+            id: run.id,
+            kind: KIND_OF_STAGE[run.stage],
+            problem: run.problem,
+            judged: run.included + run.excluded + run.needsReview,
+            total: run.paperCount,
+          },
+        ]
+      : [],
+  );
 }

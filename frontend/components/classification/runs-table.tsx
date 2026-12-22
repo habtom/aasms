@@ -42,6 +42,11 @@ export function ClassificationRuns({ runs }: { runs: ClassificationOverview["run
                 {run.startedByName && (
                   <span className="ml-1.5 text-xs text-muted-foreground">{run.startedByName}</span>
                 )}
+                {run.problem && (
+                  <p className="mt-1 max-w-64 whitespace-normal break-words text-xs text-orange-700">
+                    {run.problem}
+                  </p>
+                )}
               </TableCell>
               <TableCell className="tabular-nums">
                 {run.done + run.needsReview} of {run.paperCount}

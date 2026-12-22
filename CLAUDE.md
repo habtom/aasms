@@ -56,6 +56,8 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **LLM Abstraction** (`python-service/src/core/llm_provider.py` + `src/services/llm_client.py`): Unified interface across Claude, OpenAI, and Gemini. All LLM calls go through `generate_json()` which returns structured responses.
 
+**A provider that does not answer** (`python-service/src/services/provider_trouble.py`): after the retries every model call raises `ProviderTrouble`, and nothing may turn that into a failed vote or judge a paper without that model. The run stops (`lasting` trouble, or five papers in a row) and keeps the reason as `ScreeningRun.problem`. An answer that cannot be used (`UnusableReply`: declined, malformed, cut off) is a failed vote.
+
 **Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening and the classification run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
 
 **What counts as included** is defined once, in `lib/source-groups.ts` (functions for lists, `INCLUDED_WHERE` for queries). Never test a status directly.

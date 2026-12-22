@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProblemNote } from "@/components/screening/problem-note";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { useImport } from "@/context/import-context";
 import { getJson } from "@/lib/client";
@@ -11,6 +12,8 @@ import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 
 interface ScreeningState {
   leftBehindIds: string[];
+  /** What ended the last screening early, if a problem did */
+  problem: string | null;
   running: { total: number; done: number; lastEventAt: string }[];
 }
 
@@ -55,17 +58,30 @@ export function ScreeningResumeBanner({ studyId }: { studyId: string }) {
         </div>
       )}
       {left > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 dark:border-orange-900 dark:bg-orange-950/30">
-          <p className="flex items-start gap-2 text-sm text-orange-800 dark:text-orange-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            {left} {left === 1 ? "paper is" : "papers are"} not screened yet: the screening was put
-            off after the import, or it stopped before it reached them, for example because the
-            computer slept or a service was restarted.
-          </p>
-          <Button size="sm" onClick={() => setConfirming(true)} disabled={isImporting}>
-            Screen {left === 1 ? "it" : "them"} now
-          </Button>
-        </div>
+        <ProblemNote
+          className="mb-4"
+          action={
+            <Button size="sm" onClick={() => setConfirming(true)} disabled={isImporting}>
+              Screen {left === 1 ? "it" : "them"} now
+            </Button>
+          }
+        >
+          {data.problem ? (
+            <>
+              <p>
+                {left} {left === 1 ? "paper is" : "papers are"} not screened yet, because the last
+                screening stopped.
+              </p>
+              <p>{data.problem}</p>
+            </>
+          ) : (
+            <p>
+              {left} {left === 1 ? "paper is" : "papers are"} not screened yet: the screening was
+              put off after the import, or it stopped before it reached them, for example because
+              the computer slept or a service was restarted.
+            </p>
+          )}
+        </ProblemNote>
       )}
       <ConfirmScreeningDialog
         open={confirming}

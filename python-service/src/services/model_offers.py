@@ -15,7 +15,7 @@ from typing import Any
 import anthropic
 import openai
 
-from src.core.config import settings
+from src.core.provider_names import PROVIDER_NAMES, setting_of
 from src.services.llm_client import (
     _gemini_threads,
     _get_anthropic_client,
@@ -29,8 +29,6 @@ TIMEOUT_SECONDS = 5.0
 # How long an answer holds, and how soon a provider that gave none is asked again
 HOLDS_SECONDS = 600.0
 ASK_AGAIN_SECONDS = 60.0
-
-PROVIDER_NAMES = {"openai": "OpenAI", "claude": "Anthropic", "gemini": "Google"}
 
 # (provider, model) -> when it was looked up, and what came out
 _looked_up: dict[tuple[str, str], tuple[float, bool | None]] = {}
@@ -84,14 +82,6 @@ async def offered(provider: str, model: str) -> bool | None:
         answer = None
     _looked_up[(provider, model)] = (now, answer)
     return answer
-
-
-def setting_of(provider: str, model: str) -> str | None:
-    """The setting in .env that names a model, e.g. OPENAI_SMALL_MODEL."""
-    for name in (f"{provider}_small_model", f"{provider}_model"):
-        if getattr(settings, name, None) == model:
-            return name.upper()
-    return None
 
 
 async def switched_off(models: list[dict[str, Any]]) -> str | None:

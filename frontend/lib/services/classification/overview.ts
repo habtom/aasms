@@ -108,6 +108,7 @@ export async function classificationOverview(studyId: string) {
       done: run.included,
       needsReview: run.needsReview,
       failed: run.failed,
+      problem: run.problem,
       config: run.config as {
         voting: boolean;
         depth?: string;

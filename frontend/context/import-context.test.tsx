@@ -129,9 +129,56 @@ describe("resumeScreening", () => {
     });
 
     expect(context.status).toBe("error");
-    expect(toast.error).toHaveBeenCalledWith("Screening Failed", {
-      description: "2 of these papers are being screened right now.",
+    expect(context.problem).toBe("2 of these papers are being screened right now.");
+    expect(toast.error).toHaveBeenCalledWith("Screening failed");
+  });
+
+  it("says why a screening ended early, until the next one starts", async () => {
+    const reason = "OpenAI answers no more: the account has no credit left.";
+    const events = [
+      { type: "progress", index: 0, total: 3, result: result(true) },
+      { type: "error", index: 1, total: 3, error: reason },
+      { type: "stopped", reason, left: 1 },
+    ];
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => {
+      await context.resumeScreening("study-1", ["a", "b", "c"]);
     });
+    expect(context.status).toBe("stopped");
+    expect(context.problem).toBe(reason);
+    expect(context.offeredOn).toBe("Sources");
+    expect(context.progress).toMatchObject({ total: 3, processed: 2, included: 1, errors: 1 });
+    expect(toast.success).not.toHaveBeenCalled();
+    // The Sources page can say it, and offer the papers that are left
+    expect(outOfDate("study-1")).toBe(true);
+
+    const done = { type: "progress", index: 0, total: 1, result: result(true) };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(done) + "\n"));
+    await act(async () => {
+      const again = { trigger: "again", offeredOn: "Screening" } as const;
+      await context.resumeScreening("study-1", ["c"], null, again);
+    });
+    expect([context.status, context.problem]).toEqual(["complete", null]);
+    expect(context.offeredOn).toBe("Screening");
+    expect(JSON.parse(fetchMock.mock.lastCall![1].body)).toEqual({
+      sourceIds: ["c"],
+      trigger: "again",
+    });
+  });
+
+  it("says that the screening may go on when the connection breaks", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = new ReadableStream({ pull: (c) => c.error(new TypeError("network error")) });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
+    await act(async () => {
+      await context.resumeScreening("study-1", ["a"]);
+    });
+    expect(context.status).toBe("error");
+    expect(context.problem).toMatch(/connection to the app was lost.*may go on/);
   });
 });
 

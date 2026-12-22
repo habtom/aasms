@@ -116,6 +116,7 @@ describe("checks from the python service", () => {
     expect(model.status).toBe("warn");
     expect(model.detail).toMatch(/preview model/);
     expect(model.fix).toMatch(/MODEL_PRICES/);
+    expect(model.detail).toMatch(/link a billing account/);
     expect(byId(checks, "keys").status).toBe("warn");
     expect(byId(checks, "pdf").fix).toMatch(/OA_CONTACT_EMAIL/);
     // Optional, so it does not count as something to look at
@@ -144,6 +145,13 @@ describe("checks from the python service", () => {
 
   it("says where each limit comes from", () => {
     expect(limitsText(null)).toBe("no limit");
+    const { limits } = report().models[0];
+    expect(limitsText(limits)).toBe(
+      "500 calls (default) and 1,800,000 tokens (90% of the account's limit) a minute",
+    );
+    expect(limitsText({ ...limits!, tokens: { ...limits!.tokens, written: true } })).toMatch(
+      /1,800,000 tokens written/,
+    );
   });
 });
 

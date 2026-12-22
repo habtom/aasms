@@ -16,24 +16,50 @@ from src.core.config import settings
 logger = logging.getLogger(__name__)
 
 
-# Rate limit configurations per provider
-# Format: (RPM, TPM) - verified from provider dashboards 2026-03-22
+# Requests and tokens a minute at the lowest paid tier, as the providers' pages had them on
+# 22 December 2026 (Google shows its limits only to the account: older published figures).
+# They count until the first answer of a model reports what the account may use.
 PROVIDER_RATE_LIMITS: dict[str, dict[str, tuple[int, int]]] = {
-    # OpenAI: 500 RPM, 200k TPM
-    "openai": {
-        "default": (500, 200_000),
-    },
-    # Anthropic: Custom Plan — 4k RPM, 4M input TPM (Haiku), 2M (Sonnet/Opus)
+    "openai": {"default": (5_000, 1_000_000)},
+    # The tokens are those the model writes; it may read five times as many
     "anthropic": {
-        "claude-haiku-4-5-20251001": (4_000, 4_000_000),
-        "claude-sonnet-4-6": (4_000, 2_000_000),
-        "default": (4_000, 2_000_000),
+        "claude-haiku-4-5-20251001": (1_000, 400_000),
+        "claude-sonnet-5": (1_000, 400_000),
+        "default": (4_000, 400_000),
     },
-    # Gemini: 4k RPM, 4M TPM
-    "gemini": {
-        "default": (4_000, 4_000_000),
-    },
+    "gemini": {"default": (1_000, 1_000_000)},
 }
+
+# At every tier, Anthropic lets an account read five tokens for each one a model writes
+_READ_PER_WRITTEN = 5
+# What a Claude model is taken to write in a call until its first answers show it
+_WRITTEN_AT_FIRST = 1_000.0
+# The tokens a model lately wrote per call, thinking included
+_written: dict[str, float] = {}
+
+
+def note_written(model_name: str, tokens: int) -> None:
+    """Remembers how much a model writes per call, the later calls counting more."""
+    before = _written.get(model_name)
+    _written[model_name] = tokens if before is None else 0.8 * before + 0.2 * tokens
+
+
+def tokens_counted(
+    provider: str,
+    model_name: str,
+    prompt_tokens: float,
+    reply_cap: int,
+    writes: float | None = None,
+) -> int:
+    """What a call takes of the token limit of `limits_with_sources`.
+
+    OpenAI counts a call with the room it asks for. Anthropic counts what a model really
+    writes, whatever the cap: that is expected from its last calls (or given as `writes`).
+    """
+    if provider != "anthropic":
+        return int(prompt_tokens) + reply_cap
+    expected = _written.get(model_name, _WRITTEN_AT_FIRST) if writes is None else writes
+    return int(max(min(expected, reply_cap), prompt_tokens / _READ_PER_WRITTEN, 1))
 
 
 # Of the limits a provider reports for the account, this service keeps to this share,
@@ -103,9 +129,8 @@ def _header_int(headers, name: str) -> int | None:
 def parse_reported_limits(provider: str, headers) -> tuple[int | None, int | None]:
     """The account's requests and tokens per minute from a response's headers.
 
-    OpenAI reports x-ratelimit-limit-requests and -tokens. Anthropic reports requests,
-    and tokens as input and output limits; each call here books its prompt and reply cap
-    against one token count, so the smallest of its token limits counts.
+    OpenAI reports x-ratelimit-limit-requests and -tokens. Anthropic reports requests, and
+    the tokens a model may read and write; the smaller limit, on writing, is kept to.
     """
     if provider == "openai":
         return (
@@ -174,12 +199,11 @@ class ProviderRateLimiter:
         self.rpm = rpm
         self.tpm = tpm
 
-    async def acquire_permission(self, estimated_tokens: int = 1000):
-        """
-        Wait until there is capacity for 1 request and N tokens.
-        """
+    async def acquire_permission(self, prompt_tokens: int, reply_cap: int):
+        """Waits until there is room for a call with this prompt and this cap on its reply."""
+        counted = tokens_counted(self.provider, self.model_name, prompt_tokens, reply_cap)
         async with self.request_limiter:
-            await self.token_limiter.acquire(min(estimated_tokens, self.tpm // 2))
+            await self.token_limiter.acquire(max(1, min(counted, self.tpm // 2)))
 
 
 class MultiProviderRateLimiter:

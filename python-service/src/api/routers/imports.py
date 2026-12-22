@@ -6,7 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from src.api.keep_alive import keep_alive_lines
+from src.api.keep_alive import keep_alive_json, keep_alive_lines
 from src.services.importers.import_orchestrator import ImportOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -125,46 +125,34 @@ async def parse_import_file(
         raise HTTPException(status_code=500, detail=f"Parsing failed: {str(e)}") from e
 
 
-@router.post("/import/check-relevance", response_model=RelevanceCheckResult)
+@router.post("/import/check-relevance")
 async def check_single_relevance(request: CheckRelevanceRequest):
-    """
-    Check relevance for a single parsed source using LLM.
-    """
-    try:
-        from src.core.llm_provider import get_llm_provider
-        from src.services.inclusion_evaluation_service import (
-            InclusionEvaluationService,
-            screening_result,
-        )
+    """Screens one paper by its title and abstract; the reply is a RelevanceCheckResult."""
+    return keep_alive_json(_check_relevance(request))
 
-        provider = get_llm_provider(prefer_small_model=True)
-        checker = InclusionEvaluationService(provider)
 
-        # Ensure 'publication_date' is set on the object passed to checker.
-        src = request.source
-        if not src.publication_date and src.year:
-            src.publication_date = str(src.year)
+async def _check_relevance(request: CheckRelevanceRequest) -> RelevanceCheckResult:
+    from src.core.llm_provider import get_llm_provider
+    from src.services.inclusion_evaluation_service import (
+        InclusionEvaluationService,
+        screening_result,
+    )
 
-        source_content = {
+    checker = InclusionEvaluationService(get_llm_provider(prefer_small_model=True))
+    src = request.source
+    result = await checker.evaluate_inclusion(
+        source_content={
             "title": src.title,
             "abstract": src.abstract,
             "venue": src.venue,
-            "publication_date": src.publication_date,
+            "publication_date": src.publication_date or (str(src.year) if src.year else None),
             "content_excerpt": "",
-        }
-
-        # Adapt criteria format for InclusionEvaluationService
-        res = await checker.evaluate_inclusion(
-            source_content=source_content,
-            inclusion_criteria=[{"criterion": c} for c in request.inclusion_criteria],
-            exclusion_criteria=[{"criterion": c} for c in (request.exclusion_criteria or [])],
-            research_questions=request.research_questions,
-        )
-
-        return RelevanceCheckResult(**screening_result(res))
-    except Exception as e:
-        logger.exception("check-relevance: failed")
-        raise HTTPException(status_code=500, detail=f"Relevance check failed: {str(e)}") from e
+        },
+        inclusion_criteria=[{"criterion": c} for c in request.inclusion_criteria],
+        exclusion_criteria=[{"criterion": c} for c in (request.exclusion_criteria or [])],
+        research_questions=request.research_questions,
+    )
+    return RelevanceCheckResult(**screening_result(result))
 
 
 @router.post("/process-import")

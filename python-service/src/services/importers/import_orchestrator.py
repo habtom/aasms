@@ -5,6 +5,9 @@ import json
 import logging
 from typing import Any
 
+from src.core.usage import usage_before
+from src.services.provider_trouble import GIVE_UP_AFTER, ProviderTrouble
+
 from .acm_importer import ACMImporter
 from .base_importer import BaseImporter
 from .csv_importer import CsvImporter
@@ -31,8 +34,7 @@ class ImportOrchestrator:
         importer = self.importers.get(database_source)
         if not importer:
             raise ValueError(
-                f"Unsupported database source: {database_source}. "
-                "Supported: IEEE, ACM, SCOPUS, CSV"
+                f"Unsupported database source: {database_source}. Supported: IEEE, ACM, SCOPUS, CSV"
             )
         return importer
 
@@ -192,7 +194,8 @@ class ImportOrchestrator:
         """
         Stream relevance checks for a list of sources using concurrency control.
         Uses a Queue to emit 'started' events (when semaphore acquired)
-        and 'progress' events (when finished).
+        and 'progress' events (when finished), or 'error' for a paper that was not judged.
+        Ends early with 'stopped' when a provider answers no more.
         """
         from src.core.llm_provider import get_llm_provider
         from src.services.inclusion_evaluation_service import (
@@ -256,38 +259,52 @@ class ImportOrchestrator:
                     await queue.put(completed_payload)
 
                 except Exception as e:
-                    logger.exception(f"Error checking source {idx}")
-                    await queue.put(
-                        {"type": "error", "index": idx, "error": str(e), "total": total}
-                    )
+                    event = {
+                        "type": "error",
+                        "index": idx,
+                        "error": str(e) or type(e).__name__,
+                        "total": total,
+                        "usage": usage_before(e),
+                    }
+                    if isinstance(e, ProviderTrouble):
+                        event["trouble"] = e.word
+                        logger.warning(f"source {idx} is not judged: {e}")
+                    else:
+                        logger.exception(f"Error checking source {idx}")
+                    await queue.put(event)
 
         # Launch worker tasks
         tasks = [asyncio.create_task(_bounded_check(s, i)) for i, s in enumerate(new_sources)]
 
         # Monitor task to close queue when done
         async def _monitor():
-            await asyncio.gather(*tasks)
+            await asyncio.gather(*tasks, return_exceptions=True)
             await queue.put(None)  # Sentinel
 
-        asyncio.create_task(_monitor())
+        monitor = asyncio.create_task(_monitor())
 
         # Yield from queue
         completed_count = 0
+        # Papers in a row that a provider did not answer
+        in_a_row = 0
+        try:
+            while (event := await queue.get()) is not None:
+                if event["type"] in ("progress", "error"):
+                    completed_count += 1
+                    event["completed"] = completed_count
+                    in_a_row = in_a_row + 1 if event.get("trouble") else 0
+                yield json.dumps(event) + "\n"
 
-        while True:
-            event = await queue.get()
-            if event is None:
-                break
-
-            # If it's a completion event, we can inject the 'completed' count if we want strictly ordered counts,
-            # but usually client just increments.
-            # The existing frontend logic (bulk-upload-form.tsx) expects 'completed' field in 'progress' event.
-            if event.get("type") == "progress" or event.get("type") == "error":
-                completed_count += 1
-                event["completed"] = completed_count
-
-                # Debug log
-                if event.get("type") == "progress":
-                    logger.debug("task %s completed (%d/%d)", event["index"], completed_count, total)
-
-            yield json.dumps(event) + "\n"
+                # A trouble that lasts would meet every other paper too, and so does one
+                # that met the last few: the papers that are left wait until it is solved
+                if event.get("trouble") == "lasting" or in_a_row >= GIVE_UP_AFTER:
+                    left = total - completed_count
+                    logger.error(f"screening stopped with {left} sources left: {event['error']}")
+                    stop = {"type": "stopped", "reason": event["error"], "left": left}
+                    yield json.dumps(stop) + "\n"
+                    return
+        finally:
+            # Done, stopped, or the app went away: nobody would store further answers
+            monitor.cancel()
+            for task in tasks:
+                task.cancel()

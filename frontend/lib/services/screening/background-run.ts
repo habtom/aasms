@@ -1,7 +1,9 @@
+import { PythonServiceError } from "@/lib/api-utils/source-preparation";
 import {
   endScreeningRun,
   isStopping,
   recordScreeningEvent,
+  requestStop,
   startScreeningRun,
   type RunKind,
 } from "@/lib/screening-runs";
@@ -44,7 +46,13 @@ export function workInBackground<T>(input: {
     .finally(() => endScreeningRun(runId));
 }
 
-/** Works through a run's papers and counts every outcome in the run's record. */
+/** After so many papers in a row without an answer, as in the python service's screening. */
+const GIVE_UP_AFTER = 5;
+
+/**
+ * Works through a run's papers and counts every outcome in the run's record. It stops when
+ * a provider answers no more: the other papers would fare no better, and wait.
+ */
 export async function runInBackground<T>(input: {
   runId: string;
   studyId: string;
@@ -56,6 +64,8 @@ export async function runInBackground<T>(input: {
 }): Promise<void> {
   const { runId, papers, handle, ...rest } = input;
   let usage: ModelUsage[] = [];
+  let problem: string | null = null;
+  let unanswered = 0;
   // One write after the other: each stores the total so far, and an earlier total must not
   // arrive after a later one
   let written: Promise<void> = Promise.resolve();
@@ -69,14 +79,21 @@ export async function runInBackground<T>(input: {
         const result = await handle(paper);
         outcome = result.outcome;
         usage = addUsage(usage, result.usage);
+        unanswered = 0;
       } catch (error) {
         console.error(`[${input.kind}] paper failed`, { sourceId: input.idOf(paper), error });
+        problem = error instanceof Error ? error.message : String(error);
+        const { trouble, usage: used } =
+          error instanceof PythonServiceError ? error : { trouble: null, usage: null };
+        usage = addUsage(usage, used);
+        unanswered = trouble ? unanswered + 1 : 0;
+        if (trouble === "lasting" || unanswered >= GIVE_UP_AFTER) requestStop(input.studyId, runId);
       }
       written = written.catch(() => {}).then(() => countRunOutcome(runId, outcome, usage));
       await written;
     },
   });
-  await finishRunRecord(runId, handled, papers.length).catch((error) =>
+  await finishRunRecord(runId, handled, papers.length, problem).catch((error) =>
     console.error(`[${input.kind}] could not close the run record`, error),
   );
 }

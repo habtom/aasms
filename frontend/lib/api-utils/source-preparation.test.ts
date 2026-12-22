@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const downloadFile = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/file-store", () => ({ downloadFile }));
 
-import { addStoredText, buildSourceContent } from "./source-preparation";
+import { addStoredText, askPythonService, buildSourceContent } from "./source-preparation";
 
 describe("addStoredText", () => {
   beforeEach(() => downloadFile.mockReset());
@@ -50,5 +50,42 @@ describe("buildSourceContent", () => {
       abstract: "Abstract",
       keywords: ["planning"],
     });
+  });
+});
+
+describe("askPythonService", () => {
+  const ask = () => askPythonService("/api/classify/text", {}, null);
+  const answers = (body: BodyInit, status = 200) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status })));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("tells a provider that does not answer from a paper that cannot be read", async () => {
+    // The status has been sent before the work ends, so the error is in the reply
+    const usage = [{ provider: "openai", model: "terra", calls: 2 }];
+    answers(
+      `   ${JSON.stringify({ error: "OpenAI answers no more.", trouble: "lasting", usage })}`,
+    );
+    await expect(ask()).rejects.toMatchObject({
+      message: "OpenAI answers no more.",
+      trouble: "lasting",
+      usage,
+    });
+
+    answers(JSON.stringify({ detail: "The PDF could not be read" }), 422);
+    await expect(ask()).rejects.toMatchObject({
+      message: "The PDF could not be read",
+      trouble: null,
+    });
+  });
+
+  it("counts a service that is away, or ends in the middle, as one that does not answer", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    await expect(ask()).rejects.toMatchObject({
+      message: "The python service did not answer: fetch failed",
+      trouble: "passing",
+    });
+    answers("   ");
+    await expect(ask()).rejects.toMatchObject({ trouble: "passing" });
   });
 });

@@ -58,7 +58,8 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Multi-LLM voting | Yes, no or unclear from Claude, OpenAI and Gemini on every criterion; more than half decide, and a criterion left open sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
 | Evidence for every vote | The words of the paper each vote rests on, looked up in the title and abstract, marked there, and flagged when they are not in the text | ✅ | Source detail → Abstract, Analysis panel |
 | The verdict in plain words | Which criteria excluded a paper or stayed undecided, and how the models voted on them | ✅ | Source detail → Analysis panel |
-| Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening | ✅ | Sources page banner |
+| Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening, with what stopped it | ✅ | Sources page banner |
+| Never judge without one of the models | A provider without credit, quota or a valid key, or down for long, stops the run; the papers left wait, and the run keeps the reason | ✅ | All runs |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
 | Full-text screening | Every kept paper whose text is stored, against the same criteria, in the server; papers without their text wait for it | ✅ | Sources → Batch Actions → Screen the full texts |
 | Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; paper page → Decide |

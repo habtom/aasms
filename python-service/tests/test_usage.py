@@ -11,7 +11,7 @@ import openai
 import pytest
 
 from src.core.fake_provider import FakeProvider
-from src.core.usage import UsageMeter, measure_usage, record_usage
+from src.core.usage import UsageMeter, measure_usage, record_usage, usage_before
 from src.services import llm_client
 from src.services.inclusion_evaluation_service import (
     InclusionEvaluationService,
@@ -76,6 +76,18 @@ def test_an_inner_measurement_also_counts_in_the_outer_one():
     assert inner.as_list()[0]["input_tokens"] == 10
     assert outer.as_list()[0]["input_tokens"] == 111
     assert outer.as_list()[0]["calls"] == 3
+
+
+def test_an_error_tells_what_was_used_before_it():
+    with pytest.raises(RuntimeError) as failed:
+        try:
+            with measure_usage():
+                record_usage("claude", "m", 10, 2)
+                raise ValueError("odd")
+        except ValueError as e:
+            raise RuntimeError("the paper failed") from e
+    assert usage_before(failed.value)[0]["input_tokens"] == 10
+    assert usage_before(ValueError("not measured")) == []
 
 
 @pytest.mark.asyncio

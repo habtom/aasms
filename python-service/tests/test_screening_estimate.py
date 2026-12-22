@@ -159,7 +159,8 @@ def test_a_model_without_a_price_is_named_and_left_out_of_the_cost():
     assert est.estimate_screening(PAPERS, RQS, INCLUSION, EXCLUSION, config=cfg)["cost_usd"] is None
 
 
-def test_many_papers_run_into_the_rate_limit():
+def test_many_papers_run_into_the_rate_limit(monkeypatch):
+    monkeypatch.setattr(est.settings, "openai_tpm", 200_000)
     papers = PAPERS * 2000
 
     result = est.estimate_screening(papers, RQS, INCLUSION, EXCLUSION, config=config())
@@ -175,6 +176,21 @@ def test_many_papers_run_into_the_rate_limit():
     # Each call counts at least its reply cap: 12,000 calls x 4,000 tokens, less the
     # first minute's 200,000, at 200,000 a minute
     assert openai_minutes >= (12_000 * 4000 - 200_000) / 200_000
+
+
+def test_claudes_limit_counts_what_the_model_writes(monkeypatch):
+    monkeypatch.setattr(est.settings, "anthropic_tpm", 40_000)
+    papers = PAPERS * 2000
+    measured = [{"model": "claude-model", "calls": 10, "output_tokens": 4_000}]
+
+    result = est.estimate_screening(
+        papers, RQS, INCLUSION, EXCLUSION, measured=measured, config=config(providers=("claude",))
+    )
+
+    # 12,000 calls that write 400 tokens each, less the first minute's 40,000: not the
+    # 4,000 tokens a call may write
+    assert result["models"][0]["minutes_at_rate_limit"] == pytest.approx(119, abs=0.1)
+    assert result["bottleneck"]["reply_cap_counted"] is None
 
 
 def test_few_papers_take_the_typical_or_measured_time():

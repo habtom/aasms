@@ -17,7 +17,7 @@ vi.mock("@/lib/api-utils/screening-persistence", () => mockPersistence);
 const mockRunRecord = vi.hoisted(() => ({
   currentSetup: vi.fn(async () => ({
     frontend: { commit: "abc1234", committedAt: null, localChanges: false },
-    config: null,
+    config: { mode: "per_criterion" } as object | null,
   })),
   startRunRecord: vi.fn(async () => ({ id: "run-1" })),
   countRunOutcome: vi.fn(async () => {}),
@@ -185,7 +185,7 @@ describe("POST /api/studies/[id]/import/stream", () => {
         type: "error",
         index: 0,
         total: 1,
-        error: "The screening result could not be saved.",
+        error: "A screening result could not be saved.",
       },
     ]);
   });
@@ -293,6 +293,76 @@ describe("POST /api/studies/[id]/import/stream", () => {
       ["run-1", "include", usage],
       ["run-1", "failed", usage],
     ]);
-    expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 2, 2);
+    // Why the one paper was not judged stays with the run
+    expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 2, 2, "timeout");
+  });
+
+  const line = (event: object) => JSON.stringify(event) + "\n";
+  const sourceC = makeSource("s3", "Paper C");
+
+  it("ends with the reason when a provider answers no more", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB, sourceC]);
+    mockPersistence.saveScreeningResult.mockResolvedValueOnce("include");
+    const reason = "OpenAI answers no more: the account has no credit left.";
+    const usage = [{ provider: "openai", model: "terra", calls: 4, input_tokens: 90 }];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          serviceResponse([
+            line({ type: "progress", index: 0, total: 3, result: screeningResult(true, "fits") }),
+            line({ type: "error", index: 1, total: 3, error: reason, trouble: "lasting", usage }),
+            line({ type: "stopped", reason, left: 1 }),
+          ]),
+        ),
+    );
+
+    const events = await readEvents(await POST(makeRequest(["s1", "s2", "s3"]), routeParams));
+
+    expect(events.map((event) => event.type)).toEqual(["progress", "error", "stopped"]);
+    expect(events[2]).toEqual({ type: "stopped", reason, left: 1 });
+    expect(mockRunRecord.finishRunRecord).toHaveBeenCalledWith("run-1", 2, 3, reason);
+    // The calls about the paper that was not judged are billed as well
+    expect(mockRunRecord.countRunOutcome).toHaveBeenLastCalledWith("run-1", "failed", [
+      expect.objectContaining({ model: "terra", calls: 4, input_tokens: 90 }),
+    ]);
+  });
+
+  it("tells when the python service ends in the middle", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA, sourceB]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const started = new TextEncoder().encode(line({ type: "started", index: 0, total: 2 }));
+    let read = 0;
+    const broken = new ReadableStream({
+      pull(controller) {
+        if (read++ === 0) controller.enqueue(started);
+        else controller.error(new Error("terminated"));
+      },
+    });
+    for (const body of [broken, new Response(started).body]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+      const events = await readEvents(await POST(makeRequest(["s1", "s2"]), routeParams));
+      const reason = expect.stringContaining("The python service ended");
+      expect(events.at(-1)).toEqual({ type: "stopped", reason, left: 2 });
+      expect(mockRunRecord.finishRunRecord).toHaveBeenLastCalledWith("run-1", 0, 2, reason);
+    }
+    expect(liveScreeningRuns("study-1")).toEqual([]);
+  });
+
+  it("starts nothing without the python service", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA]);
+    const setup = await mockRunRecord.currentSetup();
+    mockRunRecord.currentSetup.mockResolvedValueOnce({ ...setup, config: null });
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+    // Neither when it is away from the start, nor when it goes just before the screening
+    for (const calls of [0, 1]) {
+      const response = await POST(makeRequest(["s1"]), routeParams);
+      expect(response.status).toBe(502);
+      expect((await response.json()).error).toContain("The python service does not answer");
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    }
+    expect(mockRunRecord.startRunRecord).not.toHaveBeenCalled();
   });
 });

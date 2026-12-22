@@ -117,13 +117,27 @@ def measure_usage() -> Iterator[UsageMeter]:
 
     Tasks started inside the block (asyncio.gather) inherit the measurement. A
     measurement inside another one also adds its count to the outer one when it ends.
+    When the block fails, `usage_before` tells from the error what it had used.
     """
     parent = _current.get()
     meter = UsageMeter()
     token = _current.set(meter)
     try:
         yield meter
+    except Exception as e:
+        e.model_usage = meter.as_list()  # type: ignore[attr-defined]
+        raise
     finally:
         _current.reset(token)
         if parent is not None:
             parent.merge(meter)
+
+
+def usage_before(error: BaseException | None) -> list[dict]:
+    """What measured work had used when it failed: that is billed all the same."""
+    while error is not None:
+        used = getattr(error, "model_usage", None)
+        if isinstance(used, list):
+            return used
+        error = error.__cause__
+    return []

@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ProblemNote } from "@/components/screening/problem-note";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { kappaFigure } from "@/lib/agreement";
 import { getJson, sendJson } from "@/lib/client";
@@ -47,7 +48,7 @@ interface CheckInfo {
 
 interface StabilityResponse {
   checks: CheckInfo[];
-  check: (CheckInfo & { running: boolean }) | null;
+  check: (CheckInfo & { running: boolean; problem: string | null }) | null;
   report: StabilityReport | null;
   notes: string[];
   toScreen: string[];
@@ -230,6 +231,12 @@ export function StabilityCheck({ studyId }: { studyId: string }) {
               }.`
             )}
           </p>
+
+          {check.problem && data.toScreen.length > 0 && (
+            <ProblemNote>
+              <p>{check.problem}</p>
+            </ProblemNote>
+          )}
 
           {data.notes.length > 0 && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm space-y-1 dark:border-amber-900 dark:bg-amber-950/30">

@@ -14,6 +14,23 @@ _CATEGORY_LINE = re.compile(r"^(F\d+\.\d+) ", re.MULTILINE)
 _CONDITION_LINE = re.compile(r"^(Q\d+)\. (.*)$", re.MULTILINE)
 
 
+# A paper whose title says so meets a provider without credit, the first time a question is
+# asked about it: so the browser tests see a run stop, and go on once the trouble is over
+_NO_CREDIT_TITLE = re.compile(r"^Title: .*\(no credit\)", re.MULTILINE)
+_refused: set[str] = set()
+
+
+def _refuse_once(prompt: str) -> None:
+    from src.services.provider_trouble import ProviderTrouble
+
+    if _NO_CREDIT_TITLE.search(prompt) and prompt not in _refused:
+        _refused.add(prompt)
+        raise ProviderTrouble(
+            "The fake provider answers no more: the account has no credit left (made up).",
+            lasting=True,
+        )
+
+
 class FakeProvider(LLMProvider):
     """A configurable fake LLM provider for testing.
 
@@ -58,6 +75,7 @@ class FakeProvider(LLMProvider):
         self.call_count += 1
         if self._should_raise:
             raise self._should_raise
+        _refuse_once(prompt or "")
         # Made-up usage, so that runs in test mode record tokens as real ones do
         record_usage("fake", "fake", len(prompt or "") // 4, 40)
         if self._responses:
