@@ -85,3 +85,6 @@ frontend/data/
 
 # A team server's list of who may sign in
 deploy/allowed-orcids.txt
+
+# Copies of the database and files (scripts/backup.sh)
+backups/

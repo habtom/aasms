@@ -7,7 +7,8 @@
 #                             (settings in .env, see .env.example)
 #   ./scripts/up.sh down      stops it (the data stays)
 #
-# Containers of services this version no longer has, such as MinIO, are removed.
+# Containers of services this version no longer has, such as MinIO, are removed. When the
+# app holds studies, its database is copied to backups/ first (see backup.sh).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -45,6 +46,21 @@ EOF
   exit 1
 }
 
+# A copy of the database before it is changed, when there is something in it
+copy_before_update() {
+  [ -n "${SKIP_BACKUP:-}" ] && return 0
+  docker compose up -d --wait postgres
+  studies="$(docker compose exec -T postgres psql -U sms_user -d sms_db -Atc \
+    'SELECT count(*) FROM "Study"' 2>/dev/null || true)"
+  case "$studies" in ""|0) return 0 ;; esac
+  if ! ./scripts/backup.sh update; then
+    echo
+    echo "The copy of the database failed, so the app was not updated. Free some space and"
+    echo "try again, or update without a copy: SKIP_BACKUP=1 ./scripts/up.sh"
+    exit 1
+  fi
+}
+
 APP_COMMIT="$(git rev-parse --short=7 HEAD)"
 APP_COMMIT_DATE="$(git log -1 --format=%cI)"
 if [ -n "$(git status --porcelain --untracked-files=no -- frontend python-service)" ]; then
@@ -67,10 +83,12 @@ if [ "${1:-}" = "server" ]; then
   # The app may now trust the gate to say who is signed in
   TRUST_GATE_USER=true
   export TRUST_GATE_USER
+  copy_before_update
   start --profile app --profile server up -d --build --remove-orphans "$@"
   echo "AASMS $APP_COMMIT is starting behind ORCID sign-in."
   exit 0
 fi
 
+copy_before_update
 start --profile app up -d --build --remove-orphans "$@"
 echo "AASMS $APP_COMMIT is starting: http://localhost:3000"

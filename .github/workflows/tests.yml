@@ -260,8 +260,8 @@ jobs:
           curl -fsS "$app/api/studies/$study/analysis/summary" | python3 -c '
           import json, sys
           stats = json.load(sys.stdin)["data"]
-          reasons = [(r["key"], r["papers"]) for r in stats["prismaFlow"]["exclusionReasons"]]
-          assert stats["excludedSources"] == 3 and reasons == [("E1", 3)], (stats["excludedSources"], reasons)
+          reasons = [(r["reason"]["key"], r["onAbstract"], r["onText"]) for r in stats["flow"]["reasons"]]
+          assert stats["excludedSources"] == 3 and reasons == [("E1", 3, 0)], (stats["excludedSources"], reasons)
           print("Exclusion reasons:", reasons)'
           # A stability check of four papers: two kept, two excluded, screened again
           check=$(curl -fsS -X POST "$app/api/studies/$study/stability-checks" -H "Content-Type: application/json" \
@@ -307,6 +307,31 @@ jobs:
           set -o pipefail
           npm ci --no-audit --no-fund
           NO_COLOR=1 npx playwright test 2>&1 | tee ../browser.log
+      - name: Lose a study and put it back from a backup
+        run: |
+          set -euo pipefail
+          app=http://localhost:3000
+          study=$(curl -fsS -X POST $app/api/studies -H "Content-Type: application/json" \
+            -d '{"title": "Backup check"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
+          curl -fsS -X POST "$app/api/studies/$study/sources/add" \
+            --form-string 'metadata={"sourceType":"pdf","title":"A kept paper","authors":["A. Author"],"sourceCategory":"FORMAL"}' \
+            -F "file=@paper.pdf;type=application/pdf" > /dev/null
+          ./scripts/backup.sh files
+          curl -fsS -X DELETE "$app/api/studies/$study" > /dev/null
+          files=$(ls backups/*.files.tar); dump="${files%.files.tar}.dump"
+          ./scripts/restore.sh --yes "$dump" "$files"
+          docker compose --profile app up -d
+          for i in $(seq 1 40); do
+            curl -fsS "$app/api/version" -o /dev/null 2>/dev/null && break
+            sleep 3
+          done
+          curl -fsS "$app/api/studies/$study" | grep -q "A kept paper"
+          source=$(curl -fsS "$app/api/studies/$study" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["sources"][0]["id"])')
+          curl -fsS "$app/api/studies/$study/sources/$source/content" | head -c 8 | grep -q "%PDF"
+          # up.sh copies a database that holds studies before it updates the app
+          ./scripts/up.sh 2>&1 | tail -3
+          ls backups | grep before-update
+          echo "The study and its PDF are back"
       - name: Start the sign-in gate in front
         run: |
           set -o pipefail

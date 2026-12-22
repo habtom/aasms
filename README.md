@@ -145,7 +145,7 @@ EOF
 
 The first build takes a few minutes. Then open **http://localhost:3000** and the **Setup check** in its header, which shows whether every part works and is set up as a study needs it; "Test the models" there calls each model once. Every port is open on your computer only, not to the network.
 
-- `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays. If that step fails, the script shows its message. Containers of services the new version no longer has, such as MinIO, are removed.
+- `./scripts/up.sh` again after `git pull` rebuilds and restarts the app. It copies the database to `backups/` first. On start, a short-lived `migrate` container brings the database to the schema of the new version (the migrations in `frontend/prisma/migrations`), so the data stays. If that step fails, the script shows its message. Containers of services the new version no longer has, such as MinIO, are removed.
 - `./scripts/up.sh down` stops everything; the data stays in Docker volumes.
 - The script builds the current commit into both images, so the sidebar and every screening run show it, and it notes uncommitted changes. Started with plain `docker compose --profile app up -d --build`, the app runs the same but shows the version as unknown.
 - Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
@@ -171,9 +171,25 @@ For a team that works on the same studies from different places. The server runs
 
 4. **Start it:** `./scripts/up.sh server`. Caddy gets the certificate within a minute; then open `https://<your DNS name>` and sign in with ORCID.
 5. **Updates:** `git pull && ./scripts/up.sh server`. The migrations run by themselves.
-6. **Backups:** the database with `docker compose exec -T postgres pg_dump -U sms_user sms_db > aasms-$(date +%F).sql`, and the files in the volume `files_data`.
+6. **Backups:** `./scripts/backup.sh files`, from cron once a day, and copy the folder `backups/` to another machine (see [Backups](#backups)).
 
 To let someone in or out, edit `deploy/allowed-orcids.txt` and run `docker compose restart oauth2-proxy`.
+
+---
+
+## Backups
+
+A study is months of work, and it lives in one database. Two scripts keep it safe:
+
+```bash
+./scripts/backup.sh          # the database, to backups/aasms-<date>.dump
+./scripts/backup.sh files    # the stored PDFs and web pages as well
+./scripts/restore.sh backups/aasms-<date>.dump [backups/aasms-<date>.files.tar]
+```
+
+- `./scripts/up.sh` makes a copy of the database by itself before it updates an app that holds studies, and stops when the copy fails. It keeps the last ten of these; copies you make are never deleted.
+- A restore replaces everything in the app by what it was at the time of the copy. It asks first, and copies the present state before it changes anything. Then `./scripts/up.sh` brings an older copy up to date.
+- Before a step you cannot repeat, such as the screening of a whole population, make a copy. For the replication package or another installation, export the study instead.
 
 ---
 
