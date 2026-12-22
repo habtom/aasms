@@ -1,224 +1,79 @@
 "use client";
 
-import { useMemo, useCallback } from "react";
-import { EChartsWrapper, echarts } from "./echarts-wrapper";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import type { CrossTabResult } from "@/types/analysis";
+import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
+import type { CrossTabResult } from "@/types/analysis";
+import { EChart, escaped } from "./echarts-wrapper";
+import type { MapCell } from "./map-plot";
 
-interface CellClickData {
-  rowId: string;
-  colId: string;
-  rowLabel: string;
-  colLabel: string;
-  count: number;
-  sourceIds: string[];
-}
+const ROW = 40;
 
-interface HeatmapProps {
-  title?: string;
-  data: CrossTabResult | undefined;
-  isLoading?: boolean;
-  height?: number;
-  gapThreshold?: number; // Cells with count <= this are highlighted as gaps
-  onCellClick?: (data: CellClickData) => void;
-  colorRange?: [string, string]; // [low, high] colors
-  onChartReady?: (chart: echarts.ECharts) => void;
-}
-
-const DEFAULT_COLOR_RANGE: [string, string] = ["#f3f4f6", "#3b82f6"];
-
+/** Two facets as a table whose cells get darker with the number of papers. */
 export function Heatmap({
-  title,
   data,
-  isLoading = false,
-  height = 500,
-  gapThreshold = 0,
-  onCellClick,
-  colorRange = DEFAULT_COLOR_RANGE,
-  onChartReady: onChartReadyProp,
-}: HeatmapProps) {
-  const option: EChartsOption = useMemo(() => {
-    if (!data || data.cells.length === 0) {
-      return {};
-    }
-
-    // Map row/col indices
-    const rowIndexMap = new Map(data.rowLabels.map((r, i) => [r.id, i]));
-    const colIndexMap = new Map(data.colLabels.map((c, i) => [c.id, i]));
-
-    // Find max count for color scaling
-    const maxCount = Math.max(...data.cells.map((c) => c.count), 1);
-
-    // Transform cells to heatmap data [x, y, value, rowId, colId, rowLabel, colLabel, sourceIds]
-    const heatmapData = data.cells.map((cell) => {
-      const x = colIndexMap.get(cell.colId) ?? 0;
-      const y = rowIndexMap.get(cell.rowId) ?? 0;
-      const rowLabel = data.rowLabels.find((r) => r.id === cell.rowId)?.label ?? "";
-      const colLabel = data.colLabels.find((c) => c.id === cell.colId)?.label ?? "";
-      return {
-        value: [x, y, cell.count],
-        rowId: cell.rowId,
-        colId: cell.colId,
-        rowLabel,
-        colLabel,
-        sourceIds: cell.sourceIds,
-        isGap: cell.count <= gapThreshold,
-      };
-    });
-
+  label,
+  onCell,
+}: {
+  data: CrossTabResult;
+  label: string;
+  onCell?: (cell: MapCell) => void;
+}) {
+  const cells = useMemo<MapCell[]>(() => {
+    const rows = new Map(data.rowLabels.map((r) => [r.id, r.label]));
+    const cols = new Map(data.colLabels.map((c) => [c.id, c.label]));
+    return data.cells.map((c) => ({
+      rowLabel: rows.get(c.rowId) ?? "",
+      colLabel: cols.get(c.colId) ?? "",
+      count: c.count,
+      sourceIds: c.sourceIds,
+    }));
+  }, [data]);
+  const option = useMemo<EChartsOption>(() => {
+    const row = new Map(data.rowLabels.map((r, i) => [r.id, i]));
+    const col = new Map(data.colLabels.map((c, i) => [c.id, i]));
+    const most = Math.max(1, ...data.cells.map((c) => c.count));
     return {
       tooltip: {
-        position: "top",
-        formatter: (params: any) => {
-          const { rowLabel, colLabel, value, isGap } = params.data;
-          const count = value[2];
-          const gapLabel = isGap ? '<br/><span style="color:#dc2626;">⚠ Research Gap</span>' : "";
-          return `${rowLabel} × ${colLabel}<br/>Count: ${count}${gapLabel}<br/><span style="color:#888;">Click to view sources</span>`;
+        formatter: (p) => {
+          const cell = cells[(p as { dataIndex: number }).dataIndex];
+          return `${escaped(cell.rowLabel)}, ${escaped(cell.colLabel)}<br/>${cell.count} papers`;
         },
       },
-      grid: {
-        // containLabel: true means these offsets include the axis labels, so a
-        // small left value lets long y-axis labels claim whatever width they need.
-        left: 8,
-        right: "10%",
-        // Reserve room below the axis labels for the horizontal visualMap legend
-        bottom: 60,
-        top: "10%",
-        containLabel: true,
-      },
+      grid: { left: 8, right: 16, top: 8, bottom: 8, containLabel: true },
       xAxis: {
         type: "category",
         data: data.colLabels.map((c) => c.label),
-        axisLabel: {
-          rotate: 45,
-          interval: 0,
-          // Wrap long category names onto multiple lines instead of clipping them
-          overflow: "break",
-          width: 140,
-          lineHeight: 14,
-        },
-        splitArea: {
-          show: true,
-        },
+        axisTick: { show: false },
+        axisLabel: { interval: 0, width: 90, overflow: "break", lineHeight: 14 },
       },
       yAxis: {
         type: "category",
+        inverse: true,
         data: data.rowLabels.map((r) => r.label),
-        axisLabel: {
-          // Wrap long category names onto multiple lines instead of clipping them
-          overflow: "break",
-          width: 180,
-          lineHeight: 14,
-        },
-        splitArea: {
-          show: true,
-        },
+        axisTick: { show: false },
+        axisLabel: { width: 180, overflow: "break", lineHeight: 14 },
       },
-      visualMap: {
-        min: 0,
-        max: maxCount,
-        calculable: true,
-        orient: "horizontal",
-        left: "center",
-        bottom: 0,
-        inRange: {
-          color: colorRange,
-        },
-      },
+      visualMap: { show: false, min: 0, max: most, inRange: { color: ["#ffffff", "#0072b2"] } },
       series: [
         {
           type: "heatmap",
-          data: heatmapData,
-          label: {
-            show: true,
-            formatter: (params: any) => {
-              const count = params.data.value[2];
-              return count > 0 ? count.toString() : "";
-            },
-          },
-          itemStyle: {
-            borderColor: "#fff",
-            borderWidth: 1,
-          },
-          emphasis: {
-            itemStyle: {
-              shadowBlur: 10,
-              shadowColor: "rgba(0, 0, 0, 0.3)",
-            },
-          },
+          data: data.cells.map((c, index) => ({
+            value: [col.get(c.colId)!, row.get(c.rowId)!, c.count],
+            index,
+            label: { color: c.count > most * 0.55 ? "#ffffff" : "#1f2937" },
+          })),
+          label: { show: true },
+          itemStyle: { borderColor: "#e5e7eb", borderWidth: 1 },
         },
       ],
     };
-  }, [data, gapThreshold, colorRange]);
-
-  // Handle chart click events for drill-down
-  const handleChartReady = useCallback(
-    (chart: echarts.ECharts) => {
-      // Pass chart instance to parent for export
-      onChartReadyProp?.(chart);
-
-      if (!onCellClick || !data) return;
-
-      chart.on("click", "series.heatmap", (params: any) => {
-        const { rowId, colId, rowLabel, colLabel, sourceIds, value } = params.data;
-        const count = value[2];
-        onCellClick({
-          rowId,
-          colId,
-          rowLabel,
-          colLabel,
-          count,
-          sourceIds,
-        });
-      });
-    },
-    [onCellClick, data, onChartReadyProp],
-  );
-
-  if (isLoading) {
-    return (
-      <Card>
-        {title && (
-          <CardHeader>
-            <CardTitle className="text-base">{title}</CardTitle>
-          </CardHeader>
-        )}
-        <CardContent>
-          <Skeleton className="w-full" style={{ height }} />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!data || data.cells.length === 0) {
-    return (
-      <Card>
-        {title && (
-          <CardHeader>
-            <CardTitle className="text-base">{title}</CardTitle>
-          </CardHeader>
-        )}
-        <CardContent className="py-8 text-center text-muted-foreground">
-          No cross-tabulation data available
-        </CardContent>
-      </Card>
-    );
-  }
-
+  }, [data, cells]);
   return (
-    <Card>
-      {title && (
-        <CardHeader>
-          <CardTitle className="text-base">{title}</CardTitle>
-        </CardHeader>
-      )}
-      <CardContent>
-        <EChartsWrapper option={option} height={height} onChartReady={handleChartReady} />
-      </CardContent>
-    </Card>
+    <EChart
+      option={option}
+      height={Math.max(180, data.rowLabels.length * ROW + 80)}
+      label={label}
+      onClick={(d) => onCell?.(cells[(d as { index: number }).index])}
+    />
   );
 }
-
-export type { CellClickData };

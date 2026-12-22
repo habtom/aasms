@@ -10,7 +10,12 @@ const why = {
 };
 const decisionSchema = z.union([
   z.object({ decision: z.enum(["INCLUDE", "UNCERTAIN", "EXCLUDE"]), ...why }),
-  z.object({ status: z.enum(["INCLUDED", "EXCLUDED", "PENDING", "NEEDS_REVIEW"]), ...why }),
+  z.object({
+    status: z.enum(["INCLUDED", "EXCLUDED", "PENDING", "NEEDS_REVIEW"]),
+    /** What the person read for it; worked out from the paper when left out */
+    stage: z.enum(["ABSTRACT", "FULL_TEXT"]).optional(),
+    ...why,
+  }),
 ]);
 
 /**
@@ -43,7 +48,7 @@ export async function PUT(
     const person = currentUser(request.headers)?.id ?? null;
     const change =
       "status" in parsed.data
-        ? personPlacement(source, parsed.data.status, why, person)
+        ? personPlacement(source, parsed.data.status, { ...why, stage: parsed.data.stage }, person)
         : personReadingChange(source, parsed.data.decision, why, person);
     const updated = await prisma.source.update({
       where: { id: sourceId },

@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/db";
 import type { DimensionConfig, Filter, TimeSeriesResult } from "@/types/analysis";
 import { filterMap, labelsOf, loadStudyMap, valuesOf, type StudyMap } from "./dimension-utils";
 
@@ -35,10 +36,22 @@ export function timeSeries(map: StudyMap, groupBy?: DimensionConfig): TimeSeries
   };
 }
 
+/** The year the last papers came in, when it is the last one shown and was not over then. */
+export function partialYear(years: number[], lastAdded: Date | null) {
+  if (!lastAdded || years.length === 0) return null;
+  const year = lastAdded.getUTCFullYear();
+  return years.at(-1) === year ? { year, addedOn: lastAdded.toISOString().slice(0, 10) } : null;
+}
+
 export async function getTimeSeriesData(
   studyId: string,
   groupBy?: DimensionConfig,
   filters?: Filter[],
 ): Promise<TimeSeriesResult> {
-  return timeSeries(filterMap(await loadStudyMap(studyId), filters), groupBy);
+  const [map, last] = await Promise.all([
+    loadStudyMap(studyId),
+    prisma.source.aggregate({ where: { studyId }, _max: { uploadedAt: true } }),
+  ]);
+  const result = timeSeries(filterMap(map, filters), groupBy);
+  return { ...result, partialYear: partialYear(result.years, last._max.uploadedAt) };
 }

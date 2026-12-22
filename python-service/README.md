@@ -54,6 +54,8 @@ Response includes `active_provider`, `model`, and `available_providers` without 
 - `POST /api/analyze-inclusion/file` and `/text`: the criteria against a paper's full text
 - `POST /api/classify/file` and `/text`: a paper's place on the facets of a scheme
 - `POST /api/coding/suggest`: categories and places for the concepts of an open facet
+- `POST /api/rq-answers`: drafts of answers to the research questions from the counts given, each number checked against them
+- `POST /api/citations/look-up`: what a paper cites and what cites it, from OpenAlex and Semantic Scholar
 - `POST /api/parse-pdf`: text and metadata of a PDF
 - `GET /api/screening-config`, `GET /api/classification-config`: models, settings and prompt fingerprints of now
 - `POST /api/screening-estimate`, `POST /api/classification-estimate`: cost and time before a run

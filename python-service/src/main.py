@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routers import (
     analysis,
+    answers,
     citations,
     coding,
     export,
@@ -45,6 +46,7 @@ app.add_middleware(
 
 # Include API routes
 app.include_router(analysis.router, prefix="/api")
+app.include_router(answers.router, prefix="/api")
 app.include_router(parsing.router, prefix="/api")
 app.include_router(scraping.router, prefix="/api")
 app.include_router(imports.router, prefix="/api")

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useRef, useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -9,152 +10,165 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { Grid3X3 } from "lucide-react";
-import { DimensionSelector } from "../shared/dimension-selector";
-import { ExportButton } from "../shared/export-button";
-import { BubblePlot, Heatmap } from "../charts";
+import { Skeleton } from "@/components/ui/skeleton";
+import { saveTable, useCrossTab, useMapChoice } from "@/hooks/use-analysis-page";
+import type { DimensionOption, MapFacetInfo } from "@/lib/map-dimensions";
+import type { CrossTabResult, DimensionConfig } from "@/types/analysis";
+import { Heatmap, MapPlot } from "../charts";
+import type { MapCell } from "../charts/map-plot";
+import { DimensionSelector, ExportMenu } from "../shared";
+import { Counted, Nothing } from "../shared/counted";
 import { CrossTabTable } from "../tables";
-import type { CrossTabResult } from "@/types/analysis";
-import type { DimensionOption, CellClickData } from "@/hooks/use-analysis-page";
+import type { OpenPapers } from "../drilldown/source-drilldown";
 
-interface SystematicMapTabProps {
-  dimensionOptions: DimensionOption[];
-  rowValue: string;
-  colValue: string;
-  rowLabel: string;
-  colLabel: string;
-  onRowDimensionChange: (value: string) => void;
-  onColDimensionChange: (value: string) => void;
-  viewType: "bubble" | "heatmap";
-  onViewTypeChange: (type: "bubble" | "heatmap") => void;
-  data: CrossTabResult | undefined;
-  isLoading: boolean;
-  onCellClick: (data: CellClickData) => void;
-  onExportCSV: () => void;
-  isExporting: boolean;
-}
+const POSITIONS = [
+  { part: "left", label: "To the left", none: "Nothing" },
+  { part: "rows", label: "In rows", none: undefined },
+  { part: "right", label: "To the right", none: undefined },
+] as const;
 
+/** The systematic map: the topic crossed with one or two other facets. */
 export function SystematicMapTab({
-  dimensionOptions,
-  rowValue,
-  colValue,
-  rowLabel,
-  colLabel,
-  onRowDimensionChange,
-  onColDimensionChange,
-  viewType,
-  onViewTypeChange,
-  data,
-  isLoading,
-  onCellClick,
-  onExportCSV,
-  isExporting,
-}: SystematicMapTabProps) {
-  const [chartInstance, setChartInstance] = useState<any>(null);
+  studyId,
+  facets,
+  options,
+  onOpen,
+}: {
+  studyId: string;
+  facets: MapFacetInfo[];
+  options: DimensionOption[];
+  onOpen: OpenPapers;
+}) {
+  const usable = options.filter((o) => !o.concepts);
+  const { choice, choose, rows, left, right } = useMapChoice(facets, usable);
+  const [view, setView] = useState<"bubbles" | "heatmap">("bubbles");
+  const figure = useRef<HTMLDivElement>(null);
+  const ofLeft = useCrossTab(studyId, rows, left);
+  const ofRight = useCrossTab(studyId, rows, right);
+  const nameOf = (value: string) => usable.find((o) => o.value === value)?.label ?? "";
+  const rowName = nameOf(choice.rows);
+  const open = (cell: MapCell) => onOpen(`${cell.rowLabel} × ${cell.colLabel}`, cell.sourceIds);
 
-  const handleChartReady = useCallback((chart: any) => {
-    setChartInstance(chart);
-  }, []);
-
-  const hasBothDimensions = rowValue && colValue;
+  const sides = (
+    [
+      { dimension: left, name: nameOf(choice.left), query: ofLeft },
+      { dimension: right, name: nameOf(choice.right), query: ofRight },
+    ] as const
+  ).filter((s): s is typeof s & { dimension: DimensionConfig } => s.dimension !== null);
+  const loaded = sides.flatMap(({ query, ...s }) =>
+    query.data ? [{ ...s, data: query.data as CrossTabResult }] : [],
+  );
+  const failed = sides.find((s) => s.query.error)?.query.error;
+  const same = new Set([choice.rows, choice.left, choice.right]).size < 3;
+  const empty = loaded.length > 0 && loaded.every((s) => s.data.grandTotal === 0);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Create Systematic Map</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {/* Dimension Selectors */}
-        <div className="grid md:grid-cols-3 gap-4 mb-6">
-          <div className="space-y-2">
-            <Label>Row Dimension (Y-axis)</Label>
-            <DimensionSelector
-              value={rowValue}
-              onValueChange={onRowDimensionChange}
-              options={dimensionOptions}
-              placeholder="Select row dimension"
-              className="w-full"
-            />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">Systematic map</CardTitle>
+            <CardDescription className="max-w-2xl">
+              Which topics the papers cover, with what kind of contribution and research, after
+              Petersen et al. (2008). The area of a bubble grows with its papers. Click one to see
+              them.
+            </CardDescription>
           </div>
-
-          <div className="space-y-2">
-            <Label>Column Dimension (X-axis)</Label>
-            <DimensionSelector
-              value={colValue}
-              onValueChange={onColDimensionChange}
-              options={dimensionOptions}
-              placeholder="Select column dimension"
-              className="w-full"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Visualization Type</Label>
-            <Select
-              value={viewType}
-              onValueChange={(v) => onViewTypeChange(v as "bubble" | "heatmap")}
-            >
-              <SelectTrigger className="w-full">
+          <ExportMenu name="systematic-map" figure={figure} />
+        </div>
+        <div className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-4">
+          {POSITIONS.map(({ part, label, none }) => (
+            <div key={part} className="space-y-1">
+              <Label className="text-xs text-muted-foreground">{label}</Label>
+              <DimensionSelector
+                value={choice[part]}
+                onValueChange={(value) => choose({ [part]: value })}
+                options={usable}
+                none={none}
+                label={label}
+                className="w-full"
+              />
+            </div>
+          ))}
+          <div className="space-y-1">
+            <Label className="text-xs text-muted-foreground">Drawn as</Label>
+            <Select value={view} onValueChange={(v) => setView(v as "bubbles" | "heatmap")}>
+              <SelectTrigger className="w-full" aria-label="Drawn as">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="bubble">Bubble Plot</SelectItem>
+                <SelectItem value="bubbles">Bubbles</SelectItem>
                 <SelectItem value="heatmap">Heatmap</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </div>
-
-        {/* Visualization */}
-        {hasBothDimensions ? (
-          <div className="space-y-6">
-            {/* Export button */}
-            <div className="flex justify-end">
-              <ExportButton
-                onExportCSV={onExportCSV}
-                isExportingCSV={isExporting}
-                chartInstance={chartInstance}
-                chartTitle={`${rowLabel}-vs-${colLabel}`}
-              />
-            </div>
-
-            {/* Chart */}
-            {viewType === "bubble" ? (
-              <BubblePlot
-                title={`${rowLabel} × ${colLabel}`}
-                data={data}
-                isLoading={isLoading}
-                onCellClick={onCellClick}
-                height={Math.max(400, (data?.rowLabels.length ?? 5) * 50)}
-                onChartReady={handleChartReady}
-              />
-            ) : (
-              <Heatmap
-                title={`${rowLabel} × ${colLabel}`}
-                data={data}
-                isLoading={isLoading}
-                onCellClick={onCellClick}
-                gapThreshold={1}
-                height={Math.max(400, (data?.rowLabels.length ?? 5) * 50)}
-                onChartReady={handleChartReady}
-              />
-            )}
-
-            {/* Table */}
-            <CrossTabTable
-              title="Cross-Tabulation Details"
-              data={data}
-              isLoading={isLoading}
-              onCellClick={onCellClick}
-              gapThreshold={1}
-            />
-          </div>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {failed ? (
+          <p className="text-sm text-red-700">{failed.message}</p>
+        ) : !rows || !right ? (
+          <Nothing>
+            A map needs a facet with categories. Add one on the Classification page, or group the
+            concepts of an open facet into categories.
+          </Nothing>
+        ) : same ? (
+          <Nothing>Choose a different facet for each place.</Nothing>
+        ) : loaded.length < sides.length ? (
+          <Skeleton className="h-96 w-full" />
+        ) : empty ? (
+          <Nothing>No included paper has a value on these facets yet.</Nothing>
         ) : (
-          <div className="py-12 text-center text-muted-foreground">
-            <Grid3X3 className="h-12 w-12 mx-auto mb-4 opacity-50" />
-            <p>Select both row and column dimensions to generate a systematic map</p>
-          </div>
+          <>
+            <div ref={figure}>
+              {view === "bubbles" ? (
+                <MapPlot
+                  rowName={rowName}
+                  rows={loaded[0].data.rowLabels}
+                  left={loaded.length > 1 ? loaded[0] : null}
+                  right={loaded[loaded.length - 1]}
+                  onCell={open}
+                />
+              ) : (
+                <div className="space-y-6">
+                  {loaded.map((s) => (
+                    <Heatmap
+                      key={s.name}
+                      data={s.data}
+                      label={`${rowName} by ${s.name}`}
+                      onCell={(cell) => cell.count > 0 && open(cell)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            {loaded.map((s) => (
+              <section key={s.name} className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-medium">
+                    {rowName} × {s.name}
+                  </h3>
+                  <ExportMenu
+                    name="map"
+                    table={(format) =>
+                      saveTable(studyId, format, {
+                        type: "crosstab",
+                        rowDimension: rows,
+                        colDimension: s.dimension,
+                      })
+                    }
+                  />
+                </div>
+                <CrossTabTable data={s.data} rowName={rowName} colName={s.name} onCell={open} />
+                <Counted
+                  total={s.data.grandTotal}
+                  without={s.data.without}
+                  value="a value on both"
+                  several={s.data.cells.reduce((sum, c) => sum + c.count, 0) > s.data.grandTotal}
+                />
+              </section>
+            ))}
+          </>
         )}
       </CardContent>
     </Card>

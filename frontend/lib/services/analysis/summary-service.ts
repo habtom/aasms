@@ -3,7 +3,7 @@ import type { SummaryStats } from "@/types/analysis";
 import { SourceCategory } from "@prisma/client";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
 import { loadStudyMap, percent } from "./dimension-utils";
-import { getExclusionReasons } from "./exclusion-reasons";
+import { getStudyFlow } from "./flow-service";
 
 /** The study in numbers: its papers, venues and years, and how far each facet reaches. */
 export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
@@ -15,9 +15,8 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     classifiedSources,
     formalSources,
     greySources,
-    importBatchAgg,
-    otherSourcesIdentified,
     venues,
+    flow,
   ] = await Promise.all([
     loadStudyMap(studyId),
     prisma.source.count({ where: { studyId } }),
@@ -27,18 +26,13 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     }),
     prisma.source.count({ where: { ...included, sourceCategory: SourceCategory.FORMAL } }),
     prisma.source.count({ where: { ...included, sourceCategory: SourceCategory.GREY } }),
-    prisma.importBatch.aggregate({
-      where: { studyId },
-      _sum: { totalRecords: true, duplicates: true },
-    }),
-    // Sources added outside a database import (seeds, snowballing, manual entry)
-    prisma.source.count({ where: { studyId, importBatchId: null } }),
     prisma.source.groupBy({
       by: ["venue"],
       where: { ...included, venue: { not: null } },
       _count: { venue: true },
       orderBy: { _count: { venue: "desc" } },
     }),
+    getStudyFlow(studyId),
   ]);
   const includedSources = map.papers.length;
   const years = map.papers.flatMap((p) => (p.year === null ? [] : [p.year]));
@@ -52,17 +46,6 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
       coveragePercent: Math.round(percent(classified, includedSources)),
     };
   });
-
-  // The diagram shows its counts without reasons rather than fail on them
-  const exclusionReasons = await getExclusionReasons(studyId)
-    .then((r) => r.reasons)
-    .catch((error) => {
-      console.error("[summary] exclusion reasons could not be read", error);
-      return null;
-    });
-
-  const totalRecordsIdentified = importBatchAgg._sum.totalRecords ?? totalSources;
-  const duplicatesRemoved = importBatchAgg._sum.duplicates ?? 0;
 
   return {
     totalSources,
@@ -78,11 +61,6 @@ export async function getSummaryStats(studyId: string): Promise<SummaryStats> {
     uniqueVenues: venues.length,
     topVenues: venues.slice(0, 10).map((v) => ({ name: v.venue!, count: v._count.venue })),
     facetCoverage,
-    prismaFlow: {
-      totalRecordsIdentified,
-      duplicatesRemoved,
-      otherSourcesIdentified,
-      exclusionReasons,
-    },
+    flow,
   };
 }

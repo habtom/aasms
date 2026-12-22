@@ -360,3 +360,61 @@ worse than one left to the researchers. The reason is a few words.
 Reply with JSON and nothing else, with exactly {len(codes)} places, one per concept:
 {{"places": [{{"id": "{codes[0][0]}", "category": "{categories[0][0]} or none", "reason": "a few words"}}]}}
 """
+
+
+def build_answer_prompt(question: dict, included: int) -> str:
+    """Asks for a draft that puts the numbers of the map into words.
+
+    question: its text as `question`; `tables` with the papers per category of each facet
+    that answers it, some with quotes; `crossings` of these facets with others; and the
+    papers per year as `years`.
+    """
+    parts = []
+    for table in question.get("tables") or []:
+        about = f" ({table['description']})" if table.get("description") else ""
+        several = (
+            " A paper can be in more than one category, so the numbers must not be added up."
+            if table.get("several")
+            else ""
+        )
+        lines = [
+            f"Facet: {table['name']}{about}",
+            f"n = {table['n']} papers with a value; {table['without']} have none.{several}",
+        ]
+        for row in table["rows"]:
+            lines.append(f"- {row['name']}: {row['count']} papers ({row['percentage']:.1f}%)")
+            lines.extend(f'    {e["paper"]}: "{e["quote"]}"' for e in row.get("examples") or [])
+        parts.append("\n".join(lines))
+    for crossing in question.get("crossings") or []:
+        largest = "; ".join(
+            f"{c['row']} with {c['column']}: {c['count']}" for c in crossing["largest"]
+        )
+        parts.append(
+            f"{crossing['rows']} crossed with {crossing['columns']}, n = {crossing['n']} papers "
+            f"with both.\nLargest: {largest}.\n"
+            f"{crossing['empty']} of {crossing['pairs']} pairs of categories have no paper."
+        )
+    if question.get("years"):
+        years = ", ".join(f"{y['year']}: {y['count']}" for y in question["years"])
+        parts.append(f"Papers per year: {years}")
+    data = "\n\n".join(parts) or "No facet has been classified for this question yet."
+    return f"""You draft the results section of a systematic mapping study in software engineering. The
+study includes {included} papers. The numbers below were counted from their classification.
+
+Research question: {question["question"]}
+
+{data}
+
+Draft an answer to the question from these numbers. The authors check and edit it.
+- Use only the numbers given. Do not add, subtract or estimate any, and give the count with
+  a percentage, as in "21 papers (44%)".
+- Say what the papers do, not why, and do not judge how good they are: a map counts
+  research, it does not weigh evidence.
+- Quote or paraphrase a paper only from the quotes above, and cite it by its number, as in
+  [P12]. Name no paper, author or system that is not there.
+- Under "limits", say what the numbers leave open for this question: papers without a value,
+  small numbers, categories without papers. No limits that the data do not show.
+
+Reply with JSON and nothing else:
+{{"answer": "one or two paragraphs", "findings": ["a sentence with its numbers", "..."], "limits": ["..."]}}
+"""

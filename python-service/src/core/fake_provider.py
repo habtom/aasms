@@ -66,12 +66,12 @@ class FakeProvider(LLMProvider):
         # Detect response type based on schema
         is_classification = isinstance(response_schema, dict) and "answers" in response_schema
 
-        is_rq_summary = isinstance(response_schema, dict) and (
-            "summary" in response_schema and "key_findings" in response_schema
-        )
+        is_rq_answer = isinstance(response_schema, dict) and "findings" in response_schema
 
         is_batch_screening = isinstance(response_schema, dict) and "evaluations" in response_schema
-        is_screening = isinstance(response_schema, dict) and "answer" in response_schema
+        is_screening = (
+            isinstance(response_schema, dict) and "answer" in response_schema and not is_rq_answer
+        )
 
         if is_screening:
             return self.screening_answer(prompt or "")
@@ -85,18 +85,8 @@ class FakeProvider(LLMProvider):
                 ]
             }
 
-        if is_rq_summary:
-            return {
-                "summary": "Based on the analysis of included sources, this research question "
-                "is addressed by multiple studies with varying approaches.",
-                "key_findings": [
-                    "Finding 1: Multiple approaches were identified.",
-                    "Finding 2: Results show consistent patterns across studies.",
-                    "Finding 3: Some areas remain under-explored.",
-                ],
-                "evidence_quality": "moderate",
-                "gaps": ["Limited coverage of emerging techniques."],
-            }
+        if is_rq_answer:
+            return self.rq_answer(prompt or "")
 
         if is_classification:
             return {"answers": self.classification_answers(prompt or "")}
@@ -105,6 +95,21 @@ class FakeProvider(LLMProvider):
         if isinstance(response_schema, dict) and "categories" in response_schema:
             return {"categories": self.new_categories(prompt or "")}
         return {"reasoning": self.reasoning, "confidence": self.confidence}
+
+    def rq_answer(self, prompt: str) -> dict:
+        """A draft from the first row of the first table, and a number that is in none."""
+        row = re.search(r"^- (.+?): (\d+) papers \((.+?%)\)", prompt, re.MULTILINE)
+        paper = re.search(r"^ {4}(P\d+): ", prompt, re.MULTILINE)
+        said = (
+            f"{row.group(1)} comes up in {row.group(2)} papers ({row.group(3)})"
+            if row
+            else "No paper has been classified for this question"
+        )
+        return {
+            "answer": f"{said}{f' [{paper.group(1)}]' if paper else ''}. (Made-up answer)",
+            "findings": [f"{said}.", "This made-up finding names 987 papers."],
+            "limits": ["The answers are made up in the test mode."],
+        }
 
     def classification_answers(self, prompt: str) -> list[dict]:
         """The first category of each facet, two concepts of the title, and a research type

@@ -15,6 +15,16 @@ interface MappingTableOptions {
   sortOrder?: "asc" | "desc";
 }
 
+/** What placesOf needs of a paper's analysis. */
+export const PLACES_SELECT = {
+  select: {
+    classifications: {
+      select: { facetId: true, value: true, category: { select: { name: true, order: true } } },
+    },
+    facetResults: { select: { facetId: true, outcome: true } },
+  },
+} satisfies Prisma.SourceAnalysisDefaultArgs;
+
 const SELECT = {
   id: true,
   title: true,
@@ -23,24 +33,17 @@ const SELECT = {
   venue: true,
   doi: true,
   sourceCategory: true,
-  analysis: {
-    select: {
-      classifications: {
-        select: { facetId: true, value: true, category: { select: { name: true, order: true } } },
-      },
-      facetResults: { select: { facetId: true, outcome: true } },
-    },
-  },
+  analysis: PLACES_SELECT,
 } satisfies Prisma.SourceSelect;
 
 /** A paper's words per facet: its categories or concepts, or in brackets why it has none. */
-function placesOf(
-  source: Prisma.SourceGetPayload<{ select: typeof SELECT }>,
+export function placesOf(
+  analysis: Prisma.SourceAnalysisGetPayload<typeof PLACES_SELECT> | null,
   facetIds?: string[],
 ): Record<string, string[]> {
   const places: Record<string, { word: string; order: number }[]> = {};
   const wanted = (id: string) => !facetIds?.length || facetIds.includes(id);
-  for (const c of source.analysis?.classifications ?? []) {
+  for (const c of analysis?.classifications ?? []) {
     const word = c.category?.name ?? c.value;
     if (!word || !wanted(c.facetId)) continue;
     const own = (places[c.facetId] ??= []);
@@ -52,7 +55,7 @@ function placesOf(
       own.sort((a, b) => a.order - b.order).map((p) => p.word),
     ]),
   );
-  for (const r of source.analysis?.facetResults ?? []) {
+  for (const r of analysis?.facetResults ?? []) {
     if (!words[r.facetId] && wanted(r.facetId) && r.outcome !== "ASSIGNED") {
       words[r.facetId] = [`(${OUTCOME_WORDS[r.outcome]})`];
     }
@@ -95,7 +98,7 @@ export async function getMappingTableData(
         ...(show("year") && { year: publicationYear(source.publicationDate) }),
         ...(show("venue") && { venue: source.venue }),
         ...(show("sourceType") && { sourceCategory: source.sourceCategory }),
-        classifications: placesOf(source, facetIds),
+        classifications: placesOf(source.analysis, facetIds),
       }),
     ),
     total,
@@ -126,7 +129,7 @@ export async function generateMappingTableCsv(
       facets.map((f) => f.name),
     ),
     sources.map((source) => {
-      const places = placesOf(source, facetIds);
+      const places = placesOf(source.analysis, facetIds);
       return [
         source.id,
         source.title,

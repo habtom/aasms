@@ -1,3 +1,3 @@
 export { CrossTabTable } from "./cross-tab-table";
-export { MappingTable } from "./mapping-table";
-export { GapAnalysis } from "./gap-analysis";
+export { FrequencyTable } from "./frequency-table";
+export { GapList } from "./gap-list";

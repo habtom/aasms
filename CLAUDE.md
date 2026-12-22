@@ -44,11 +44,11 @@ No build step. Load unpacked from `chrome-extension/` via `chrome://extensions`.
 
 ### Three-Service Architecture
 - **Frontend** (`frontend/`): Next.js App Router. Serves UI and API routes. Connects to PostgreSQL via Prisma; keeps files in a folder (or an S3 store, `FILE_STORE=s3`).
-- **Python Service** (`python-service/`): FastAPI. Handles all AI/LLM operations — inclusion analysis, classification, open coding, PDF parsing, web scraping, bulk imports. Frontend calls it at `PYTHON_SERVICE_URL`.
+- **Python Service** (`python-service/`): FastAPI. Handles all AI/LLM operations — inclusion analysis, classification, open coding, PDF parsing, web scraping, bulk imports, drafts of answers. Frontend calls it at `PYTHON_SERVICE_URL`.
 - **Chrome Extension** (`chrome-extension/`): Manifest v3. Extracts metadata from academic publisher sites (ACM, IEEE, arXiv, Springer, Scopus, ScienceDirect) and sends to the frontend API.
 
 ### Database (Prisma schema in `frontend/prisma/schema.prisma`)
-Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **SchemeChange** every change of the scheme. **RqRecipe** / **RqRun** power the analysis dashboard.
+Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **SchemeChange** every change of the scheme. **PersonDecision** logs every decision of a person with what they had read (`stage`); **MethodNote** holds what people say about the method checklist.
 
 ### Key Patterns
 
@@ -62,7 +62,11 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **What people decided stays**: runs never touch a decision or an answer that a person set or confirmed (`isManual`, `checkedAt`, `finalDecision`). `Classification` rows are derived by `rebuildAssignments`, never written by hand.
 
-**Analysis Dimensions** (`frontend/lib/services/analysis/dimension-utils.ts`): Reusable dimension system for frequency, crosstab, timeseries, and gap analyses. Supports filtering by status, decision, facet values, and metadata fields.
+**Analysis Dimensions** (`frontend/lib/services/analysis/dimension-utils.ts`): All tables and figures count from one list of the included papers (`loadStudyMap`), each paper once per value. Never count classifications with a query of your own.
+
+**Flow diagram** (`lib/study-flow.ts`): `stepOf` puts every paper at exactly one step; tests check that the numbers add up.
+
+**Tables for the paper** (`lib/latex.ts`, `lib/services/paper/`): a table is a `PaperTable`, written as LaTeX, Markdown or CSV. A new table goes into `study-tables.ts`. Figures are SVG inside an element with `data-figure`, which `ExportMenu` saves.
 
 **Metadata Binding**: Facets can bind to source metadata fields (publicationDate, venue, venueType), which places papers without LLM calls.
 

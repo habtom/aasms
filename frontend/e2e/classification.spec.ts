@@ -1,28 +1,5 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { addSourceViaAPI, createStudyWithCriteria, createStudyWithFacets } from "./helpers";
-
-/** A study with two facets and papers that a person has included. */
-async function studyWithIncludedPapers(request: APIRequestContext, title: string, papers = 3) {
-  const study = await createStudyWithFacets(request, title);
-  for (let i = 1; i <= papers; i++) {
-    const source = await addSourceViaAPI(request, study.id, {
-      title: `Planning Paper ${i}`,
-      abstract: `Paper ${i} combines symbolic planning with a language model and evaluates it in simulation.`,
-    });
-    const included = await request.patch(`/api/studies/${study.id}/sources/${source.id}`, {
-      data: { status: "INCLUDED" },
-    });
-    expect(included.ok()).toBeTruthy();
-  }
-  return study;
-}
-
-async function classify(page: Page, studyId: string, papers: number) {
-  await page.goto(`/studies/${studyId}/classification`);
-  await page.getByRole("button", { name: `Classify ${papers} papers` }).click();
-  // The run goes on in the server; the counts of the scheme come with its end
-  await expect(page.getByTestId("to-check")).toBeVisible({ timeout: 60_000 });
-}
+import { test, expect } from "@playwright/test";
+import { classify, createStudyWithCriteria, studyWithIncludedPapers } from "./helpers";
 
 test.describe("Classification", () => {
   test("a standard facet is added and changed, and every change is on record", async ({

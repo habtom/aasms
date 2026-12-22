@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { useRef, useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -9,150 +9,114 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Info } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { DimensionSelector } from "../shared/dimension-selector";
-import { ExportButton } from "../shared/export-button";
-import { AnalysisBarChart, AnalysisPieChart } from "../charts";
-import { FrequencyTable } from "../frequency-table";
-import type { FrequencyResult } from "@/types/analysis";
-import type { DimensionOption } from "@/hooks/use-analysis-page";
+import { Skeleton } from "@/components/ui/skeleton";
+import { saveTable, useFrequency } from "@/hooks/use-analysis-page";
+import type { DimensionOption } from "@/lib/map-dimensions";
+import { BarChart, PieChart } from "../charts";
+import { DimensionSelector, ExportMenu } from "../shared";
+import { Counted, Nothing } from "../shared/counted";
+import { FrequencyTable } from "../tables";
+import type { OpenPapers } from "../drilldown/source-drilldown";
 
-interface FrequencyTabProps {
-  dimensionOptions: DimensionOption[];
-  selectedValue: string;
-  selectedLabel: string;
-  onDimensionChange: (value: string) => void;
-  chartType: "bar" | "pie";
-  onChartTypeChange: (type: "bar" | "pie") => void;
-  data: FrequencyResult | undefined;
-  isLoading: boolean;
-  onExportCSV: () => void;
-  isExporting: boolean;
-}
+// More bars than this are no figure; the table shows them all
+const MAX_BARS = 25;
 
+/** How the papers spread over one facet or one field of the record. */
 export function FrequencyTab({
-  dimensionOptions,
-  selectedValue,
-  selectedLabel,
-  onDimensionChange,
-  chartType,
-  onChartTypeChange,
-  data,
-  isLoading,
-  onExportCSV,
-  isExporting,
-}: FrequencyTabProps) {
-  const [chartInstance, setChartInstance] = useState<any>(null);
-
-  const handleChartReady = useCallback((chart: any) => {
-    setChartInstance(chart);
-  }, []);
-
-  // Determine if this is a multi-classification facet (only available in coverage mode)
-  const isMultiClass = data?.multiClassification?.isMultiClass ?? false;
-  const avgCategories = data?.multiClassification?.avgCategoriesPerSource ?? 0;
-
-  // Check if we're showing combinations (pie chart mode shows exclusive combinations)
-  const isCombinationsMode = chartType === "pie" && selectedValue.startsWith("facet:");
-
-  // Dynamic chart title based on mode
-  const chartTitle = useMemo(() => {
-    if (isCombinationsMode) {
-      return `${selectedLabel} Combinations`;
-    }
-    if (isMultiClass) {
-      return `${selectedLabel} Coverage`;
-    }
-    return `${selectedLabel} Distribution`;
-  }, [selectedLabel, isCombinationsMode, isMultiClass]);
+  studyId,
+  options,
+  value,
+  onValueChange,
+  onOpen,
+}: {
+  studyId: string;
+  options: DimensionOption[];
+  value: string;
+  onValueChange: (value: string) => void;
+  onOpen: OpenPapers;
+}) {
+  const [kind, setKind] = useState<"bar" | "pie">("bar");
+  const figure = useRef<HTMLDivElement>(null);
+  const option = options.find((o) => o.value === value) ?? options[0];
+  // In a pie every paper is in one slice, so papers with several categories get their own
+  const mode = kind === "pie" && option?.group === "facet" ? "combinations" : "coverage";
+  const { data, error } = useFrequency(studyId, option?.dimension ?? null, mode);
+  if (!option) return null;
+  const items = data?.items ?? [];
+  const several = items.reduce((sum, i) => sum + i.count, 0) > (data?.total ?? 0);
+  const bars = items.slice(0, MAX_BARS);
 
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CardTitle className="text-base">Category Frequency</CardTitle>
-            {isMultiClass && !isCombinationsMode && (
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Info className="h-4 w-4 text-muted-foreground cursor-help" />
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">
-                    <p className="text-sm">
-                      Sources may belong to multiple categories. Average: {avgCategories} categories
-                      per source. Percentages show coverage, not distribution.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            )}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">{option.label}</CardTitle>
+            <CardDescription>
+              {mode === "combinations"
+                ? "Papers by their combination of categories: every paper is in one slice."
+                : "Papers per category. Click a category to see its papers."}
+            </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <DimensionSelector
-              value={selectedValue}
-              onValueChange={onDimensionChange}
-              options={dimensionOptions}
-              placeholder="Select dimension"
+              value={option.value}
+              onValueChange={onValueChange}
+              options={options}
+              label="Count by"
             />
-
-            <Select value={chartType} onValueChange={(v) => onChartTypeChange(v as "bar" | "pie")}>
-              <SelectTrigger className="w-[120px]">
+            <Select value={kind} onValueChange={(v) => setKind(v as "bar" | "pie")}>
+              <SelectTrigger className="w-[110px]" aria-label="Kind of figure">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="bar">Bar Chart</SelectItem>
-                <SelectItem value="pie">Pie Chart</SelectItem>
+                <SelectItem value="bar">Bars</SelectItem>
+                <SelectItem value="pie">Pie</SelectItem>
               </SelectContent>
             </Select>
-
-            <ExportButton
-              onExportCSV={onExportCSV}
-              isExportingCSV={isExporting}
-              chartInstance={chartInstance}
-              chartTitle={`${selectedLabel}-frequency`}
+            <ExportMenu
+              name={`papers-by-${option.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+              figure={figure}
+              table={(format) =>
+                saveTable(studyId, format, { type: "frequency", dimension: option.dimension })
+              }
             />
           </div>
         </div>
-        {(isMultiClass || isCombinationsMode) && (
-          <CardDescription className="text-xs text-muted-foreground mt-1">
-            {isCombinationsMode
-              ? "Showing unique category combinations (each source appears in exactly one slice)"
-              : "Multi-classification: sources may appear in multiple categories"}
-          </CardDescription>
-        )}
       </CardHeader>
       <CardContent>
-        {selectedValue && (
-          <div className="grid md:grid-cols-2 gap-6">
-            {chartType === "bar" ? (
-              <AnalysisBarChart
-                title={chartTitle}
-                data={data}
-                isLoading={isLoading}
-                orientation="horizontal"
-                height={Math.max(300, (data?.items.length ?? 5) * 40)}
-                onChartReady={handleChartReady}
+        {error ? (
+          <p className="text-sm text-red-700">{error.message}</p>
+        ) : !data ? (
+          <Skeleton className="h-64 w-full" />
+        ) : data.total === 0 ? (
+          <Nothing>No included paper has a value here yet.</Nothing>
+        ) : (
+          <>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div ref={figure}>
+                {kind === "bar" ? (
+                  <BarChart items={bars} label={`Papers by ${option.label}`} />
+                ) : (
+                  <PieChart
+                    items={bars.filter((i) => i.count > 0)}
+                    label={`Papers by ${option.label}`}
+                  />
+                )}
+                {items.length > bars.length && (
+                  <p className="text-xs text-muted-foreground">
+                    The {MAX_BARS} most frequent of {items.length}; the table has them all.
+                  </p>
+                )}
+              </div>
+              <FrequencyTable
+                items={items}
+                name={mode === "combinations" ? "Combination" : option.label}
+                onItem={(item) => onOpen(item.label, item.sourceIds)}
               />
-            ) : (
-              <AnalysisPieChart
-                title={chartTitle}
-                data={data}
-                isLoading={isLoading}
-                donut
-                onChartReady={handleChartReady}
-              />
-            )}
-            <FrequencyTable
-              title={
-                isCombinationsMode ? `${selectedLabel} Combinations` : `${selectedLabel} Breakdown`
-              }
-              data={data}
-              isLoading={isLoading}
-              showMultiClassInfo={isMultiClass && !isCombinationsMode}
-            />
-          </div>
+            </div>
+            <Counted total={data.total} without={data.without} several={several} className="mt-4" />
+          </>
         )}
       </CardContent>
     </Card>

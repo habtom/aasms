@@ -47,7 +47,9 @@ describe("PUT /api/studies/[id]/sources/[sourceId]/analysis/inclusion-exclusion"
     expect(mockPrisma.source.update.mock.calls[0][0].data).toEqual({
       status: "INCLUDED",
       finalDecision: null,
-      personDecisions: { create: { fromStatus: "EXCLUDED", toStatus: "INCLUDED" } },
+      personDecisions: {
+        create: { fromStatus: "EXCLUDED", toStatus: "INCLUDED", stage: "ABSTRACT" },
+      },
     });
   });
 

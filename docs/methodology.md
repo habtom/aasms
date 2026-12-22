@@ -58,8 +58,8 @@ A systematic mapping study provides a structured overview of a research area by 
 
 - **Frequency analysis**: Count studies per category for each facet → bar charts, pie charts
 - **Time-series analysis**: Plot number of studies per year, optionally grouped by facet → line charts
-- **Cross-tabulation (systematic maps)**: 2D matrices combining two facets → bubble plots, heatmaps
-  - Cell size/color represents number of studies
+- **Systematic map**: A bubble plot with the topic in rows, crossed with one facet to the left (contribution) and one to the right (research type), after Petersen et al. (2008)
+  - The size of a bubble is proportional to the number of papers; counts and percentages stand next to it
   - Reveals research gaps (empty or sparse cells)
 - **Gap identification**: Highlight underexplored combinations of facets
 - **Summary statistics**: Total studies, included/excluded counts, year range, venue distribution
@@ -72,7 +72,8 @@ A systematic mapping study provides a structured overview of a research area by 
   - *Generalizability*: Database selection covers relevant literature
   - *Interpretive validity*: Conclusions follow from data
   - *Repeatability*: Protocol documented enough for replication
-- **Report structure**: Background → method → results (one section per RQ) → discussion → threats → conclusion
+- **Report structure**: Background → method → results (one section per RQ) → discussion → threats → conclusion, and an appendix with the included and the excluded borderline papers
+- **Evaluating the study** (Petersen et al. 2015, Section 5.4): 26 actions a study can take, and rubrics for five things: the need for the review (0 to 2), the search strategy (0 to 2), the evaluation of the search (0 to 3), extraction and classification (0 to 3) and validity (0 or 1). They suggest reporting the share of the actions taken; in the 52 studies they looked at, the median was 33% and a quarter was above 40%. Beyond some point more actions may not pay off, so the share is no goal in itself
 
 ---
 
@@ -148,9 +149,11 @@ The SMS Assistant platform implements the above methodology as follows:
 | Reliability of the classification | A random sample classified a second time, with kappa for each facet |
 | Frequency analysis | Analysis → Distributions tab |
 | Time-series trends | Analysis → Trends tab |
-| Systematic maps (crosstabs) | Analysis → Systematic Maps tab (heatmaps + bubble plots) |
+| Systematic map | Analysis → Systematic Maps tab: bubble plot with a facet on each side, or a heatmap |
 | Gap analysis | Analysis → Research Gaps tab |
-| Data export | BibTeX/RIS export, Excel export, CSV from analysis tabs |
+| Flow of the papers | PRISMA 2020 diagram on the Analysis page |
+| Checklist, rubrics and validity | Method checklist page, filled in from the study's data where possible |
+| Reporting | Tables as LaTeX, Markdown or CSV, figures as SVG or PNG, BibTeX/RIS and Excel export |
 | Grey literature | URL source import with metadata extraction |
 
 See [docs/workflows.md](workflows.md) for the detailed workflow mapping and gap analysis.

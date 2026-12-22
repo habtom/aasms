@@ -1,10 +1,6 @@
-export { EChartsWrapper, echarts } from "./echarts-wrapper";
-export { AnalysisBarChart } from "./bar-chart";
-export { AnalysisLineChart } from "./line-chart";
-export { AnalysisPieChart } from "./pie-chart";
-export { BubblePlot } from "./bubble-plot";
+export { BarChart } from "./bar-chart";
 export { Heatmap } from "./heatmap";
-export type { CellClickData } from "./heatmap";
-export { exportChartAsPNG, exportChartAsSVG } from "./chart-export";
+export { LineChart } from "./line-chart";
+export { MapPlot } from "./map-plot";
+export { PieChart } from "./pie-chart";
 export { PrismaFlowDiagram } from "./prisma-flow-diagram";
-export { exportSvgAsPng } from "./svg-export";

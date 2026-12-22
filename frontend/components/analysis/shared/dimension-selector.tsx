@@ -3,63 +3,57 @@
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { DimensionOption } from "@/hooks/use-analysis-page";
-import { BUILT_IN_DIMENSIONS } from "@/hooks/use-analysis-page";
+import { NOTHING, type DimensionOption } from "@/lib/map-dimensions";
 
-interface DimensionSelectorProps {
-  value: string;
-  onValueChange: (value: string) => void;
-  options: DimensionOption[];
-  placeholder?: string;
-  className?: string;
-  disabled?: boolean;
-}
+const GROUPS = [
+  { group: "facet", label: "Facets of the scheme" },
+  { group: "record", label: "From the record" },
+] as const;
 
+/** Chooses what to count by: a facet, or a field of the record. */
 export function DimensionSelector({
   value,
   onValueChange,
   options,
-  placeholder = "Select dimension",
-  className = "w-[200px]",
-  disabled = false,
-}: DimensionSelectorProps) {
-  const builtInOptions = options.filter((o) => o.group === "built-in");
-  const facetOptions = options.filter((o) => o.group === "facet");
-
+  none,
+  label,
+  className = "w-[220px]",
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  options: DimensionOption[];
+  /** Words for choosing nothing, where that is possible */
+  none?: string;
+  /** What it is for, for screen readers */
+  label: string;
+  className?: string;
+}) {
   return (
-    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger className={className}>
-        <SelectValue placeholder={placeholder} />
+    <Select value={value} onValueChange={onValueChange}>
+      <SelectTrigger className={className} aria-label={label}>
+        <SelectValue placeholder="Choose" />
       </SelectTrigger>
       <SelectContent>
-        {builtInOptions.length > 0 && (
-          <>
-            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
-              Built-in Dimensions
-            </div>
-            {builtInOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </>
-        )}
-        {facetOptions.length > 0 && (
-          <>
-            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground mt-2">
-              Classification Facets
-            </div>
-            {facetOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </>
-        )}
+        {none && <SelectItem value={NOTHING}>{none}</SelectItem>}
+        {GROUPS.map(({ group, label: title }) => {
+          const own = options.filter((o) => o.group === group);
+          return own.length === 0 ? null : (
+            <SelectGroup key={group}>
+              <SelectLabel>{title}</SelectLabel>
+              {own.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          );
+        })}
       </SelectContent>
     </Select>
   );

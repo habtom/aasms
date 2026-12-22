@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import type { StudyFlow } from "@/lib/study-flow";
 
 // ============ Prisma-based Types ============
 
@@ -177,6 +178,8 @@ export interface TimeSeriesResult {
   /** Papers shown, and included papers without a year or without a value */
   total: number;
   without: number;
+  /** The last year, when the study stopped looking for papers before it was over */
+  partialYear?: { year: number; addedOn: string } | null;
 }
 
 export interface FacetCoverage {
@@ -208,15 +211,6 @@ export interface ExclusionReason {
   earlierWording?: boolean;
 }
 
-export interface PrismaFlowData {
-  totalRecordsIdentified: number;
-  duplicatesRemoved: number;
-  /** Sources added outside a database import (seeds, snowballing, manual entry) */
-  otherSourcesIdentified: number;
-  /** Excluded papers by their first reason; null when they could not be read */
-  exclusionReasons?: ExclusionReason[] | null;
-}
-
 export interface SummaryStats {
   totalSources: number;
   includedSources: number;
@@ -228,7 +222,7 @@ export interface SummaryStats {
   uniqueVenues: number;
   topVenues: VenueCount[];
   facetCoverage: FacetCoverage[];
-  prismaFlow: PrismaFlowData;
+  flow: StudyFlow;
 }
 
 export interface GapCategory {
@@ -322,29 +316,6 @@ export interface ExportRequest {
   format: "csv" | "png";
   config: ChartConfig | TableConfig;
   filters?: Filter[];
-}
-
-// ============ RQ Summary Types ============
-
-// A type alias, not an interface, so it can be written to a Prisma Json column
-export type RQSummaryItem = {
-  rq_id: string;
-  question: string;
-  summary: string;
-  key_findings: string[];
-  evidence_quality: "strong" | "moderate" | "limited";
-  gaps: string[];
-  /** Set by the python service when generating this answer failed */
-  failed?: boolean;
-};
-
-export interface RQSummaryData {
-  summaries: RQSummaryItem[];
-  generatedAt: string | null;
-  /** Research questions were added, removed, reworded or reordered since generating */
-  questionsChanged: boolean;
-  /** The summaries were generated but could not be saved */
-  saveFailed?: boolean;
 }
 
 // ============ API Response Types ============

@@ -56,6 +56,7 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "KnownPaper", where: byStudy },
   { model: "StabilityCheck", where: byStudy },
   { model: "StabilityPaper", where: byCheck },
+  { model: "MethodNote", where: byStudy },
   { model: "SnowballRound", where: byStudy },
   { model: "SnowballSeed", where: byRound },
   { model: "SnowballCandidate", where: byRound },

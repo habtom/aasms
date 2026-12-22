@@ -17,8 +17,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getJson, sendJson } from "@/lib/client";
 import type { ReadingCriterion } from "@/lib/services/reading/reading-service";
-import { statusWords, type GroupedSource } from "@/lib/source-groups";
+import { hasText, isIncluded, statusWords, type GroupedSource } from "@/lib/source-groups";
 import { cn } from "@/lib/utils";
+
+const STAGES = [
+  { value: "ABSTRACT", label: "Title and abstract" },
+  { value: "FULL_TEXT", label: "The full text" },
+] as const;
 
 const CHOICES = [
   { status: "INCLUDED", label: "Include it", text: "It is part of the study." },
@@ -37,13 +42,24 @@ export function DecisionButton({
   source,
 }: {
   studyId: string;
-  source: GroupedSource & { id: string; screeningVerdict?: string | null };
+  source: GroupedSource & {
+    id: string;
+    screeningVerdict?: string | null;
+    fullTextVerdict?: string | null;
+    storagePath?: string | null;
+  };
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
+  // Past the title and abstract with a text at hand, the text is what one reads
+  const usual =
+    source.fullTextVerdict || isIncluded(source) || (source.status === "PENDING" && hasText(source))
+      ? "FULL_TEXT"
+      : "ABSTRACT";
+  const [stage, setStage] = useState<"ABSTRACT" | "FULL_TEXT">(usual);
   const [saving, setSaving] = useState(false);
   const { data } = useQuery({
     queryKey: ["reading", studyId],
@@ -51,6 +67,7 @@ export function DecisionButton({
     enabled: open,
   });
   const out = status === "EXCLUDED";
+  const settles = out || status === "INCLUDED";
   const lacking = !status
     ? "Choose what holds"
     : out && !reason && !note.trim()
@@ -64,6 +81,7 @@ export function DecisionButton({
         status,
         reason: out ? reason || null : null,
         note: note.trim() || null,
+        ...(settles && { stage }),
       });
       setOpen(false);
       await queryClient.invalidateQueries();
@@ -83,6 +101,7 @@ export function DecisionButton({
           setStatus(null);
           setReason("");
           setNote("");
+          setStage(usual);
           setOpen(true);
         }}
       >
@@ -139,6 +158,23 @@ export function DecisionButton({
                 ))}
               </select>
             </div>
+          )}
+          {settles && (
+            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <legend className="float-left mr-1 font-medium">What you read for it</legend>
+              {STAGES.map(({ value, label }) => (
+                <label key={value} className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="decision-stage"
+                    checked={stage === value}
+                    onChange={() => setStage(value)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
           )}
           <div className="space-y-1.5">
             <Label htmlFor="decision-note">Note</Label>

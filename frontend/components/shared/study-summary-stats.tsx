@@ -92,8 +92,10 @@ export function StudySummaryStats({ stats, isLoading, variant = "full" }: StudyS
   if (variant === "full") {
     const yearRangeValue =
       stats.yearRange?.min && stats.yearRange?.max
-        ? `${stats.yearRange.min} - ${stats.yearRange.max}`
-        : "—";
+        ? stats.yearRange.min === stats.yearRange.max
+          ? String(stats.yearRange.min)
+          : `${stats.yearRange.min} to ${stats.yearRange.max}`
+        : "none";
 
     statItems.push(
       {
@@ -129,8 +131,14 @@ export function StudySummaryStats({ stats, isLoading, variant = "full" }: StudyS
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-2">
-                <Icon className={`h-5 w-5 ${item.color}`} />
-                <p className={`text-2xl font-bold ${item.color}`}>{item.value}</p>
+                <Icon className={`h-5 w-5 shrink-0 ${item.color}`} />
+                <p
+                  className={`whitespace-nowrap font-bold ${item.color} ${
+                    typeof item.value === "string" ? "text-lg" : "text-2xl"
+                  }`}
+                >
+                  {item.value}
+                </p>
               </div>
             </CardContent>
           </Card>

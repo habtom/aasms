@@ -1,65 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 
-export const dynamic = "force-dynamic";
+const idsSchema = z.object({ ids: z.array(z.string()).min(1).max(20_000) });
 
-/**
- * GET /api/studies/[id]/sources/by-ids?ids=id1,id2,id3
- * Fetch multiple sources by their IDs for drilldown functionality
- */
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+/** The papers behind a number of the analysis: { ids: [...] }, by title. */
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
-    const idsParam = request.nextUrl.searchParams.get("ids");
-
-    if (!idsParam || idsParam.trim() === "") {
-      return NextResponse.json({ error: "ids parameter is required" }, { status: 400 });
+    const parsed = idsSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Name the papers to load" }, { status: 400 });
     }
-
-    const ids = idsParam
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean);
-
-    if (ids.length === 0) {
-      return NextResponse.json({ data: { sources: [] } });
-    }
-
-    // Limit to prevent abuse
-    if (ids.length > 100) {
-      return NextResponse.json(
-        { error: "Maximum 100 source IDs allowed per request" },
-        { status: 400 },
-      );
-    }
-
     const sources = await prisma.source.findMany({
-      where: {
-        id: { in: ids },
-        studyId,
-      },
+      where: { studyId, id: { in: parsed.data.ids } },
       select: {
         id: true,
         title: true,
         authors: true,
         publicationDate: true,
         venue: true,
-        sourceCategory: true,
-        abstract: true,
         doi: true,
       },
-      orderBy: {
-        title: "asc",
-      },
+      orderBy: { title: "asc" },
     });
-
-    return NextResponse.json({
-      data: {
-        sources,
-      },
-    });
+    return NextResponse.json({ sources });
   } catch (error) {
-    console.error("Error fetching sources by IDs:", error);
-    return NextResponse.json({ error: "Failed to fetch sources" }, { status: 500 });
+    console.error("Error loading the papers behind a number:", error);
+    return NextResponse.json({ error: "Failed to load the papers" }, { status: 500 });
   }
 }

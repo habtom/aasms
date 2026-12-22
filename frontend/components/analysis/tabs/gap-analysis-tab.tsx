@@ -1,183 +1,91 @@
 "use client";
 
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { GapAnalysis } from "../tables/gap-analysis";
-import { ChevronDown, ChevronUp, Lightbulb, HelpCircle } from "lucide-react";
-import type { GapAnalysis as GapAnalysisType } from "@/types/analysis";
-import type { Facet } from "@/hooks/use-analysis-page";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useGaps } from "@/hooks/use-analysis-page";
+import type { MapFacetInfo } from "@/lib/map-dimensions";
+import { cn } from "@/lib/utils";
+import { Nothing } from "../shared/counted";
+import { GapList } from "../tables";
 
-interface GapAnalysisTabProps {
-  facets: Facet[];
-  threshold: number;
-  onThresholdChange: (threshold: number) => void;
-  selectedFacetIds: string[];
-  onFacetIdsChange: (ids: string[]) => void;
-  data: GapAnalysisType | undefined;
-  isLoading: boolean;
-}
-
-export function GapAnalysisTab({
-  facets,
-  threshold,
-  onThresholdChange,
-  selectedFacetIds,
-  onFacetIdsChange,
-  data,
-  isLoading,
-}: GapAnalysisTabProps) {
-  const [showHelp, setShowHelp] = useState(true);
-
-  // Filter to only CLOSED and OPEN_CODED facets
-  const analyzableFacets = facets.filter((f) => f.type === "CLOSED" || f.type === "OPEN_CODED");
-
-  const toggleFacet = (facetId: string) => {
-    if (selectedFacetIds.includes(facetId)) {
-      onFacetIdsChange(selectedFacetIds.filter((id) => id !== facetId));
-    } else {
-      onFacetIdsChange([...selectedFacetIds, facetId]);
-    }
-  };
+/** Categories, and pairs of categories, with few papers or none. */
+export function GapAnalysisTab({ studyId, facets }: { studyId: string; facets: MapFacetInfo[] }) {
+  const usable = facets.filter((f) => f.type !== "OPEN" && f.categories.length > 0);
+  const [threshold, setThreshold] = useState(3);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const shown = chosen ?? usable.map((f) => f.id);
+  const { data, error } = useGaps(studyId, threshold, shown);
 
   return (
-    <div className="space-y-6">
-      {/* Help Section */}
-      <Card className="border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-950/20">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Lightbulb className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-              <CardTitle className="text-base text-blue-800 dark:text-blue-300">
-                What is Research Gap Analysis?
-              </CardTitle>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowHelp(!showHelp)}
-              className="text-blue-600 hover:text-blue-800 dark:text-blue-400"
-            >
-              {showHelp ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </Button>
-          </div>
-        </CardHeader>
-        {showHelp && (
-          <CardContent className="text-sm text-blue-800 dark:text-blue-300 space-y-3">
-            <p>
-              <strong>Purpose:</strong> Gap analysis helps you identify{" "}
-              <em>under-researched areas</em> within your systematic mapping study. These are
-              categories in your classification scheme that have few or no publications,
-              representing potential research opportunities.
-            </p>
-            <div className="grid md:grid-cols-2 gap-4 mt-3">
-              <div className="space-y-1">
-                <p className="font-semibold flex items-center gap-1">
-                  <span className="inline-block w-2 h-2 bg-red-600 rounded-full" />
-                  Empty Categories (0 sources)
-                </p>
-                <p className="text-xs opacity-80">
-                  No publications found — strong signal for future research
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="font-semibold flex items-center gap-1">
-                  <span className="inline-block w-2 h-2 bg-amber-600 rounded-full" />
-                  Low Coverage (≤ threshold)
-                </p>
-                <p className="text-xs opacity-80">
-                  Few publications — may warrant further investigation
-                </p>
-              </div>
-            </div>
-            <p className="text-xs border-t border-blue-200 dark:border-blue-800 pt-2 mt-2">
-              <strong>Tip:</strong> Use gaps to formulate research questions, justify new studies,
-              or identify areas needing more primary research. A low threshold (1-3) highlights
-              severe gaps; higher thresholds (5-10) reveal moderate opportunities.
-            </p>
-            <p className="text-xs opacity-80">
-              <strong>Note:</strong> Catch-all categories such as &ldquo;Unspecified&rdquo;,
-              &ldquo;None stated&rdquo; and &ldquo;Other&rdquo; are excluded — a low count there
-              reflects reporting, not an under-researched area.
-            </p>
-          </CardContent>
-        )}
-      </Card>
-
-      {/* Configuration */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Gap Analysis Configuration</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Threshold */}
-          <div className="space-y-2">
-            <Label htmlFor="threshold" className="flex items-center gap-1">
-              Gap Threshold
-              <span title="Categories with this many publications or fewer are flagged as gaps">
-                <HelpCircle className="h-3 w-3 text-muted-foreground" />
-              </span>
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Gaps in the map</CardTitle>
+        <CardDescription className="max-w-3xl">
+          Categories with few papers or none can point to research that is missing. They can also
+          mean that the search missed something or that a category does not suit the field, so check
+          both before you call it a gap. &quot;Other&quot; and &quot;Not stated&quot; are left out.
+        </CardDescription>
+        <div className="flex flex-wrap items-end gap-4 pt-2">
+          <div className="space-y-1">
+            <Label htmlFor="gap-threshold" className="text-xs text-muted-foreground">
+              Few means at most
             </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="threshold"
-                type="number"
-                min={1}
-                max={20}
-                value={threshold}
-                onChange={(e) => onThresholdChange(parseInt(e.target.value, 10) || 3)}
-                className="w-24"
-              />
-              <span className="text-sm text-muted-foreground">
-                Categories with ≤ {threshold} sources are considered gaps
-              </span>
-            </div>
+            <Input
+              id="gap-threshold"
+              type="number"
+              min={1}
+              max={20}
+              value={threshold}
+              onChange={(e) =>
+                setThreshold(Math.min(20, Math.max(1, Number.parseInt(e.target.value, 10) || 1)))
+              }
+              className="h-9 w-20"
+            />
           </div>
-
-          {/* Facet Filter */}
-          {analyzableFacets.length > 0 && (
-            <div className="space-y-2">
-              <Label>Facets to Analyze</Label>
-              <p className="text-sm text-muted-foreground mb-2">
-                Select specific facets or leave empty to analyze all
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {analyzableFacets.map((facet) => (
-                  <Badge
-                    key={facet.id}
-                    variant={
-                      selectedFacetIds.length === 0 || selectedFacetIds.includes(facet.id)
-                        ? "default"
-                        : "outline"
-                    }
-                    className="cursor-pointer"
-                    onClick={() => toggleFacet(facet.id)}
-                  >
-                    {facet.name}
-                    {facet.categories.length > 0 && (
-                      <span className="ml-1 text-xs opacity-70">({facet.categories.length})</span>
-                    )}
-                  </Badge>
-                ))}
-              </div>
-              {selectedFacetIds.length > 0 && (
-                <button
-                  onClick={() => onFacetIdsChange([])}
-                  className="text-sm text-muted-foreground hover:text-foreground underline mt-1"
-                >
-                  Clear selection (analyze all)
-                </button>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Results */}
-      <GapAnalysis title="Research Gap Analysis Results" data={data} isLoading={isLoading} />
-    </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Facets to look at">
+            {usable.map((facet) => (
+              <button
+                key={facet.id}
+                type="button"
+                aria-pressed={shown.includes(facet.id)}
+                onClick={() =>
+                  setChosen(
+                    shown.includes(facet.id)
+                      ? shown.filter((id) => id !== facet.id)
+                      : [...shown, facet.id],
+                  )
+                }
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs",
+                  shown.includes(facet.id)
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {facet.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {error ? (
+          <p className="text-sm text-red-700">{error.message}</p>
+        ) : shown.length === 0 ? (
+          <Nothing>
+            {usable.length === 0
+              ? "There is no facet with categories yet."
+              : "Choose at least one facet."}
+          </Nothing>
+        ) : !data ? (
+          <Skeleton className="h-64 w-full" />
+        ) : (
+          <GapList data={data} />
+        )}
+      </CardContent>
+    </Card>
   );
 }

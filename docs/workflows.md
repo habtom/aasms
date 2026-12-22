@@ -89,15 +89,15 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 
 | Step | Platform Feature | Status | Location |
 |------|-----------------|--------|----------|
-| Summary statistics | Counts, year range, venues, facet coverage | ✅ | `/studies/[id]/analysis` → Overview |
-| Frequency distributions | Bar charts, pie charts, frequency tables | ✅ | Analysis → Distributions |
-| Time-series trends | Publication trends over years, grouped by facet | ✅ | Analysis → Trends |
-| Systematic maps (2D crosstab) | Heatmap + table, count/percentage toggle | ✅ | Analysis → Systematic Maps |
-| Bubble plots | ECharts bubble chart component | ✅ | Analysis charts |
-| Gap analysis | Underexplored facet combinations with threshold | ✅ | Analysis → Research Gaps |
-| Data table (mapping table) | Paginated source × facet matrix | ✅ | Analysis → Data Table |
-| Source drilldown | Click chart cell → see underlying sources | ✅ | Drilldown modal |
-| RQ answer generation | Recipe-driven answer generation per RQ | ✅ | Analysis → RQ Answers |
+| Flow of the papers | PRISMA 2020 diagram: databases and other routes, title and abstract and full text apart, reasons, what is still open | ✅ | `/studies/[id]/analysis` → Overview |
+| Summary statistics | Counts, year range, venues, how far each facet is | ✅ | Analysis → Overview |
+| Systematic map | Bubble plot with the topic in rows and a facet on each side (Petersen et al. 2008), or a heatmap, with the tables below | ✅ | Analysis → Systematic Maps |
+| Frequency distributions | Bars, pie and table for each facet and field of the record | ✅ | Analysis → Distributions |
+| Time-series trends | Papers per year, in all or by category; says when the last year is not complete | ✅ | Analysis → Trends |
+| Gap analysis | Categories and pairs of categories with few papers or none | ✅ | Analysis → Research Gaps |
+| Data table | Every included paper with its categories | ✅ | Analysis → Data Table |
+| Papers behind a number | Click a bubble, a cell or a category | ✅ | Every tab |
+| Answers to the questions | Drafts from the counts, with every number looked up in the tables | ✅ | Analysis → RQ Answers |
 
 ### Phase 6: Export & Reporting
 
@@ -106,8 +106,10 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Export sources (BibTeX) | Filtered export (included or all) | ✅ | Source list → Export |
 | Export sources (RIS) | Filtered export (included or all) | ✅ | Source list → Export |
 | Full dataset export (Excel) | Multi-sheet workbook (protocol, sources, classifications) | ✅ | Study export |
-| CSV export from analysis | Per-tab CSV download | ✅ | Analysis tabs → Export button |
-| Recipe bundle export (ZIP) | Recipe definition + results + figures | ✅ | Recipes → Export |
+| Figures | SVG for the paper, PNG for slides | ✅ | Analysis tabs → Export |
+| Tables | LaTeX, Markdown and CSV, one by one or all in one file, with the included and the borderline papers for the appendix | ✅ | Analysis → For the Paper |
+| Method checklist | The 26 actions and five rubrics of Petersen et al. (2015), from the study's data and people's notes | ✅ | Method checklist |
+| Threats to validity | Five kinds, each with the study's figures to discuss it with | ✅ | Method checklist |
 | Screening runs (JSON) | Every run with its set-up, outcomes and cost | ✅ | Screening page → Download |
 | Move a whole study | One ZIP file with every record and file of the study; import as it is or as a copy, also on another installation | ✅ | Study page → Export study; Studies → Import study |
 
@@ -149,6 +151,7 @@ These are the end-to-end workflows that the E2E tests verify:
 5. **Full text**: Keep a paper with its PDF → screen the full texts → leave the page → the paper is included
 6. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
 7. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
-8. **Analysis**: View dashboard → explore distributions, maps, gaps → export data
+8. **Analysis**: Every tab before there are papers → the flow diagram follows a paper excluded on its full text → the map, the papers behind a bubble, figure and table saved → answers drafted, an unknown number marked → all tables as LaTeX with their references
+9. **Method checklist**: Tick an action done elsewhere, with a note → write about a threat to validity → the share of the actions follows
 
 The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

@@ -1,4 +1,4 @@
-import { APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 /**
  * Create a study via the API for fast test setup.
@@ -21,9 +21,7 @@ export async function createStudyViaAPI(
   });
 
   if (!response.ok()) {
-    throw new Error(
-      `Failed to create study: ${response.status()} ${await response.text()}`,
-    );
+    throw new Error(`Failed to create study: ${response.status()} ${await response.text()}`);
   }
 
   const body = await response.json();
@@ -40,26 +38,21 @@ export async function createStudyWithCriteria(
   const study = await createStudyViaAPI(request, title);
 
   // Add criteria via the parameters endpoint (POST, not PATCH)
-  const resp = await request.post(
-    `/api/studies/${study.id}/parameters`,
-    {
-      data: {
-        inclusionCriteria: [
-          { criterion: "Must be a primary research study", order: 0 },
-          { criterion: "Must be published in English", order: 1 },
-        ],
-        exclusionCriteria: [
-          { criterion: "Short papers under 4 pages", order: 0 },
-          { criterion: "Duplicate or extended version", order: 1 },
-        ],
-      },
+  const resp = await request.post(`/api/studies/${study.id}/parameters`, {
+    data: {
+      inclusionCriteria: [
+        { criterion: "Must be a primary research study", order: 0 },
+        { criterion: "Must be published in English", order: 1 },
+      ],
+      exclusionCriteria: [
+        { criterion: "Short papers under 4 pages", order: 0 },
+        { criterion: "Duplicate or extended version", order: 1 },
+      ],
     },
-  );
+  });
 
   if (!resp.ok()) {
-    console.warn(
-      `Warning: Failed to set criteria: ${resp.status()} ${await resp.text()}`,
-    );
+    console.warn(`Warning: Failed to set criteria: ${resp.status()} ${await resp.text()}`);
   }
 
   return study;
@@ -75,9 +68,7 @@ export async function createStudyWithFacets(
   const study = await createStudyWithCriteria(request, title);
 
   // Get research question IDs to link facets
-  const rqIds = (study.researchQuestions || []).map(
-    (rq: { id: string }) => rq.id,
-  );
+  const rqIds = (study.researchQuestions || []).map((rq: { id: string }) => rq.id);
 
   // One facet with categories, one that collects the papers' own concepts
   const facets = [
@@ -135,19 +126,14 @@ export async function addSourceViaAPI(
     url: "https://example.com/test-paper",
   };
 
-  const response = await request.post(
-    `/api/studies/${studyId}/sources/add`,
-    {
-      multipart: {
-        metadata: JSON.stringify(metadata),
-      },
+  const response = await request.post(`/api/studies/${studyId}/sources/add`, {
+    multipart: {
+      metadata: JSON.stringify(metadata),
     },
-  );
+  });
 
   if (!response.ok()) {
-    throw new Error(
-      `Failed to add source: ${response.status()} ${await response.text()}`,
-    );
+    throw new Error(`Failed to add source: ${response.status()} ${await response.text()}`);
   }
 
   const body = await response.json();
@@ -217,4 +203,32 @@ export async function addKeptPaperWithPdf(
   });
   if (!kept.ok()) throw new Error(`Failed to keep the paper: ${await kept.text()}`);
   return paper;
+}
+
+/** A study with two facets and papers that a person has included. */
+export async function studyWithIncludedPapers(
+  request: APIRequestContext,
+  title: string,
+  papers = 3,
+) {
+  const study = await createStudyWithFacets(request, title);
+  for (let i = 1; i <= papers; i++) {
+    const source = await addSourceViaAPI(request, study.id, {
+      title: `Planning Paper ${i}`,
+      abstract: `Paper ${i} combines symbolic planning with a language model and evaluates it in simulation.`,
+    });
+    const included = await request.patch(`/api/studies/${study.id}/sources/${source.id}`, {
+      data: { status: "INCLUDED" },
+    });
+    expect(included.ok()).toBeTruthy();
+  }
+  return study;
+}
+
+/** Classifies the papers with the made-up answers of the test mode, and waits for the end. */
+export async function classify(page: Page, studyId: string, papers: number) {
+  await page.goto(`/studies/${studyId}/classification`);
+  await page.getByRole("button", { name: `Classify ${papers} papers` }).click();
+  // The run goes on in the server; the counts of the scheme come with its end
+  await expect(page.getByTestId("to-check")).toBeVisible({ timeout: 60_000 });
 }

@@ -1,4 +1,20 @@
-import type { Decision, SourceStatus } from "@prisma/client";
+import type { Decision, DecisionStage, SourceStatus } from "@prisma/client";
+
+// Papers whose full text has been read, or that were taken as included without it
+const PAST_THE_ABSTRACT: SourceStatus[] = [
+  "INCLUDED",
+  "READY_FOR_CLASSIFICATION",
+  "ANALYZING_CLASSIFICATION",
+  "CLASSIFYING",
+  "CLASSIFIED",
+];
+
+/** What a decision on a paper rests on when the person does not say: how far it has come. */
+export const stageOf = (source: {
+  status: SourceStatus;
+  fullTextVerdict?: string | null;
+}): DecisionStage =>
+  source.fullTextVerdict || PAST_THE_ABSTRACT.includes(source.status) ? "FULL_TEXT" : "ABSTRACT";
 
 /**
  * A person's status change settles the paper's final decision: excluding it sets
@@ -22,7 +38,11 @@ export function finalDecisionAfterPersonSets(
  * Returns null when the status does not change, so a metadata save logs nothing.
  */
 export function personStatusChange(
-  source: { status: SourceStatus; finalDecision: Decision | null },
+  source: {
+    status: SourceStatus;
+    finalDecision: Decision | null;
+    fullTextVerdict?: string | null;
+  },
   toStatus: SourceStatus,
   /** The person's ORCID iD, on a server with sign-in */
   decidedBy: string | null = null,
@@ -37,6 +57,7 @@ export function personStatusChange(
       create: {
         fromStatus: source.status,
         toStatus,
+        stage: stageOf(source),
         ...(decidedBy && { decidedBy }),
         ...(why.reason && { reason: why.reason }),
         ...(why.note && { note: why.note }),
@@ -58,9 +79,9 @@ const PLACED = {
  * because from now on it is the person's word.
  */
 export function personPlacement(
-  source: { status: SourceStatus; hasPdf: boolean },
+  source: { status: SourceStatus; hasPdf: boolean; fullTextVerdict?: string | null },
   status: keyof typeof PLACED,
-  why: { reason?: string | null; note?: string | null },
+  why: { reason?: string | null; note?: string | null; stage?: DecisionStage | null },
   decidedBy: string | null = null,
 ) {
   return {
@@ -79,6 +100,7 @@ export function personPlacement(
       create: {
         fromStatus: source.status,
         toStatus: status,
+        stage: why.stage ?? stageOf(source),
         ...(decidedBy && { decidedBy }),
         ...(why.reason && { reason: why.reason }),
         ...(why.note && { note: why.note }),
@@ -86,16 +108,6 @@ export function personPlacement(
     },
   };
 }
-
-// Papers whose full text has been read: a decision on title and abstract to keep them
-// does not send them back
-const PAST_THE_ABSTRACT: SourceStatus[] = [
-  "INCLUDED",
-  "READY_FOR_CLASSIFICATION",
-  "ANALYZING_CLASSIFICATION",
-  "CLASSIFYING",
-  "CLASSIFIED",
-];
 
 /**
  * What a person's reading of title and abstract does to a paper: it goes on to the full
@@ -112,6 +124,7 @@ export function personReadingChange(
 ) {
   const out = decision === "EXCLUDE";
   const onText = source.status === "NEEDS_REVIEW" && Boolean(source.fullTextVerdict);
+  // A decision on title and abstract to keep a paper that is past them does not send it back
   const past =
     !out && (PAST_THE_ABSTRACT.includes(source.status) || (onText && decision === "UNCERTAIN"));
   const included = onText && decision === "INCLUDE";
@@ -144,6 +157,7 @@ export function personReadingChange(
       create: {
         fromStatus: source.status,
         toStatus,
+        stage: onText ? ("FULL_TEXT" as const) : ("ABSTRACT" as const),
         ...(decidedBy && { decidedBy }),
         ...(why.reason && { reason: why.reason }),
         ...(why.note && { note: why.note }),

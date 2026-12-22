@@ -11,13 +11,13 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("exclusion reasons on a database", () => {
   let prisma: (typeof import("@/lib/db"))["prisma"];
-  let getExclusionReasons: (typeof import("./exclusion-reasons"))["getExclusionReasons"];
+  let loadExclusionReasons: (typeof import("./exclusion-reasons"))["loadExclusionReasons"];
   const studyIds: string[] = [];
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
     ({ prisma } = await import("@/lib/db"));
-    ({ getExclusionReasons } = await import("./exclusion-reasons"));
+    ({ loadExclusionReasons } = await import("./exclusion-reasons"));
   });
 
   afterAll(async () => {
@@ -94,7 +94,7 @@ describe.skipIf(!url)("exclusion reasons on a database", () => {
       },
     );
     // As the full-text analysis stores them (fulfilled)
-    await paper(
+    const failsFirst = await paper(
       "Fails I1",
       { status: "EXCLUDED", finalDecision: "EXCLUDE" },
       {
@@ -113,7 +113,8 @@ describe.skipIf(!url)("exclusion reasons on a database", () => {
     // Not excluded: not counted
     await paper("Kept", { status: "PENDING" }, { inclusionCriteria: [], exclusionCriteria: [] });
 
-    const { excluded, reasons } = await getExclusionReasons(study.id);
+    const reasonsOf = await loadExclusionReasons(study.id);
+    const { excluded, reasons } = reasonsOf(null);
 
     expect(excluded).toBe(3);
     expect(reasons.map((r) => [r.key, r.papers, r.excludedBy])).toEqual([
@@ -122,5 +123,7 @@ describe.skipIf(!url)("exclusion reasons on a database", () => {
       ["E1", 0, 1],
       ["person", 1, 1],
     ]);
+    // Of some papers only, under the same keys
+    expect(reasonsOf([failsFirst.id]).reasons.map((r) => [r.key, r.papers])).toEqual([["I1", 1]]);
   });
 });

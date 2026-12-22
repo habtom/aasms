@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateBibTeXEntry, generateBibTeXFile } from "./bibtex-generator";
+import { citeKeys, generateBibTeXEntry, generateBibTeXFile } from "./bibtex-generator";
 
 // Minimal Source-like object for testing
 function makeSource(overrides: Record<string, unknown> = {}) {
@@ -25,7 +25,7 @@ describe("generateBibTeXEntry", () => {
     const result = generateBibTeXEntry(source);
 
     expect(result).toContain("@article{smith2024,");
-    expect(result).toContain("title = {A Test Paper}");
+    expect(result).toContain("title = {{A Test Paper}}");
     expect(result).toContain("author = {John Smith and Jane Doe}");
     expect(result).toContain("year = {2024}");
     expect(result).toContain("journal = {Journal of Testing}");
@@ -102,6 +102,28 @@ describe("generateBibTeXEntry", () => {
 });
 
 describe("generateBibTeXFile", () => {
+  it("gives every paper a key of its own, also next to the databases' keys", () => {
+    const sources = [
+      makeSource({ id: "a" }),
+      makeSource({ id: "b", authors: ["Smith J."] }),
+      makeSource({ id: "c", bibtex: "@inproceedings{Kim:2024, title={One}}" }),
+      makeSource({ id: "d", bibtex: "@article{Kim:2024,\n title={Two}}" }),
+      makeSource({ id: "e", authors: ["Müller, Åsa"], publicationDate: null }),
+    ];
+    expect([...citeKeys(sources).values()]).toEqual([
+      "smith2024a",
+      "smith2024b",
+      "Kim:2024a",
+      "Kim:2024b",
+      "muller",
+    ]);
+    const file = generateBibTeXFile(sources);
+    expect(file).toContain("@article{smith2024b,");
+    expect(file).toContain("author = {Smith, J.}");
+    expect(file).toContain("@inproceedings{Kim:2024a, title={One}}");
+    expect(file).toContain("@article{Kim:2024b,\n title={Two}}");
+  });
+
   it("returns empty string for no sources", () => {
     expect(generateBibTeXFile([])).toBe("");
   });

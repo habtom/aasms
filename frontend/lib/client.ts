@@ -36,3 +36,22 @@ export async function sendJson<T = unknown>(
     }),
   );
 }
+
+/** Hands a file to the browser to save. */
+export function saveBlob(blob: Blob, filename: string) {
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = URL.createObjectURL(blob);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/** Saves the file a request answers with, under the name the server gives it. */
+export async function saveFile(url: string, init?: RequestInit): Promise<void> {
+  const response = await fetch(url, init);
+  if (!response.ok) await answer(response);
+  const name = response.headers.get("Content-Disposition")?.match(/filename="(.+?)"/)?.[1];
+  saveBlob(await response.blob(), name ?? "download");
+}

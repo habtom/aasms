@@ -136,6 +136,18 @@ export function valuesOf(paper: MapPaper, dimension: DimensionConfig): string[] 
   }
 }
 
+const BUILT_IN_NAMES: Record<Exclude<DimensionConfig["type"], "facet">, string> = {
+  "publication-year": "Publication year",
+  "venue-type": "Venue type",
+  "source-category": "Source category",
+  "grey-tier": "Grey literature tier",
+};
+
+export const dimensionName = (map: StudyMap, dimension: DimensionConfig): string =>
+  dimension.type === "facet"
+    ? (map.facets.find((f) => f.id === dimension.facetId)?.name ?? "Facet")
+    : BUILT_IN_NAMES[dimension.type];
+
 /** The values a dimension can have, in the order to show them. */
 export function labelsOf(map: StudyMap, dimension: DimensionConfig): LabeledItem[] {
   switch (dimension.type) {

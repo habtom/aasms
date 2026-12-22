@@ -97,7 +97,7 @@ describe("groupExclusionReasons", () => {
     expect(reasons.map((r) => [r.label, r.text, r.earlierWording ?? false])).toEqual([
       ["I1", "Addresses long-horizon task planning", false],
       ["I1", "Addresses planning", true],
-      ["EC7", "EC7: Short paper", true],
+      ["EC7", "Short paper", true],
     ]);
   });
 

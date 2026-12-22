@@ -11,9 +11,6 @@ from src.core.schemas.analysis import (
     CriterionEvaluation,
     InclusionAnalysisResponse,
     InclusionAnalysisTextRequest,
-    RQSummaryItem,
-    RQSummaryRequest,
-    RQSummaryResponse,
     VoteDetail,
     VotingDetails,
     VotingSummary,
@@ -22,7 +19,6 @@ from src.core.usage import measure_usage
 from src.services.classification_service import ClassificationService, normalize_facets
 from src.services.document_parser import DocumentParser
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
-from src.services.rq_summary_service import RQSummaryService
 
 logger = logging.getLogger(__name__)
 
@@ -341,47 +337,3 @@ async def analyze_inclusion_text(request: InclusionAnalysisTextRequest):
     return keep_alive_json(
         _run_inclusion_analysis(request.source_id, request.study_parameters, source_content)
     )
-
-
-@router.post("/rq-summaries", response_model=RQSummaryResponse)
-async def generate_rq_summaries(request: RQSummaryRequest):
-    """Generate LLM-powered narrative summaries for research questions."""
-    if not request.research_questions:
-        return RQSummaryResponse(summaries=[])
-
-    try:
-        provider = get_llm_provider()
-        service = RQSummaryService(provider)
-    except Exception as e:
-        logger.exception("rq-summaries: provider init failed")
-        raise HTTPException(status_code=500, detail=f"LLM provider error: {str(e)}") from e
-
-    try:
-        logger.info(
-            "rq-summaries: generating",
-            extra={
-                "rq_count": len(request.research_questions),
-                "facet_count": len(request.facet_data),
-                "source_count": len(request.source_evidence),
-            },
-        )
-
-        facet_data = [f.model_dump() for f in request.facet_data]
-        source_evidence = [s.model_dump() for s in request.source_evidence]
-        rq_data = [rq.model_dump() for rq in request.research_questions]
-
-        summaries = await service.generate_all_summaries(rq_data, facet_data, source_evidence)
-
-        logger.info(
-            "rq-summaries: done",
-            extra={"summary_count": len(summaries)},
-        )
-
-        return RQSummaryResponse(
-            summaries=[RQSummaryItem(**s) for s in summaries]
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("rq-summaries: failed")
-        raise HTTPException(status_code=500, detail=f"RQ summary generation failed: {str(e)}") from e

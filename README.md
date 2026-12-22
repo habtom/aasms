@@ -53,18 +53,16 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Standard facets**: Research type, settled by the decision table of Petersen et al. (2015) from six yes or no questions, contribution type, research method, and the topic
 - **Keywording and open coding** after Petersen et al. (2008): the papers' own concepts are collected first, each with its quote; people group them into categories with definitions, with suggestions by a model that count only once accepted. Merge, split, set aside and undo; every step is on record
 - **A second classification**: Another person, or the same one some weeks later, classifies a random sample without seeing any answer; Cohen's kappa for each facet
-- **RQ Answers**: LLM summaries per research question, written from the classified sources (summary, key findings, evidence quality, gaps)
+- **RQ Answers**: A draft per research question that puts the counts of its facets into words. Every number in a draft is looked up in the tables it was written from, and what is not there is marked (see [How the Analysis Works](#how-the-analysis-works))
 - Supports **Claude** (Anthropic), **OpenAI GPT**, and **Google Gemini** models.
 
 ### 📊 Analysis & Visualization
-- **Overview Dashboard**: Summary statistics, progress indicators and a PRISMA flow diagram whose excluded box lists the reasons: each excluded paper counts once, under the first criterion that excluded it (I1, I2, ..., E1, E2, ... in its stored analysis), or as excluded by a person; a table under the diagram also gives how many papers each criterion excluded at all
-- **Distribution Charts**: Bar charts, pie charts for facet frequencies
-- **Trend Analysis**: Publication trends over time
-- **Bubble Matrices**: Multi-dimensional facet analysis
-- **Data Tables**: Exportable source-by-facet matrices
-- **Research Gaps**: Facet combinations with few or no sources
-- **Drill-down**: Click any chart element to see underlying sources
-- **Exports**: BibTeX and RIS (Sources page), the full dataset as Excel (Analysis page), charts as CSV or PNG, and every vote as CSV
+- **PRISMA flow diagram**: Databases on one side, snowballing and papers added by hand on the other; what was excluded on title and abstract and what on the full text, by the tool and by people, with the reasons; and what is not decided yet
+- **Systematic map** as Petersen et al. (2008) draw it: the topic in rows, the contribution to the left and the research type to the right, or any facets you choose, as bubbles or as a heatmap. Click a bubble to see its papers
+- **Distributions, trends and gaps**: Papers per category, per year, and where the map is empty. Each figure says how many papers it rests on and how many are included
+- **Method checklist** after Petersen et al. (2015): their 26 actions and five scores, filled in from the study's data and by you, with the threats to validity
+- **Tables for the paper**: Everything a mapping study reports, from the search strings to the included and the excluded borderline papers, as LaTeX, Markdown or CSV, with citations that match the BibTeX export
+- **Exports**: Figures as SVG or PNG, the full dataset as Excel, BibTeX and RIS, and every vote as CSV
 
 ### 🔌 Chrome Extension
 - Works with ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus, and other web pages (grey literature)
@@ -395,17 +393,21 @@ frontend/
 │   ├── api/studies/        # REST API routes (studies, sources, import, export)
 │   ├── studies/            # Study pages
 │   │   ├── [id]/           # Study detail pages
-│   │   │   ├── analysis/   # Analysis & visualization
+│   │   │   ├── analysis/   # Flow diagram, map, tables, drafts of answers
+│   │   │   ├── classification/ # The scheme, classifying, coding
+│   │   │   ├── method/     # Method checklist and threats to validity
 │   │   │   ├── parameters/ # Study configuration
 │   │   │   ├── read/       # Reading papers, and two reviewers compared
 │   │   │   ├── screening/  # Screening runs, and the screening measured against a person
+│   │   │   ├── snowballing/ # Rounds of snowballing
 │   │   │   └── sources/    # Source management, exclusion check
 │   │   └── new/            # Create new study
 │   └── page.tsx            # Home page
 ├── components/
-│   ├── analysis/           # Charts, tables, drilldowns
+│   ├── analysis/           # Figures, tables, and the papers behind a number
 │   ├── classification/     # Scheme, runs, checking the answers, coding concepts
 │   ├── layout/             # Header, sidebar, study layout
+│   ├── method/             # Method checklist
 │   ├── parameters/         # Criteria, research questions, search protocol
 │   ├── reading/            # Reading papers one by one, and two reviewers compared
 │   ├── screening/          # Run records and the comparison with a person
@@ -429,6 +431,7 @@ frontend/
 python-service/src/
 ├── api/routers/
 │   ├── analysis.py         # Inclusion analysis and classification endpoints
+│   ├── answers.py          # Drafts of answers to the research questions
 │   ├── citations.py        # References and citations, for snowballing
 │   ├── coding.py           # Open coding endpoints
 │   ├── export.py           # Full dataset export (Excel)
@@ -462,7 +465,7 @@ python-service/src/
     ├── multi_llm_voting_service.py    # Votes per criterion, majority, vote summary
     ├── llm_client.py                  # LLM API client
     ├── pdf_retrieval_service.py       # Open-access PDF sources
-    ├── rq_summary_service.py          # RQ answers
+    ├── rq_answer_service.py           # Drafts of RQ answers, and the check of their numbers
     ├── screening_estimate.py          # Cost and time of a screening before it runs
     └── importers/                     # Database-specific importers
         ├── acm_importer.py
@@ -512,7 +515,7 @@ chrome-extension/
 - **SourceAnalysis**: AI analysis results including inclusion/exclusion reasoning and the vote summary
 - **AnalysisVote**: One model's vote on one criterion of one paper: provider, exact model, decision (yes, no or unclear), quote and whether it was found, confidence, reasoning, error, stage (`SCREENING` for title and abstract, `FULL_TEXT`), and whether a later screening of the paper has superseded it
 - **ImportBatch**: One bulk import: file, database, and counts of records, duplicates and new sources
-- **PersonDecision**: A status a person set on a paper, with the status before, the criterion and note given as the reason, the time and, on a team server, the person's ORCID iD
+- **PersonDecision**: A status a person set on a paper, with the status before, what the person had read (title and abstract, or the full text), the criterion and note given as the reason, the time and, on a team server, the person's ORCID iD
 - **ScreeningRun**: One screening or classification of a set of papers: stage, what started it, both commits and local changes, the python service's set-up (mode, voting, models with their prices, prompt fingerprint), the criteria as sent, the counts of each outcome, the tokens each model used, the cost and time expected at its start, start, end and status, and on a team server who started it
 - **ScreeningRunResult**: What one run said about one paper: its verdict and the outcome of each criterion. Kept when the paper is screened again
 - **ReferenceDecision**: A person's own decision on a paper (include, uncertain or exclude, with reason, note and reading time), uploaded or made in the app, and the cause noted where the tool and the person differ
@@ -521,6 +524,7 @@ chrome-extension/
 - **StabilityCheck** / **StabilityPaper**: A sample of screened papers screened once more: the seed, the populations it was drawn from, and for each paper the stored first result and the second
 - **AuditDraw**: One draw of the screening's exclusions for a person to check: import, kind (`SAMPLE` or `FULL`), seed, fraction, population and sample size, date. The drawn papers carry the person's verdict (`auditDecision`), its time, a note and, on a team server, who gave it
 - **SearchProtocolEntry**: One documented database search, linked to its import
+- **MethodNote**: What a person says about one action of the method checklist or one kind of validity
 - **SnowballRound** / **SnowballSeed**: One round of snowballing with its directions and years, and the included papers it goes out from, each with what was found, and what may be missing from its lists
 - **SnowballCandidate** / **SnowballLink**: A paper a round found, once, with its state (to look at, in the study already, left out with the reason, or taken into the screening), and through which papers it was found, with the sentences around the reference
 
@@ -549,7 +553,8 @@ chrome-extension/
 10. **Set up the Scheme and Classify**: On the Classification page, add the facets, try them on a few papers, classify the included papers and check the answers that wait for you
 11. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
 12. **Classify a Sample Again**: A second person, or you some weeks later, for the agreement on each facet
-13. **Analyze Results**: Explore visualizations (with the PRISMA diagram and its exclusion reasons), export data, and export the whole study as one ZIP file
+13. **Analyze Results**: The Analysis page has the flow diagram, the systematic map, distributions, trends and gaps, and drafts of answers to the research questions
+14. **Report**: Go through the method checklist, write about the threats to validity, and take the tables and figures into the paper; export the whole study as one ZIP file for the replication package
 
 ## How Screening Works
 
@@ -632,6 +637,22 @@ OpenAlex needs a free key (`OPENALEX_API_KEY`); Semantic Scholar works without o
 **A second classification.** "Classify a sample a second time" draws a random sample of the included papers. Another person, or you again some weeks later, places them on the facets without seeing any answer. The page then compares any two: the share of equal answers and Cohen's kappa for each facet (pooled over the categories where a paper may have several), with every paper on which they differ. Petersen et al. (2015) count this among the ways to make the extraction reliable.
 
 ---
+
+## How the Analysis Works
+
+**What is counted.** Every table and figure counts the papers included in the study, each once per category. A paper can have several categories on a facet that allows it, so the numbers may add up to more than the papers. Under each figure stands its n, the papers with a value there, next to all that are included. Concepts that are not grouped into categories yet can be counted, but not crossed.
+
+**The flow diagram** follows PRISMA 2020. Every paper stands at exactly one step, so the numbers add up from top to bottom. The left column holds the database imports, named as in the search protocol; the right one, when there is one, snowballing and papers added by hand. Papers excluded on title and abstract and on the full text are counted apart, by the tool and by people. When a person decides on a paper, the dialog asks what they read for it; for older decisions it is worked out from how far the paper had come. Each excluded paper counts once, under the first criterion that ruled it out in the order I1, I2, ..., E1, E2, ..., or under the one a person named. What is not decided yet stands in orange and disappears as the study goes on.
+
+**The systematic map** is the bubble plot of Petersen et al. (2008, Figure 3). It starts with the topic in rows, the contribution type to the left and the research type to the right, when the scheme has them. The area of a bubble grows with its papers, not its diameter, and its percentage is of the papers on its side of the map.
+
+**Gaps.** Categories and pairs of categories with few papers or none. An empty cell can be research that is missing, a search that missed something, or a category that does not suit the field; the page cannot tell which. "Other" and "Not stated" are left out.
+
+**Drafts of answers.** For each research question the app counts the facets linked to it, crosses them, and gives the tables to a model with up to two quotes per category. The model puts them into words. Then every number of the draft is looked up: one that is in none of the tables is marked, and so is a paper cited without a quote. Papers are cited as P1, P2 and so on, the numbers of the appendix table, also after papers came in or went. When a question or a number behind the drafts has changed, the page says so. A draft is a start, not a result: a map counts research, it does not weigh evidence.
+
+**The method checklist** has the 26 actions and the five rubrics of Petersen et al. (2015, Tables 8 to 13). The app ticks what it finds in the study's data and says what it found: known papers found by the search, rounds of snowballing, agreement between reviewers, decision rules, a second classification. You tick what happened elsewhere, such as talking to an expert, and can take a tick off. The share of the actions stands next to that of the 52 studies they looked at (median 33%, a quarter above 40%). For the threats to validity, the page lists the study's figures above each field.
+
+**Tables for the paper.** "For the Paper" on the Analysis page lists the tables a mapping study reports: the questions, searches, criteria, known papers, snowballing, flow, reasons, agreement, scheme, model runs and checklist; years, venues and every facet; and the appendix with the included papers, their classification, and the excluded papers that a person or the tool had let pass at first. The LaTeX needs `booktabs`, `tabularx` and `xltabular`; its citations have the keys of the BibTeX export of all papers. Two papers that would share a key get a letter each.
 
 ## Documentation
 

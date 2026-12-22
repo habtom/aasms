@@ -28,7 +28,9 @@ describe("personStatusChange", () => {
       {
         status: "PENDING",
         finalDecision: null,
-        personDecisions: { create: { fromStatus: "EXCLUDED", toStatus: "PENDING" } },
+        personDecisions: {
+          create: { fromStatus: "EXCLUDED", toStatus: "PENDING", stage: "ABSTRACT" },
+        },
       },
     );
   });
@@ -67,6 +69,17 @@ describe("personPlacement", () => {
     expect(personPlacement(classified, "INCLUDED", {}).status).toBe("CLASSIFIED");
   });
 
+  it("keeps what the person had read, or works it out from how far the paper has come", () => {
+    const stage = (...given: Parameters<typeof personPlacement>) =>
+      personPlacement(...given).personDecisions.create.stage;
+    expect(stage(kept, "EXCLUDED", { stage: "FULL_TEXT" })).toBe("FULL_TEXT");
+    expect(stage(kept, "EXCLUDED", {})).toBe("ABSTRACT");
+    expect(stage({ ...kept, status: "INCLUDED" }, "EXCLUDED", {})).toBe("FULL_TEXT");
+    expect(
+      stage({ ...kept, status: "NEEDS_REVIEW", fullTextVerdict: "REVIEW" }, "EXCLUDED", {}),
+    ).toBe("FULL_TEXT");
+  });
+
   it("asks for the PDF of a paper that is kept for the full text", () => {
     const excluded = { status: "EXCLUDED" as const, hasPdf: false };
     expect(personPlacement(excluded, "PENDING", {})).toMatchObject({
@@ -100,7 +113,9 @@ describe("personReadingChange", () => {
   it("does not send a paper back whose full text has been read", () => {
     const change = personReadingChange({ status: "CLASSIFIED", hasPdf: true }, "INCLUDE", {});
     expect(change).toEqual({
-      personDecisions: { create: { fromStatus: "CLASSIFIED", toStatus: "CLASSIFIED" } },
+      personDecisions: {
+        create: { fromStatus: "CLASSIFIED", toStatus: "CLASSIFIED", stage: "ABSTRACT" },
+      },
     });
     expect(personReadingChange({ status: "CLASSIFIED", hasPdf: true }, "EXCLUDE", {}).status).toBe(
       "EXCLUDED",
@@ -118,7 +133,9 @@ describe("personReadingChange", () => {
     expect(personReadingChange(open, "EXCLUDE", { reason: "E1" }).status).toBe("EXCLUDED");
     // Uncertain: it stays open, and the log says that a person has looked
     expect(personReadingChange(open, "UNCERTAIN", {})).toEqual({
-      personDecisions: { create: { fromStatus: "NEEDS_REVIEW", toStatus: "NEEDS_REVIEW" } },
+      personDecisions: {
+        create: { fromStatus: "NEEDS_REVIEW", toStatus: "NEEDS_REVIEW", stage: "FULL_TEXT" },
+      },
     });
   });
 

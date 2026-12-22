@@ -66,11 +66,10 @@ export function groupExclusionReasons(
     const key = `${kind}:${text}`;
     let reason = reasons.get(key);
     if (!reason) {
-      const label = criterionName(text, kind, position).label;
+      const name = criterionName(text, kind, position, Infinity);
       reason = {
-        key: index >= 0 ? label : `${label}:${reasons.size}`,
-        label,
-        text,
+        key: index >= 0 ? name.label : key,
+        ...name,
         papers: 0,
         excludedBy: 0,
         ...(index < 0 ? { earlierWording: true } : {}),
@@ -164,8 +163,12 @@ export async function exclusionReasonRows(studyId: string): Promise<ExclusionRea
   `;
 }
 
-/** The exclusion reasons of a study, in criteria order. */
-export async function getExclusionReasons(studyId: string) {
+/**
+ * The exclusion reasons of a study, in criteria order: a function that groups those of
+ * the papers named, or of all excluded papers for null. The keys of a reason are the same
+ * whichever papers are asked for.
+ */
+export async function loadExclusionReasons(studyId: string) {
   const [rows, parameters] = await Promise.all([
     exclusionReasonRows(studyId),
     prisma.studyParameters.findUnique({
@@ -176,8 +179,15 @@ export async function getExclusionReasons(studyId: string) {
       },
     }),
   ]);
-  return groupExclusionReasons(rows, {
+  const criteria = {
     inclusion: parameters?.inclusionCriteria.map((c) => c.criterion) ?? [],
     exclusion: parameters?.exclusionCriteria.map((c) => c.criterion) ?? [],
-  });
+  };
+  return (sourceIds: string[] | null) => {
+    const wanted = sourceIds && new Set(sourceIds);
+    return groupExclusionReasons(
+      wanted ? rows.filter((row) => wanted.has(row.sourceId)) : rows,
+      criteria,
+    );
+  };
 }

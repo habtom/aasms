@@ -2,114 +2,87 @@
 
 import { useEffect, useRef } from "react";
 import * as echarts from "echarts/core";
-import { BarChart, LineChart, PieChart, ScatterChart, HeatmapChart } from "echarts/charts";
+import { BarChart, HeatmapChart, LineChart, PieChart } from "echarts/charts";
 import {
-  TitleComponent,
-  TooltipComponent,
   GridComponent,
-  DatasetComponent,
-  TransformComponent,
   LegendComponent,
+  TooltipComponent,
   VisualMapComponent,
 } from "echarts/components";
-import { LabelLayout, UniversalTransition } from "echarts/features";
-import { CanvasRenderer } from "echarts/renderers";
+import { LabelLayout } from "echarts/features";
+// Drawn as SVG, so that a figure can be saved for the paper as it stands on the page
+import { SVGRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
 
-// Register required components
 echarts.use([
-  TitleComponent,
-  TooltipComponent,
-  GridComponent,
-  DatasetComponent,
-  TransformComponent,
-  LegendComponent,
-  VisualMapComponent,
-  LabelLayout,
-  UniversalTransition,
-  CanvasRenderer,
   BarChart,
+  HeatmapChart,
   LineChart,
   PieChart,
-  ScatterChart,
-  HeatmapChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  VisualMapComponent,
+  LabelLayout,
+  SVGRenderer,
 ]);
 
-interface EChartsWrapperProps {
-  option: EChartsOption;
-  height?: number | string;
-  className?: string;
-  onChartReady?: (chart: echarts.ECharts) => void;
-}
+/** Colors that people with a color vision deficiency can tell apart (Okabe and Ito). */
+export const SERIES_COLORS = [
+  "#0072b2",
+  "#e69f00",
+  "#009e73",
+  "#cc79a7",
+  "#56b4e9",
+  "#d55e00",
+  "#8a8a8a",
+  "#7a5195",
+  "#b8a800",
+];
 
-export function EChartsWrapper({
+/** The text of a label in a tooltip, which ECharts would otherwise read as HTML. */
+export const escaped = (text: string) =>
+  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export function EChart({
   option,
   height = 400,
-  className = "",
-  onChartReady,
-}: EChartsWrapperProps) {
-  const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstance = useRef<echarts.ECharts | null>(null);
-  const onChartReadyRef = useRef(onChartReady);
-
-  // Keep callback ref updated
+  label,
+  onClick,
+}: {
+  option: EChartsOption;
+  height?: number;
+  /** What the figure shows, for people who cannot see it */
+  label: string;
+  /** With the data item that was clicked */
+  onClick?: (data: unknown) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const chart = useRef<echarts.ECharts | null>(null);
+  const clicked = useRef(onClick);
   useEffect(() => {
-    onChartReadyRef.current = onChartReady;
-  }, [onChartReady]);
+    clicked.current = onClick;
+  }, [onClick]);
 
-  // Initialize and update chart
   useEffect(() => {
-    if (!chartRef.current) return;
-
-    // Dispose existing chart if any (handles Strict Mode remounting)
-    if (chartInstance.current) {
-      chartInstance.current.dispose();
-      chartInstance.current = null;
-    }
-
-    // Initialize new chart
-    chartInstance.current = echarts.init(chartRef.current);
-
-    // Call the ready callback
-    if (onChartReadyRef.current) {
-      onChartReadyRef.current(chartInstance.current);
-    }
-
-    // Set options
-    if (Object.keys(option).length > 0) {
-      chartInstance.current.setOption(option, true);
-    }
-
-    // Handle resize
-    const handleResize = () => {
-      chartInstance.current?.resize();
-    };
-    window.addEventListener("resize", handleResize);
-
-    // Cleanup on unmount
+    const instance = echarts.init(box.current!);
+    chart.current = instance;
+    instance.on("click", (event) => clicked.current?.(event.data));
+    const observer = new ResizeObserver(() => instance.resize());
+    observer.observe(box.current!);
     return () => {
-      window.removeEventListener("resize", handleResize);
-      if (chartInstance.current) {
-        chartInstance.current.dispose();
-        chartInstance.current = null;
-      }
+      observer.disconnect();
+      instance.dispose();
+      chart.current = null;
     };
-  }, []); // Only run on mount/unmount
+  }, []);
 
-  // Update chart options when they change
   useEffect(() => {
-    if (chartInstance.current && Object.keys(option).length > 0) {
-      chartInstance.current.setOption(option, true);
-    }
+    chart.current?.setOption(
+      { textStyle: { fontFamily: "Helvetica, Arial, sans-serif" }, animation: false, ...option },
+      true,
+    );
   }, [option]);
 
-  return (
-    <div
-      ref={chartRef}
-      className={className}
-      style={{ height: typeof height === "number" ? `${height}px` : height }}
-    />
-  );
+  return <div ref={box} data-figure role="img" aria-label={label} style={{ height }} />;
 }
-
-export { echarts };

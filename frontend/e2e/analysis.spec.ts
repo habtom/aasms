@@ -1,108 +1,179 @@
-import { test, expect } from "@playwright/test";
-import { createStudyWithFacets, addSourceViaAPI } from "./helpers";
+import { readFile } from "node:fs/promises";
+import { test, expect, type Download, type Page } from "@playwright/test";
+import {
+  addKeptPaperWithPdf,
+  addSourceViaAPI,
+  classify,
+  createStudyWithFacets,
+  studyWithIncludedPapers,
+} from "./helpers";
 
-test.describe("Analysis Dashboard", () => {
-  test("analysis page renders with overview tab", async ({
+async function saved(page: Page, action: () => Promise<void>): Promise<[Download, string]> {
+  const [download] = await Promise.all([page.waitForEvent("download"), action()]);
+  return [download, await readFile(await download.path(), "utf8")];
+}
+
+test.describe("Analysis", () => {
+  test("every tab opens before there is anything to count", async ({ page, request }) => {
+    const study = await createStudyWithFacets(request, "Empty Analysis Test");
+    await page.goto(`/studies/${study.id}/analysis`);
+    await expect(page.getByRole("heading", { name: "Analysis Dashboard" })).toBeVisible();
+
+    for (const [tab, words] of [
+      ["Systematic Maps", "No included paper has a value on these facets yet."],
+      ["Distributions", "No included paper has a value here yet."],
+      ["Trends", "No included paper has a year yet."],
+      ["Research Gaps", "3 categories without a paper"],
+      ["Data Table", "No paper is included yet."],
+      ["RQ Answers", "No classified sources yet"],
+      ["For the Paper", "Research questions"],
+    ]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.getByText(words).first()).toBeVisible();
+    }
+  });
+
+  test("the flow diagram follows every paper", async ({ page, request }) => {
+    const study = await createStudyWithFacets(request, "Flow Diagram Test");
+    const kept = await addKeptPaperWithPdf(request, study.id, "Read and Left Out");
+    await addSourceViaAPI(request, study.id, { title: "Not Looked At" });
+
+    // A person reads the full text and excludes the paper
+    await page.goto(`/studies/${study.id}/sources/${kept.id}`);
+    await page.getByRole("button", { name: "Decide" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Exclude it").click();
+    await expect(dialog.getByRole("radio", { name: "The full text", exact: true })).toBeChecked();
+    await dialog.getByLabel("Criterion").selectOption("E1");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await page.goto(`/studies/${study.id}/analysis`);
+    const diagram = page.getByRole("img", { name: /Flow diagram/ });
+    await expect(diagram).toContainText("Added by hand (n = 2)");
+    await expect(diagram).toContainText("1 not decided yet");
+    await expect(diagram).toContainText("Excluded on the full text(n = 1)");
+    await expect(diagram).toContainText("By the tool (n = 0), by a person (n = 1)");
+    await expect(diagram).toContainText("E1 Short papers under 4 pages (n = 1)");
+  });
+
+  test("the map names the papers behind a bubble, and figure and table are saved", async ({
     page,
     request,
   }) => {
-    const study = await createStudyWithFacets(request, "Analysis Dashboard Test");
-
-    // Add some sources for data
-    await addSourceViaAPI(request, study.id, {
-      title: "Paper on Architecture",
-      abstract: "Software architecture evaluation study.",
-      publicationDate: "2023-01-15",
-    });
-    await addSourceViaAPI(request, study.id, {
-      title: "Paper on Testing",
-      abstract: "Testing methodology evaluation.",
-      publicationDate: "2024-03-20",
-    });
-
-    // Navigate to analysis dashboard
+    const study = await studyWithIncludedPapers(request, "Map Test");
+    await classify(page, study.id, 3);
     await page.goto(`/studies/${study.id}/analysis`);
+    await page.getByRole("tab", { name: "Systematic Maps" }).click();
 
-    // Verify heading is visible
-    await expect(page.getByText("Analysis Dashboard")).toBeVisible();
+    const bubble = page.getByRole("button", { name: "Method, 2024: 3 papers" });
+    await bubble.first().click();
+    const list = page.getByRole("dialog");
+    await expect(list).toContainText("3 papers");
+    await expect(list.getByRole("link", { name: "Planning Paper 2" })).toBeVisible();
+    await page.keyboard.press("Escape");
 
-    // Verify tabs are present
-    await expect(page.getByRole("tab", { name: /Overview/ })).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: /Distributions/ }),
-    ).toBeVisible();
-    await expect(page.getByRole("tab", { name: /Trends/ })).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: /Systematic Maps/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: /Research Gaps/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: /Data Table/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("tab", { name: /RQ Answers/ }),
-    ).toBeVisible();
+    const exports = page.getByRole("button", { name: "Export" });
+    await exports.first().click();
+    const [svg, drawing] = await saved(page, () =>
+      page.getByRole("menuitem", { name: /SVG/ }).click(),
+    );
+    expect(svg.suggestedFilename()).toBe("systematic-map.svg");
+    expect(drawing).toContain("Publication year");
+    await exports.first().click();
+    const [png] = await saved(page, () => page.getByRole("menuitem", { name: "PNG" }).click());
+    expect(png.suggestedFilename()).toBe("systematic-map.png");
+    await exports.nth(1).click();
+    const [, tex] = await saved(page, () => page.getByRole("menuitem", { name: "LaTeX" }).click());
+    expect(tex).toContain("Method & 3 & 3 \\\\");
+    expect(tex).toContain("n = 3 papers with a value on both.");
+
+    // The bars of the distributions are a figure as well
+    await page.getByRole("tab", { name: "Distributions" }).click();
+    await exports.first().click();
+    const [, bars] = await saved(page, () => page.getByRole("menuitem", { name: /SVG/ }).click());
+    expect(bars).toContain("3 (100.0%)");
   });
 
-  test("can switch between analysis tabs", async ({ page, request }) => {
-    const study = await createStudyWithFacets(request, "Tab Switch Test");
-
+  test("answers are drafted from the counts, and a number of no table is marked", async ({
+    page,
+    request,
+  }) => {
+    const study = await studyWithIncludedPapers(request, "RQ Answers Test");
+    await classify(page, study.id, 3);
     await page.goto(`/studies/${study.id}/analysis`);
+    await page.getByRole("tab", { name: "RQ Answers" }).click();
+    await page.getByRole("button", { name: "Draft the answers" }).click();
+    await expect(page.getByText(/Method comes up in 3 papers \(100\.0%\)/).first()).toBeVisible();
+    await expect(page.getByText(/Not in the tables: 987/).first()).toBeVisible();
 
-    // Switch to Distributions tab
-    await page.getByRole("tab", { name: /Distributions/ }).click();
-    // The distributions tab content should load (might show "no data" if no included sources)
-
-    // Switch to Trends tab
-    await page.getByRole("tab", { name: /Trends/ }).click();
-
-    // Switch to Data Table tab
-    await page.getByRole("tab", { name: /Data Table/ }).click();
-
-    // Switch to RQ Answers tab
-    await page.getByRole("tab", { name: /RQ Answers/ }).click();
-    // Should show empty state since no classified sources
-    await expect(page.getByText(/No classified sources yet/)).toBeVisible();
+    // They are kept, and outdated as soon as the numbers behind them are others
+    const extra = await addSourceViaAPI(request, study.id, { title: "One More Paper" });
+    await request.patch(`/api/studies/${study.id}/sources/${extra.id}`, {
+      data: { status: "INCLUDED" },
+    });
+    await page.reload();
+    await page.getByRole("tab", { name: "RQ Answers" }).click();
+    await expect(page.getByText(/have changed since these drafts were written/)).toBeVisible();
   });
 
-  test("PRISMA flow diagram renders on overview tab", async ({ page, request }) => {
-    const study = await createStudyWithFacets(request, "PRISMA Diagram Test");
-
-    await addSourceViaAPI(request, study.id, {
-      title: "Paper One",
-      abstract: "Abstract one.",
-      publicationDate: "2023-06-01",
-    });
-    await addSourceViaAPI(request, study.id, {
-      title: "Paper Two",
-      abstract: "Abstract two.",
-      publicationDate: "2024-02-10",
-    });
-
+  test("the tables for the paper come in one file, with their references", async ({
+    page,
+    request,
+  }) => {
+    const study = await studyWithIncludedPapers(request, "Paper Tables Test", 2);
     await page.goto(`/studies/${study.id}/analysis`);
-
-    // Verify PRISMA diagram card renders
-    await expect(page.getByText("PRISMA Flow Diagram")).toBeVisible();
-
-    // Verify key flow labels are present in the SVG
-    await expect(page.getByText(/Records identified/)).toBeVisible();
-    await expect(page.getByText(/Records screened/)).toBeVisible();
-    await expect(page.getByText(/Studies with classifications/)).toBeVisible();
+    await page.getByRole("tab", { name: "For the Paper" }).click();
+    const [, tex] = await saved(page, () =>
+      page.getByRole("button", { name: "All as LaTeX" }).click(),
+    );
+    expect(tex).toContain("\\caption{Included papers}");
+    // Two papers of one author and year have keys of their own
+    expect(tex).toContain("\\cite{a2024a}");
+    const [, bib] = await saved(page, () =>
+      page.getByRole("button", { name: "References (BibTeX)" }).click(),
+    );
+    expect(bib).toContain("@article{a2024b,");
   });
 
-  test("studies list page shows study cards", async ({ page, request }) => {
-    // Create a couple of studies
+  test("the method checklist takes what the data show and what people say", async ({
+    page,
+    request,
+  }) => {
+    const study = await studyWithIncludedPapers(request, "Method Test", 1);
+    await page.goto(`/studies/${study.id}/method`);
+    const ratio = page.getByTestId("method-ratio");
+    await expect(ratio).toHaveText("8%");
+    await expect(
+      page.getByRole("checkbox", { name: "Define objectives and questions" }),
+    ).toBeChecked();
+
+    const manual = page.getByRole("listitem").filter({ hasText: "Manual search" });
+    await manual.getByRole("checkbox").click();
+    await expect(ratio).toHaveText("12%");
+    await manual.getByRole("button", { name: "Note" }).click();
+    await manual.getByRole("textbox").fill("Proceedings of ICAPS, 2020 to 2025");
+    await manual.getByRole("button", { name: "Save" }).click();
+    await expect(manual).toContainText("Proceedings of ICAPS, 2020 to 2025");
+
+    await page.getByLabel("Theoretical validity").fill("One person screened most papers.");
+    await page.getByLabel("Theoretical validity").blur();
+    await expect(
+      page.getByRole("checkbox", { name: "Discuss validity and limitations" }),
+    ).toBeChecked();
+    await expect(ratio).toHaveText("15%");
+    await page.reload();
+    await expect(page.getByLabel("Theoretical validity")).toHaveValue(
+      "One person screened most papers.",
+    );
+  });
+
+  test("the list of studies shows them all", async ({ page, request }) => {
     const alpha = `Study Alpha for List ${Date.now()}`;
     const beta = `Study Beta for List ${Date.now()}`;
     await createStudyWithFacets(request, alpha);
     await createStudyWithFacets(request, beta);
-
-    // Navigate to studies list
     await page.goto("/studies");
-
-    // Verify both studies appear
     await expect(page.getByText(alpha)).toBeVisible();
     await expect(page.getByText(beta)).toBeVisible();
   });

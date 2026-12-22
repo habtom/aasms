@@ -36,6 +36,7 @@ model Study {
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
   snowballRounds          SnowballRound[]
+  methodNotes             MethodNote[]
 }
 
 model ResearchQuestion {
@@ -441,11 +442,33 @@ model PersonDecision {
   toStatus   SourceStatus
   reason     String?       // the criterion the person names for it, e.g. "I2"
   note       String?
+  stage      DecisionStage? // what the person had read; null on decisions from before it was kept
   decidedBy  String?       // ORCID iD of the person, on a server with sign-in
   createdAt  DateTime      @default(now())
   source     Source        @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@index([sourceId])
+}
+
+enum DecisionStage {
+  ABSTRACT
+  FULL_TEXT
+}
+
+// What people say about the study's method: whether an action of the checklist of Petersen
+// et al. (2015) was taken, where the data cannot tell, and the threats to validity. The
+// keys are those of lib/method-checklist.ts.
+model MethodNote {
+  id        String   @id @default(uuid())
+  studyId   String
+  key       String
+  done      Boolean? // null: as the study's data show
+  note      String?  @db.Text
+  updatedBy String?  // ORCID iD, on a server with sign-in
+  updatedAt DateTime @updatedAt
+  study     Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
+
+  @@unique([studyId, key])
 }
 
 // One screening of a set of papers: which code, models and criteria it ran with, and

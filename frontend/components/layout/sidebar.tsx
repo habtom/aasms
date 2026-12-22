@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { AppVersion } from "@/components/layout/app-version";
 import {
   BookOpenCheck,
+  ClipboardCheck,
   FileText,
   Home,
   ListChecks,
@@ -72,6 +73,12 @@ export function Sidebar({ studyId }: SidebarProps) {
       href: `/studies/${studyId}/analysis`,
       icon: PieChart,
       current: pathname === `/studies/${studyId}/analysis`,
+    },
+    {
+      name: "Method checklist",
+      href: `/studies/${studyId}/method`,
+      icon: ClipboardCheck,
+      current: pathname === `/studies/${studyId}/method`,
     },
   ];
 

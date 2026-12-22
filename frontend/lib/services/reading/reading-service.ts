@@ -45,8 +45,7 @@ export async function readingCriteria(studyId: string): Promise<ReadingCriterion
   });
   const named = (type: "inclusion" | "exclusion", list: { criterion: string }[]) =>
     list.map(({ criterion }, i) => {
-      const { label } = criterionName(criterion, type === "inclusion" ? "I" : "E", i);
-      return { type, label, text: criterion };
+      return { type, ...criterionName(criterion, type === "inclusion" ? "I" : "E", i, Infinity) };
     });
   return [
     ...named("inclusion", parameters?.inclusionCriteria ?? []),

@@ -1,229 +1,187 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Copy, Loader2, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Sparkles, RefreshCw, AlertCircle, CheckCircle2, MinusCircle } from "lucide-react";
-import type { RQSummaryData } from "@/types/analysis";
+import { getJson, sendJson } from "@/lib/client";
+import type { RQAnswer, StoredAnswers } from "@/lib/services/paper/rq-answers";
+import { Nothing } from "../shared/counted";
 
-interface RqAnswersTabProps {
-  studyId: string;
-  data: RQSummaryData | undefined;
-  isLoading: boolean;
-  loadError: boolean;
-  onRetryLoad: () => void;
-  isGenerating: boolean;
-  generateError: string | null;
-  onGenerate: () => void;
-  hasClassifiedSources: boolean;
+/** A draft's text with its papers as links. */
+function Cited({ text, answer, studyId }: { text: string; answer: RQAnswer; studyId: string }) {
+  return text.split(/(\bP\d+\b)/).map((part, i) => {
+    const id = answer.papers[part];
+    return id ? (
+      <Link
+        key={i}
+        href={`/studies/${studyId}/sources/${id}`}
+        target="_blank"
+        className="font-medium text-primary underline-offset-2 hover:underline"
+      >
+        {part}
+      </Link>
+    ) : (
+      <span key={i}>{part}</span>
+    );
+  });
 }
 
-const QUALITY_CONFIG = {
-  strong: {
-    label: "Strong evidence",
-    variant: "default" as const,
-    icon: CheckCircle2,
-    className: "bg-green-100 text-green-700 hover:bg-green-100",
-  },
-  moderate: {
-    label: "Moderate evidence",
-    variant: "secondary" as const,
-    icon: MinusCircle,
-    className: "bg-amber-100 text-amber-700 hover:bg-amber-100",
-  },
-  limited: {
-    label: "Limited evidence",
-    variant: "outline" as const,
-    icon: AlertCircle,
-    className: "bg-red-50 text-red-600 hover:bg-red-50",
-  },
-};
+const asText = (a: RQAnswer) =>
+  [
+    a.question,
+    "",
+    a.answer,
+    "",
+    ...a.findings.map((f) => `- ${f}`),
+    "",
+    ...a.limits.map((l) => `- ${l}`),
+  ]
+    .join("\n")
+    .trim();
 
-function SkeletonCards() {
+function Answer({
+  answer,
+  number,
+  studyId,
+}: {
+  answer: RQAnswer;
+  number: number;
+  studyId: string;
+}) {
+  const cited = (text: string) => <Cited text={text} answer={answer} studyId={studyId} />;
+  const doubts = [
+    answer.unknownNumbers.length > 0 &&
+      `Not in the tables: ${answer.unknownNumbers.join(", ")}. Check ${answer.unknownNumbers.length === 1 ? "this number" : "these numbers"} or take ${answer.unknownNumbers.length === 1 ? "it" : "them"} out.`,
+    answer.unknownPapers.length > 0 &&
+      `Cited without a quote to rest on: ${answer.unknownPapers.join(", ")}.`,
+    !answer.linked &&
+      "No facet is linked to this question, so the draft had all of them. Link the ones that answer it on the Classification page.",
+  ].filter(Boolean);
   return (
-    <>
-      {[1, 2].map((i) => (
-        <Card key={i}>
-          <CardHeader>
-            <Skeleton className="h-5 w-3/4" />
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-2/3" />
-          </CardContent>
-        </Card>
-      ))}
-    </>
+    <Card>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3">
+          <CardTitle className="text-base font-medium leading-snug">
+            <span className="mr-2 text-muted-foreground">RQ{number}</span>
+            {answer.question}
+          </CardTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(asText(answer))
+                .then(() => toast.success("Copied"))
+                .catch(() => toast.error("The text could not be copied"))
+            }
+          >
+            <Copy className="mr-1.5 h-4 w-4" />
+            Copy
+          </Button>
+        </div>
+        {answer.facets.length > 0 && (
+          <CardDescription>Written from {answer.facets.join(", ")}</CardDescription>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm leading-relaxed">
+        {doubts.length > 0 && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              {doubts.map((d) => (
+                <p key={d as string}>{d}</p>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="max-w-prose">{cited(answer.answer)}</p>
+        {answer.findings.length > 0 && (
+          <ul className="max-w-prose list-disc space-y-1 pl-5">
+            {answer.findings.map((f, i) => (
+              <li key={i}>{cited(f)}</li>
+            ))}
+          </ul>
+        )}
+        {answer.limits.length > 0 && (
+          <div className="max-w-prose">
+            <h4 className="font-medium">What the numbers leave open</h4>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+              {answer.limits.map((l, i) => (
+                <li key={i}>{cited(l)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
-export function RqAnswersTab({
-  studyId,
-  data,
-  isLoading,
-  loadError,
-  onRetryLoad,
-  isGenerating,
-  generateError,
-  onGenerate,
-  hasClassifiedSources,
-}: RqAnswersTabProps) {
-  if (isGenerating) {
+/** Drafts of answers to the research questions, every number checked against the tables. */
+export function RqAnswersTab({ studyId }: { studyId: string }) {
+  const queryClient = useQueryClient();
+  const queryKey = ["analysis", studyId, "answers"];
+  const url = `/api/studies/${studyId}/rq-summaries`;
+  const { data, error } = useQuery({ queryKey, queryFn: () => getJson<StoredAnswers>(url) });
+  const draft = useMutation({
+    mutationFn: () => sendJson<StoredAnswers>("POST", url),
+    onSuccess: (fresh) => queryClient.setQueryData(queryKey, fresh),
+  });
+
+  if (error) return <p className="text-sm text-red-700">{error.message}</p>;
+  if (!data) return <Skeleton className="h-80 w-full" />;
+  if (!data.answers && data.questions === 0) {
+    return <Nothing>Add research questions under Parameters first.</Nothing>;
+  }
+  if (!data.answers && !data.classified) {
     return (
-      <div className="space-y-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Sparkles className="h-4 w-4 animate-pulse" />
-          Generating summaries with AI...
-        </div>
-        <SkeletonCards />
-      </div>
+      <Nothing>
+        No classified sources yet. The answers are drafted from the numbers of the classification.
+      </Nothing>
     );
   }
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <SkeletonCards />
-      </div>
-    );
-  }
-
-  if (!data && loadError) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center">
-          <AlertCircle className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
-          <h3 className="text-lg font-medium mb-2">Could not load saved summaries</h3>
-          <p className="text-sm text-muted-foreground max-w-md mx-auto mb-6">
-            Retry to see your saved summaries.
-          </p>
-          <Button variant="outline" onClick={onRetryLoad}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Retry
-          </Button>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!data && !hasClassifiedSources) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center">
-          <AlertCircle className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
-          <h3 className="text-lg font-medium mb-2">No classified sources yet</h3>
-          <p className="text-sm text-muted-foreground max-w-md mx-auto">
-            RQ summaries are generated from your classified and included sources. Complete the
-            screening and classification steps first.
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!data) {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center">
-          <Sparkles className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
-          <h3 className="text-lg font-medium mb-2">Generate RQ Summaries</h3>
-          <p className="text-sm text-muted-foreground max-w-md mx-auto mb-6">
-            Use AI to synthesize answers to your research questions based on the classification data
-            and source evidence from your study.
-          </p>
-          <Button onClick={onGenerate}>
-            <Sparkles className="h-4 w-4 mr-2" />
-            Generate Summaries
-          </Button>
-          {generateError && <p className="text-sm text-red-600 mt-4">{generateError}</p>}
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          {data.summaries.length} research question{data.summaries.length !== 1 ? "s" : ""}{" "}
-          summarized
-          {data.generatedAt && ` · generated ${new Date(data.generatedAt).toLocaleString()}`}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          A model puts the counts of the facets into words, as a draft to start from. Every number
+          in it is looked up in the tables; what is not there is marked. P1, P2 and so on are the
+          papers of the appendix table.
         </p>
-        <Button variant="outline" size="sm" onClick={onGenerate} disabled={!hasClassifiedSources}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          Regenerate All
+        <Button onClick={() => draft.mutate()} disabled={draft.isPending || !data.classified}>
+          {draft.isPending ? (
+            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="mr-1.5 h-4 w-4" />
+          )}
+          {draft.isPending ? "Drafting" : data.answers ? "Draft again" : "Draft the answers"}
         </Button>
       </div>
-
-      {data.questionsChanged && (
-        <p className="text-sm text-amber-700">
-          Your research questions changed since these summaries were generated. Regenerate All to
-          update them.
+      {draft.error && <p className="text-sm text-red-700">{draft.error.message}</p>}
+      {data.answers && data.outdated && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            The questions or the numbers have changed since these drafts were written. Draft them
+            again before you use them.
+          </p>
+        </div>
+      )}
+      {data.answers?.map((answer, i) => (
+        <Answer key={answer.questionId} answer={answer} number={i + 1} studyId={studyId} />
+      ))}
+      {data.answers && data.draftedAt && (
+        <p className="text-xs text-muted-foreground">
+          Drafted on{" "}
+          {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(
+            new Date(data.draftedAt),
+          )}
         </p>
       )}
-      {data.saveFailed && (
-        <p className="text-sm text-amber-700">
-          These summaries could not be saved and may disappear when you reload or leave this page.
-        </p>
-      )}
-      {generateError && <p className="text-sm text-red-600">{generateError}</p>}
-
-      {data.summaries.map((item, index) => {
-        const qualityConfig = QUALITY_CONFIG[item.evidence_quality] || QUALITY_CONFIG.limited;
-        const QualityIcon = qualityConfig.icon;
-
-        return (
-          <Card key={item.rq_id}>
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-4">
-                <CardTitle className="text-base font-medium">
-                  <span className="text-muted-foreground mr-2">RQ{index + 1}.</span>
-                  {item.question}
-                </CardTitle>
-                <Badge className={qualityConfig.className}>
-                  <QualityIcon className="h-3 w-3 mr-1" />
-                  {qualityConfig.label}
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Summary */}
-              <p className="text-sm leading-relaxed">{item.summary}</p>
-
-              {/* Key Findings */}
-              {item.key_findings.length > 0 && (
-                <div>
-                  <h4 className="text-sm font-medium mb-2">Key Findings</h4>
-                  <ul className="space-y-1">
-                    {item.key_findings.map((finding, i) => (
-                      <li key={i} className="text-sm text-muted-foreground flex items-start gap-2">
-                        <span className="text-primary mt-1">•</span>
-                        {finding}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Research Gaps */}
-              {item.gaps.length > 0 && (
-                <div>
-                  <h4 className="text-sm font-medium mb-2">Research Gaps</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {item.gaps.map((gap, i) => (
-                      <Badge key={i} variant="outline" className="text-xs font-normal">
-                        {gap}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        );
-      })}
     </div>
   );
 }
