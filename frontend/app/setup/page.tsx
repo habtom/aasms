@@ -7,6 +7,7 @@ import { Header } from "@/components/layout/header";
 import { IndexTestCard } from "@/components/snowballing/index-test";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { getJson, saidBy, sendJson } from "@/lib/client";
 import type { Check, CheckStatus } from "@/lib/setup-check";
 
 interface SetupResponse {
@@ -38,13 +39,10 @@ const ICON: Record<CheckStatus, React.ReactNode> = {
 /** Every part of the installation, checked, with what to do where something is off. */
 export default function SetupPage() {
   const queryClient = useQueryClient();
-  const { data, isLoading, error } = useQuery<SetupResponse>({
+  const { data, isLoading, error } = useQuery({
     queryKey: ["setup-check"],
-    queryFn: async () => {
-      const res = await fetch("/api/setup-check");
-      if (!res.ok) throw new Error("The setup check failed");
-      return res.json();
-    },
+    queryFn: () => getJson<SetupResponse>("/api/setup-check"),
+    meta: { shown: true },
   });
 
   const [testing, setTesting] = useState(false);
@@ -55,14 +53,12 @@ export default function SetupPage() {
     setTesting(true);
     setTestError(null);
     try {
-      const res = await fetch("/api/setup-check/models", { method: "POST" });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The model test failed");
-      setTests(body.models);
+      const { models } = await sendJson<{ models: ModelTest[] }>("POST", "/api/setup-check/models");
+      setTests(models);
       // A test call can report the account's rate limits, which changes the pacing
       await queryClient.invalidateQueries({ queryKey: ["setup-check"] });
     } catch (e) {
-      setTestError(e instanceof Error ? e.message : String(e));
+      setTestError(saidBy(e));
     } finally {
       setTesting(false);
     }
@@ -128,8 +124,8 @@ export default function SetupPage() {
               One screening question about a made-up paper to each model, exactly as the screening
               asks it: does the model answer in the right form, with a quote from the paper, how
               fast, and which model version answered. OpenAI and Anthropic also report your
-              account&apos;s rate limits with the answer, which the screening then keeps to. Costs
-              a fraction of a cent.
+              account&apos;s rate limits with the answer, which the screening then keeps to. Costs a
+              fraction of a cent.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

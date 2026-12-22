@@ -2,9 +2,9 @@
 
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { ExportMenu } from "@/components/analysis/shared";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { Actions } from "@/components/method/actions";
 import { methodKey } from "@/components/method/keys";
 import { Scores } from "@/components/method/scores";
@@ -16,9 +16,10 @@ import type { MethodChecklist } from "@/lib/services/method/checklist";
 /** How reliable the study's method is, after the checklist of Petersen et al. (2015). */
 export default function MethodPage() {
   const studyId = useParams().id as string;
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: methodKey(studyId),
     queryFn: () => getJson<MethodChecklist>(`/api/studies/${studyId}/method`),
+    meta: { shown: true },
   });
   return (
     <StudyLayout
@@ -45,10 +46,8 @@ export default function MethodPage() {
             />
           )}
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
         ) : (
           <>
             <Card>

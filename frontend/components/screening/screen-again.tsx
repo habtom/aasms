@@ -7,6 +7,7 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { useImport } from "@/context/import-context";
+import { getJson } from "@/lib/client";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 
 /**
@@ -23,13 +24,10 @@ export function ScreenAgain({
   const queryClient = useQueryClient();
   const { isImporting, status, resumeScreening } = useImport();
   const [confirming, setConfirming] = useState(false);
-  const { data } = useQuery<{ screenedIds: string[]; running: unknown[] }>({
+  const { data } = useQuery({
     queryKey: ["screening", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/screening`);
-      if (!res.ok) throw new Error("Failed to load the screening state");
-      return res.json();
-    },
+    queryFn: () =>
+      getJson<{ screenedIds: string[]; running: unknown[] }>(`/api/studies/${studyId}/screening`),
     refetchInterval: 30_000,
   });
   const ids = data?.screenedIds ?? [];

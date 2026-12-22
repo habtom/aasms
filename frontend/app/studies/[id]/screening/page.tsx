@@ -8,6 +8,7 @@ import { ScreeningEvaluation } from "@/components/screening/screening-evaluation
 import { ScreenAgain } from "@/components/screening/screen-again";
 import { SearchCheck } from "@/components/screening/search-check";
 import { StabilityCheck } from "@/components/screening/stability-check";
+import { getJson } from "@/lib/client";
 
 interface RunsResponse {
   study: { id: string; title: string; status: string };
@@ -31,13 +32,9 @@ export default function ScreeningPage() {
   const params = useParams();
   const studyId = params.id as string;
 
-  const { data, isLoading } = useQuery<RunsResponse>({
+  const { data } = useQuery({
     queryKey: ["screening-runs", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/screening-runs`);
-      if (!res.ok) throw new Error("Failed to load the screening runs");
-      return res.json();
-    },
+    queryFn: () => getJson<RunsResponse>(`/api/studies/${studyId}/screening-runs`),
     refetchInterval: 15_000,
   });
 
@@ -67,7 +64,7 @@ export default function ScreeningPage() {
           </nav>
         </div>
         <div id="runs" className="scroll-mt-6">
-          <ScreeningRuns studyId={studyId} runs={data?.runs} isLoading={isLoading}>
+          <ScreeningRuns studyId={studyId} runs={data?.runs}>
             <ScreenAgain studyId={studyId} criteriaChanged={data?.criteriaChanged ?? false} />
           </ScreeningRuns>
         </div>

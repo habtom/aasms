@@ -1,22 +1,17 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle } from "lucide-react";
 import {
   ResearchQuestionsEditor,
   ResearchQuestion,
 } from "@/components/parameters/research-questions-editor";
-import { SaveButton } from "./save-button";
+import type { TabSave } from "@/hooks/use-parameters-form";
+import { SaveButton, SaveError } from "./save-button";
 
 interface ResearchQuestionsTabProps {
   researchQuestions: ResearchQuestion[];
   onResearchQuestionsChange: (value: ResearchQuestion[]) => void;
-  hasChanges: boolean;
-  isSaving: boolean;
-  showSuccess: boolean;
-  hasError: boolean;
-  onSave: () => void;
+  save: TabSave;
 }
 
 /**
@@ -25,11 +20,7 @@ interface ResearchQuestionsTabProps {
 export function ResearchQuestionsTab({
   researchQuestions,
   onResearchQuestionsChange,
-  hasChanges,
-  isSaving,
-  showSuccess,
-  hasError,
-  onSave,
+  save,
 }: ResearchQuestionsTabProps) {
   return (
     <>
@@ -46,25 +37,14 @@ export function ResearchQuestionsTab({
               Define the research questions that guide your systematic mapping study
             </CardDescription>
           </div>
-          <SaveButton
-            tab="research-questions"
-            hasChanges={hasChanges}
-            isSaving={isSaving}
-            showSuccess={showSuccess}
-            onSave={onSave}
-          />
+          <SaveButton tab="research-questions" save={save} />
         </CardHeader>
         <CardContent>
           <ResearchQuestionsEditor value={researchQuestions} onChange={onResearchQuestionsChange} />
         </CardContent>
       </Card>
 
-      {hasError && (
-        <Alert variant="destructive" className="mt-4 max-w-4xl">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>Failed to save research questions. Please try again.</AlertDescription>
-        </Alert>
-      )}
+      <SaveError save={save} />
     </>
   );
 }

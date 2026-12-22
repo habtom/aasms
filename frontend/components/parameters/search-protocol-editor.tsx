@@ -2,17 +2,12 @@
 
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { DatabaseField } from "@/components/parameters/database-field";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -28,22 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Edit2, Trash2, Search } from "lucide-react";
 import { format } from "date-fns";
-
-const COMMON_DATABASES = [
-  "IEEE Xplore",
-  "ACM Digital Library",
-  "Scopus",
-  "Web of Science",
-  "Springer Link",
-  "Google Scholar",
-  "arXiv",
-  "DBLP",
-  "Other",
-];
+import { getData, sendJson } from "@/lib/client";
 
 export interface SearchProtocolEntry {
   id: string;
@@ -77,61 +61,16 @@ interface FormData {
   notes: string;
 }
 
-async function fetchSearchProtocolEntries(studyId: string): Promise<SearchProtocolEntry[]> {
-  const response = await fetch(`/api/studies/${studyId}/search-protocol`);
-  if (!response.ok) throw new Error("Failed to fetch search protocol entries");
-  const data = await response.json();
-  return data.data;
-}
-
-async function createEntry(studyId: string, formData: FormData): Promise<SearchProtocolEntry> {
-  const response = await fetch(`/api/studies/${studyId}/search-protocol`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      database: formData.database,
-      searchString: formData.searchString,
-      dateSearched: formData.dateSearched,
-      dateRangeFrom: formData.dateRangeFrom || undefined,
-      dateRangeTo: formData.dateRangeTo || undefined,
-      totalResults: formData.totalResults ? parseInt(formData.totalResults) : undefined,
-      notes: formData.notes || undefined,
-    }),
-  });
-  if (!response.ok) throw new Error("Failed to create entry");
-  const data = await response.json();
-  return data.data;
-}
-
-async function updateEntry(
-  studyId: string,
-  entryId: string,
-  formData: FormData,
-): Promise<SearchProtocolEntry> {
-  const response = await fetch(`/api/studies/${studyId}/search-protocol/${entryId}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      database: formData.database,
-      searchString: formData.searchString,
-      dateSearched: formData.dateSearched,
-      dateRangeFrom: formData.dateRangeFrom || undefined,
-      dateRangeTo: formData.dateRangeTo || undefined,
-      totalResults: formData.totalResults ? parseInt(formData.totalResults) : undefined,
-      notes: formData.notes || undefined,
-    }),
-  });
-  if (!response.ok) throw new Error("Failed to update entry");
-  const data = await response.json();
-  return data.data;
-}
-
-async function deleteEntry(studyId: string, entryId: string): Promise<void> {
-  const response = await fetch(`/api/studies/${studyId}/search-protocol/${entryId}`, {
-    method: "DELETE",
-  });
-  if (!response.ok) throw new Error("Failed to delete entry");
-}
+/** The form as the routes take it; an emptied field is cleared, not left as it was. */
+const toEntry = (form: FormData) => ({
+  database: form.database.trim(),
+  searchString: form.searchString,
+  dateSearched: form.dateSearched,
+  dateRangeFrom: form.dateRangeFrom || null,
+  dateRangeTo: form.dateRangeTo || null,
+  totalResults: form.totalResults ? parseInt(form.totalResults, 10) : null,
+  notes: form.notes.trim() || null,
+});
 
 export function SearchProtocolEditor({ studyId }: SearchProtocolEditorProps) {
   const queryClient = useQueryClient();
@@ -147,45 +86,36 @@ export function SearchProtocolEditor({ studyId }: SearchProtocolEditorProps) {
     notes: "",
   });
 
-  // Fetch entries
+  const api = `/api/studies/${studyId}/search-protocol`;
   const {
     data: entries = [],
     isLoading,
     isError,
+    error,
+    refetch,
   } = useQuery({
     queryKey: ["searchProtocolEntries", studyId],
-    queryFn: () => fetchSearchProtocolEntries(studyId),
+    queryFn: () => getData<SearchProtocolEntry[]>(api),
+    meta: { shown: true },
   });
+  const reload = () =>
+    queryClient.invalidateQueries({ queryKey: ["searchProtocolEntries", studyId] });
 
-  // Create mutation
-  const createMutation = useMutation({
-    mutationFn: (data: FormData) => createEntry(studyId, data),
+  // A new entry, or a change of the one in the dialog
+  const saveMutation = useMutation({
+    mutationFn: (form: FormData) =>
+      editingEntryId
+        ? sendJson("PUT", `${api}/${editingEntryId}`, toEntry(form))
+        : sendJson("POST", api, toEntry(form)),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["searchProtocolEntries", studyId] });
+      reload();
       setDialogOpen(false);
       resetForm();
     },
   });
-
-  // Update mutation
-  const updateMutation = useMutation({
-    mutationFn: (data: FormData) => {
-      if (!editingEntryId) throw new Error("No entry selected");
-      return updateEntry(studyId, editingEntryId, data);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["searchProtocolEntries", studyId] });
-      setDialogOpen(false);
-      resetForm();
-    },
-  });
-
-  // Delete mutation
   const deleteMutation = useMutation({
-    mutationFn: (entryId: string) => deleteEntry(studyId, entryId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["searchProtocolEntries", studyId] });
-    },
+    mutationFn: (entryId: string) => sendJson("DELETE", `${api}/${entryId}`),
+    onSuccess: reload,
   });
 
   const resetForm = () => {
@@ -228,11 +158,7 @@ export function SearchProtocolEditor({ studyId }: SearchProtocolEditorProps) {
       return;
     }
 
-    if (editingEntryId) {
-      updateMutation.mutate(formData);
-    } else {
-      createMutation.mutate(formData);
-    }
+    saveMutation.mutate(formData);
   };
 
   const handleDelete = (entryId: string) => {
@@ -255,16 +181,10 @@ export function SearchProtocolEditor({ studyId }: SearchProtocolEditorProps) {
     };
   }, [entries]);
 
-  const isSaving = createMutation.isPending || updateMutation.isPending;
+  const isSaving = saveMutation.isPending;
 
-  if (isError) {
-    return (
-      <Card className="border-red-200 bg-red-50">
-        <CardContent className="pt-6">
-          <p className="text-sm text-red-700">Failed to load search protocol entries.</p>
-        </CardContent>
-      </Card>
-    );
+  if (isError && entries.length === 0) {
+    return <NotLoaded what="search log" error={error} onRetry={refetch} />;
   }
 
   return (
@@ -427,31 +347,11 @@ export function SearchProtocolEditor({ studyId }: SearchProtocolEditorProps) {
             {/* Database */}
             <div className="space-y-2">
               <Label htmlFor="database">Database *</Label>
-              <Select
+              <DatabaseField
+                id="database"
                 value={formData.database}
-                onValueChange={(value) => {
-                  setFormData({ ...formData, database: value === "Other" ? "" : value });
-                }}
-              >
-                <SelectTrigger id="database">
-                  <SelectValue placeholder="Select a database" />
-                </SelectTrigger>
-                <SelectContent>
-                  {COMMON_DATABASES.map((db) => (
-                    <SelectItem key={db} value={db}>
-                      {db}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {formData.database === "" && (
-                <Input
-                  placeholder="Enter custom database name"
-                  value={formData.database}
-                  onChange={(e) => setFormData({ ...formData, database: e.target.value })}
-                  className="mt-2"
-                />
-              )}
+                onChange={(database) => setFormData((now) => ({ ...now, database }))}
+              />
             </div>
 
             {/* Search String */}

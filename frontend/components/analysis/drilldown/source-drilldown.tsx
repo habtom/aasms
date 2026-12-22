@@ -46,6 +46,7 @@ export function SourceDrilldown({
       sendJson<{ sources: PaperLine[] }>("POST", `/api/studies/${studyId}/sources/by-ids`, {
         ids: sourceIds,
       }),
+    meta: { shown: true },
   });
   const save = () => {
     const csv = toCsv(
@@ -71,7 +72,7 @@ export function SourceDrilldown({
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {error ? (
+          {error && !data ? (
             <p className="py-6 text-sm text-red-700">{error.message}</p>
           ) : !data ? (
             <div className="space-y-2">

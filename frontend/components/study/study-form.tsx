@@ -23,12 +23,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { sendJson } from "@/lib/client";
 import { createStudySchema, CreateStudyInput } from "@/lib/validations";
 import { X, Plus } from "lucide-react";
 import { useState } from "react";
 
 interface StudyFormProps {
-  onSuccess?: (study: any) => void;
+  onSuccess?: (study: { id: string }) => void;
 }
 
 export function StudyForm({ onSuccess }: StudyFormProps) {
@@ -45,16 +46,9 @@ export function StudyForm({ onSuccess }: StudyFormProps) {
   });
 
   const createMutation = useMutation({
-    mutationFn: async (data: CreateStudyInput) => {
-      const response = await fetch("/api/studies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) throw new Error("Failed to create study");
-      const result = await response.json();
-      return result.data;
-    },
+    mutationFn: async (data: CreateStudyInput) =>
+      (await sendJson<{ data: { id: string } }>("POST", "/api/studies", data)).data,
+    meta: { shown: true },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["studies"] });
       onSuccess?.(data);

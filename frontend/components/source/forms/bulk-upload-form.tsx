@@ -28,6 +28,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useImport } from "@/context/import-context";
+import { saidBy, sendForm } from "@/lib/client";
 import { screeningIssuesNote } from "@/lib/import-progress";
 import { OutcomeTiles } from "@/components/screening/outcome-tiles";
 import { ScreeningConfirmCard } from "@/components/screening/screening-confirm-card";
@@ -74,23 +75,14 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
     formData.append("databaseSource", databaseSource);
 
     try {
-      const response = await fetch(`/api/studies/${studyId}/import/preview`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Preview failed");
-      }
-
-      const data = await response.json();
-      setPreviewData(data.sources || []);
+      const data = await sendForm<{ sources?: typeof previewData }>(
+        `/api/studies/${studyId}/import/preview`,
+        formData,
+      );
+      setPreviewData(data.sources ?? []);
       setStep("review");
-    } catch (error) {
-      toast.error("Preview Failed", {
-        description: error instanceof Error ? error.message : "Could not parse file.",
-      });
+    } catch (e) {
+      toast.error("Preview Failed", { description: saidBy(e) });
     } finally {
       setLoading(false);
     }
@@ -295,9 +287,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
 
             <div className="text-center space-y-2 w-full max-w-md">
               <h3 className="text-lg font-medium">
-                {status === "fetching_pdfs"
-                  ? "Fetching PDFs..."
-                  : "Checking relevance..."}
+                {status === "fetching_pdfs" ? "Fetching PDFs..." : "Checking relevance..."}
               </h3>
               <p className="text-sm text-muted-foreground">
                 {status === "fetching_pdfs"
@@ -358,8 +348,8 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
 
               {progress.postponed > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  {progress.postponed} papers wait to be screened. The Sources page offers to
-                  screen them.
+                  {progress.postponed} papers wait to be screened. The Sources page offers to screen
+                  them.
                 </p>
               )}
               {progress.costUsd > 0 && (

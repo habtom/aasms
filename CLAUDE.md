@@ -72,6 +72,8 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 ### Frontend Conventions
 - **State**: TanStack React Query for server state; React Context for import workflow
+- **Requests**: through `lib/client.ts` (`getJson`, `getData`, `sendJson`, `sendForm`, `saveFile`), never `fetch` in a component. `lib/query-client.ts` says every failed load and action; set `meta: { shown: true }` where the page shows the error itself, and show `NotLoaded` where a page has no data
+- **Forms**: open once everything stored is loaded (`useStoredForm`), and never set a form from data that arrive later: what a person typed would be lost
 - **API routes**: `app/api/studies/[id]/...` — RESTful, return `NextResponse.json()`
 - **Hooks**: Custom hooks in `hooks/` encapsulate page-level data fetching and mutations
 - **UI**: shadcn/ui (Radix primitives) + Tailwind CSS 4 + Lucide icons + ECharts

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Upload } from "lucide-react";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DifferenceList } from "@/components/screening/difference-list";
+import { getJson, RequestError, sendForm, sendJson } from "@/lib/client";
 import { HUMAN_DECISIONS, type HumanDecision, type Rate } from "@/lib/evaluation";
 import type { EvaluationData, RunComparison } from "@/lib/services/screening/evaluation-service";
 import { cn } from "@/lib/utils";
@@ -164,16 +164,14 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<UploadReport | null>(null);
 
-  const { data, isLoading } = useQuery<EvaluationData>({
+  const { data } = useQuery({
     queryKey: ["evaluation", studyId, rater, runId],
-    placeholderData: (previous) => previous,
-    queryFn: async () => {
+    placeholderData: (previous: EvaluationData | undefined) => previous,
+    queryFn: () => {
       const query = new URLSearchParams();
       if (rater) query.set("rater", rater);
       if (runId) query.set("run", runId);
-      const res = await fetch(`/api/studies/${studyId}/evaluation?${query}`);
-      if (!res.ok) throw new Error("Failed to load the evaluation");
-      return res.json();
+      return getJson<EvaluationData>(`/api/studies/${studyId}/evaluation?${query}`);
     },
   });
 
@@ -187,17 +185,13 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
       form.append("file", file as File);
       form.append("rater", name);
       if (replace) form.append("replace", "true");
-      const res = await fetch(`/api/studies/${studyId}/reference-decisions`, {
-        method: "POST",
-        body: form,
-      });
-      const body = await res.json().catch(() => ({}));
-      if (res.status === 409 && body.inApp) {
-        setOverwrite(body.error);
+      try {
+        return await sendForm<UploadReport>(`/api/studies/${studyId}/reference-decisions`, form);
+      } catch (e) {
+        if (!(e instanceof RequestError && e.status === 409 && e.details.inApp)) throw e;
+        setOverwrite(e.message);
         return null;
       }
-      if (!res.ok) throw new Error(body.error || "Upload failed");
-      return body as UploadReport;
     },
     onSuccess: (result) => {
       if (!result) return;
@@ -205,23 +199,19 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
       setRater(result.rater);
       queryClient.invalidateQueries({ queryKey: ["evaluation", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const remove = useMutation({
-    mutationFn: async (who: string) => {
-      const res = await fetch(
+    mutationFn: (who: string) =>
+      sendJson(
+        "DELETE",
         `/api/studies/${studyId}/reference-decisions?rater=${encodeURIComponent(who)}`,
-        { method: "DELETE" },
-      );
-      if (!res.ok) throw new Error("Failed to remove the decisions");
-    },
+      ),
     onSuccess: () => {
       setRater(null);
       setReport(null);
       queryClient.invalidateQueries({ queryKey: ["evaluation", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const evaluation = data?.evaluation;
@@ -345,9 +335,9 @@ export function ScreeningEvaluation({ studyId }: { studyId: string }) {
         </AlertDialogContent>
       </AlertDialog>
 
-      {isLoading ? (
+      {!data ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : !data || !current || !evaluation ? (
+      ) : !current || !evaluation ? (
         <p className="text-sm text-muted-foreground">No decisions uploaded yet.</p>
       ) : (
         <div className="space-y-5">

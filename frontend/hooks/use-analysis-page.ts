@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { saveFile, getJson } from "@/lib/client";
+import { getJson, saveFile } from "@/lib/client";
 import type { TableFormat } from "@/lib/latex";
 import {
   dimensionOptions,
@@ -40,6 +40,8 @@ function useAnalysis<T>(studyId: string, path: string, params: Record<string, un
     queryFn: async () =>
       (await getJson<{ data: T }>(`/api/studies/${studyId}/analysis/${path}?${search}`)).data,
     enabled: params !== null,
+    // Every tab says itself when its numbers are missing
+    meta: { shown: true },
   });
 }
 
@@ -61,7 +63,6 @@ export function useAnalysisStudy(studyId: string) {
     facets: facets.data ?? [],
     /** Whether the facets are known, so that a choice made from them holds */
     ready: facets.data !== undefined,
-    error: facets.error ?? study.error,
     options,
   };
 }

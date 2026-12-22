@@ -19,10 +19,7 @@ const searchStrategySchema = z.object({
     .optional(),
 });
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
     const parameters = await prisma.studyParameters.upsert({
@@ -46,10 +43,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
     const body = await request.json();
@@ -60,30 +54,21 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const { picoPopulation, picoIntervention, picoComparison, picoOutcome, formalSources } = validation.data;
+    // An emptied term (null) is cleared; one left out stays as it is
+    const { formalSources, ...pico } = validation.data;
 
-    const existing = await prisma.studyParameters.upsert({
-      where: { studyId },
-      create: { studyId },
-      update: {},
-    });
-
-    await prisma.studyParameters.update({
-      where: { id: existing.id },
-      data: {
-        picoPopulation: picoPopulation ?? undefined,
-        picoIntervention: picoIntervention ?? undefined,
-        picoComparison: picoComparison ?? undefined,
-        picoOutcome: picoOutcome ?? undefined,
-      },
-    });
-
-    if (formalSources !== undefined) {
-      await prisma.formalSource.deleteMany({ where: { parametersId: existing.id } });
-      if (formalSources.length > 0) {
-        await prisma.formalSource.createMany({
+    const updated = await prisma.$transaction(async (tx) => {
+      const { id: parametersId } = await tx.studyParameters.upsert({
+        where: { studyId },
+        create: { studyId },
+        update: {},
+      });
+      await tx.studyParameters.update({ where: { id: parametersId }, data: pico });
+      if (formalSources !== undefined) {
+        await tx.formalSource.deleteMany({ where: { parametersId } });
+        await tx.formalSource.createMany({
           data: formalSources.map((fs) => ({
-            parametersId: existing.id,
+            parametersId,
             name: fs.name,
             type: fs.type,
             searchString: fs.searchString ?? null,
@@ -91,20 +76,19 @@ export async function PATCH(
           })),
         });
       }
-    }
-
-    const updated = await prisma.studyParameters.findUnique({
-      where: { id: existing.id },
-      include: { formalSources: true },
+      return tx.studyParameters.findUniqueOrThrow({
+        where: { id: parametersId },
+        include: { formalSources: true },
+      });
     });
 
     return NextResponse.json({
       data: {
-        picoPopulation: updated!.picoPopulation,
-        picoIntervention: updated!.picoIntervention,
-        picoComparison: updated!.picoComparison,
-        picoOutcome: updated!.picoOutcome,
-        formalSources: updated!.formalSources,
+        picoPopulation: updated.picoPopulation,
+        picoIntervention: updated.picoIntervention,
+        picoComparison: updated.picoComparison,
+        picoOutcome: updated.picoOutcome,
+        formalSources: updated.formalSources,
       },
     });
   } catch (error) {

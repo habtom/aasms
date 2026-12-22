@@ -72,7 +72,7 @@ export function GapAnalysisTab({ studyId, facets }: { studyId: string; facets: M
         </div>
       </CardHeader>
       <CardContent>
-        {error ? (
+        {error && !data ? (
           <p className="text-sm text-red-700">{error.message}</p>
         ) : shown.length === 0 ? (
           <Nothing>

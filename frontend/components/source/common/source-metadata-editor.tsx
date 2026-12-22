@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { X, Loader2, Save } from "lucide-react";
+import { sendJson } from "@/lib/client";
 
 const metadataSchema = z.object({
   title: z.string().min(1, "Title is required"),
@@ -115,20 +116,9 @@ export function SourceMetadataEditor({
   });
 
   const updateMutation = useMutation({
-    mutationFn: async (data: MetadataInput) => {
-      const response = await fetch(`/api/studies/${source.studyId}/sources/${source.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to update metadata");
-      }
-
-      return response.json();
-    },
+    mutationFn: (data: MetadataInput) =>
+      sendJson("PATCH", `/api/studies/${source.studyId}/sources/${source.id}`, data),
+    meta: { shown: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["source", source.studyId, source.id] });
       queryClient.invalidateQueries({ queryKey: ["study", source.studyId] });

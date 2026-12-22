@@ -36,6 +36,7 @@ export function PaperClassification({ studyId, sourceId }: { studyId: string; so
   const { data, error } = useQuery({
     queryKey: key,
     queryFn: () => getJson<PaperFacets>(`${url}/facets`),
+    meta: { shown: true },
   });
   const changed = (paper: PaperFacets) => {
     queryClient.setQueryData(key, paper);
@@ -54,7 +55,7 @@ export function PaperClassification({ studyId, sourceId }: { studyId: string; so
     }
   };
 
-  if (error) return <p className="text-sm text-red-700">{error.message}</p>;
+  if (error && !data) return <p className="text-sm text-red-700">{error.message}</p>;
   // Papers that are out, or still open, have no place on the map
   if (!data || (data.paper.group === null && data.facets.every((f) => !f.result))) return null;
   const answered = data.facets.some((f) => f.result);

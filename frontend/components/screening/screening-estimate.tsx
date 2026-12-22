@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { sendJson } from "@/lib/client";
 import type { EstimateStage, ScreeningEstimate } from "@/lib/services/screening/estimate";
 import { formatMinutes, formatTokens, formatUsd } from "@/lib/services/screening/usage";
 
@@ -31,17 +32,15 @@ export function useScreeningEstimate(
     queryKey: ["screening-estimate", studyId, stage, sourceIds?.length ?? 0, sourceIds?.[0]],
     enabled,
     retry: false,
+    // Counted anew each time: the criteria or the models may have changed since
     staleTime: 0,
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/screening-estimate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stage, sourceIds }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The estimate failed");
-      return body as ScreeningEstimate;
-    },
+    gcTime: 0,
+    meta: { shown: true },
+    queryFn: () =>
+      sendJson<ScreeningEstimate>("POST", `/api/studies/${studyId}/screening-estimate`, {
+        stage,
+        sourceIds,
+      }),
   });
 }
 
@@ -180,11 +179,7 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
 }
 
 /** The estimate, or why there is none; while it loads, a spinner. */
-export function EstimateBody({
-  query,
-}: {
-  query: ReturnType<typeof useScreeningEstimate>;
-}) {
+export function EstimateBody({ query }: { query: ReturnType<typeof useScreeningEstimate> }) {
   if (query.isLoading) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">

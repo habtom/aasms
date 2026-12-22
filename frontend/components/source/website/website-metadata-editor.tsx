@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Source } from "@/types/source";
+import { sendJson } from "@/lib/client";
 
 const websiteMetadataSchema = z.object({
   title: z.string().min(1, "Title is required"),
@@ -57,27 +58,16 @@ export function WebsiteMetadataEditor({
   });
 
   const updateMutation = useMutation({
-    mutationFn: async (data: WebsiteMetadataInput) => {
-      const res = await fetch(`/api/studies/${source.studyId}/sources/${source.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: data.title,
-          originalUrl: data.originalUrl || null,
-          authors: data.authors,
-          venue: data.venue,
-          publicationDate: data.publicationDate ? new Date(data.publicationDate) : null,
-          abstract: data.abstract,
-          // Ensure type remains WEBPAGE/BLOG_POST
-        }),
-      });
-
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to update source");
-      }
-      return res.json();
-    },
+    mutationFn: (data: WebsiteMetadataInput) =>
+      sendJson("PATCH", `/api/studies/${source.studyId}/sources/${source.id}`, {
+        title: data.title,
+        originalUrl: data.originalUrl || null,
+        authors: data.authors,
+        venue: data.venue,
+        publicationDate: data.publicationDate ? new Date(data.publicationDate) : null,
+        abstract: data.abstract,
+      }),
+    meta: { shown: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["source", source.studyId, source.id] });
       onSaveSuccess();

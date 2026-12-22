@@ -1,8 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Plus, X } from "lucide-react";
+import { GrowingTextarea } from "@/components/parameters/growing-textarea";
 
 export interface ResearchQuestion {
   id?: string;
@@ -45,21 +45,10 @@ export function ResearchQuestionsEditor({ value, onChange }: ResearchQuestionsEd
             <div className="flex-shrink-0 w-8 pt-3 text-sm text-muted-foreground font-medium">
               RQ{index + 1}
             </div>
-            <Textarea
+            <GrowingTextarea
               placeholder={`Enter research question ${index + 1}`}
               value={question.question}
               onChange={(e) => handleQuestionChange(index, e.target.value)}
-              rows={2}
-              className="flex-1 resize-none"
-              style={{
-                minHeight: "60px",
-                height: "auto",
-              }}
-              onInput={(e) => {
-                const target = e.target as HTMLTextAreaElement;
-                target.style.height = "auto";
-                target.style.height = target.scrollHeight + "px";
-              }}
             />
             {value.length > 1 && (
               <Button
@@ -68,6 +57,7 @@ export function ResearchQuestionsEditor({ value, onChange }: ResearchQuestionsEd
                 size="icon"
                 onClick={() => handleRemoveQuestion(index)}
                 className="flex-shrink-0"
+                aria-label={`Remove RQ${index + 1}`}
               >
                 <X className="h-4 w-4" />
               </Button>

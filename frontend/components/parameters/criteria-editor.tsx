@@ -1,8 +1,9 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Plus, X } from "lucide-react";
+import { GrowingTextarea } from "@/components/parameters/growing-textarea";
+import { criterionName } from "@/lib/plain-verdict";
 
 export interface Criterion {
   criterion: string;
@@ -17,7 +18,9 @@ interface CriteriaEditorProps {
 
 export function CriteriaEditor({ type, value, onChange }: CriteriaEditorProps) {
   const label = type === "inclusion" ? "Inclusion" : "Exclusion";
-  const prefix = type === "inclusion" ? "IC" : "EC";
+  // The same names as in the votes, the reasons and the tables: I1, or the text's own "IC1: ..."
+  const nameOf = (text: string, index: number) =>
+    criterionName(text, type === "inclusion" ? "I" : "E", index).label;
 
   const handleCriterionChange = (index: number, newCriterion: string) => {
     const updated = [...value];
@@ -51,24 +54,12 @@ export function CriteriaEditor({ type, value, onChange }: CriteriaEditorProps) {
           <div key={index} className="space-y-2">
             <div className="flex items-start gap-2">
               <div className="flex-shrink-0 w-10 pt-3 text-sm text-muted-foreground font-medium">
-                {prefix}
-                {index + 1}
+                {nameOf(item.criterion, index)}
               </div>
-              <Textarea
+              <GrowingTextarea
                 placeholder={`Enter ${label.toLowerCase()} criterion ${index + 1}`}
                 value={item.criterion}
                 onChange={(e) => handleCriterionChange(index, e.target.value)}
-                rows={2}
-                className="flex-1 resize-none"
-                style={{
-                  minHeight: "60px",
-                  height: "auto",
-                }}
-                onInput={(e) => {
-                  const target = e.target as HTMLTextAreaElement;
-                  target.style.height = "auto";
-                  target.style.height = target.scrollHeight + "px";
-                }}
               />
               <Button
                 type="button"
@@ -76,6 +67,7 @@ export function CriteriaEditor({ type, value, onChange }: CriteriaEditorProps) {
                 size="icon"
                 onClick={() => handleRemoveCriterion(index)}
                 className="flex-shrink-0"
+                aria-label={`Remove ${nameOf(item.criterion, index)}`}
               >
                 <X className="h-4 w-4" />
               </Button>

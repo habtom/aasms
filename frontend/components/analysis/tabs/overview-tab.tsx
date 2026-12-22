@@ -21,7 +21,7 @@ export function OverviewTab({
 }) {
   const { data: stats, isLoading, error } = useSummary(studyId);
   const figure = useRef<HTMLDivElement>(null);
-  if (error) return <p className="text-sm text-red-700">{error.message}</p>;
+  if (error && !stats) return <p className="text-sm text-red-700">{error.message}</p>;
   return (
     <div className="space-y-6">
       <StudySummaryStats

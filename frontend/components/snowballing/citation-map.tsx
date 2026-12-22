@@ -28,6 +28,7 @@ export function CitationMap({
     queryKey: [...snowballingKey(studyId), "matrix"],
     queryFn: () => getJson<StudyMatrix>(url),
     enabled: open,
+    meta: { shown: true },
   });
   const share = citations.possible ? (citations.present / citations.possible) * 100 : 0;
   return (
@@ -55,7 +56,7 @@ export function CitationMap({
         ))}
       </div>
       {open &&
-        (error ? (
+        (error && !data ? (
           <p className="text-red-700">{error.message}</p>
         ) : !data ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />

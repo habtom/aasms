@@ -32,6 +32,7 @@ import {
   PAIR_TEXT,
   type RuleId,
 } from "@/lib/agreement";
+import { getJson, sendJson } from "@/lib/client";
 import type { Kappa } from "@/lib/evaluation";
 import type { reviewerAgreement } from "@/lib/services/reading/reading-service";
 import { cn } from "@/lib/utils";
@@ -86,27 +87,19 @@ export function TwoReviewers({
   const b = second ?? people.find((p) => p.rater !== a)?.rater ?? null;
 
   const query = `first=${encodeURIComponent(a ?? "")}&second=${encodeURIComponent(b ?? "")}`;
-  const { data, isLoading } = useQuery<Agreement>({
+  const { data } = useQuery({
     queryKey: ["agreement", studyId, a, b],
     enabled: Boolean(a && b && a !== b),
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/agreement?${query}`);
-      if (!res.ok) throw new Error("Failed to compare the two");
-      return res.json();
-    },
+    queryFn: () => getJson<Agreement>(`/api/studies/${studyId}/agreement?${query}`),
   });
 
   const apply = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/agreement`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ first: a, second: b, rule }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to apply the rule");
-      return body as { on: number; out: number; discuss: number };
-    },
+    mutationFn: () =>
+      sendJson<{ on: number; out: number; discuss: number }>(
+        "POST",
+        `/api/studies/${studyId}/agreement`,
+        { first: a, second: b, rule },
+      ),
     onSuccess: (result) => {
       toast.success(`${result.on} papers go on, ${result.out} are out`, {
         description: result.discuss > 0 ? `${result.discuss} are still to discuss.` : undefined,
@@ -115,7 +108,6 @@ export function TwoReviewers({
         queryClient.invalidateQueries({ queryKey: [key, studyId] });
       }
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   const hidden = (data?.unfinished.length ?? 0) > 0 && !showEarly;
@@ -169,7 +161,7 @@ export function TwoReviewers({
               ))}
             </div>
 
-            {isLoading || !data ? (
+            {!data ? (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             ) : data.agreement.papers === 0 ? (
               <p className="text-sm text-muted-foreground">They have no paper in common yet.</p>

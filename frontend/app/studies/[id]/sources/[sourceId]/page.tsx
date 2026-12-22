@@ -36,6 +36,8 @@ import { isIncluded } from "@/lib/source-groups";
 import { needsPdfAction } from "@/lib/source-pdf-actions";
 import { AuditDecisionCard } from "@/components/source/audit/audit-decision-card";
 import { PaperClassification } from "@/components/classification/paper-classification";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import { saidBy } from "@/lib/client";
 
 export default function SourceDetailPage() {
   const params = useParams();
@@ -60,13 +62,17 @@ export default function SourceDetailPage() {
 
   const currentIndex = navIds.indexOf(sourceId);
   const prevId = currentIndex > 0 ? navIds[currentIndex - 1] : null;
-  const nextId = currentIndex >= 0 && currentIndex < navIds.length - 1 ? navIds[currentIndex + 1] : null;
+  const nextId =
+    currentIndex >= 0 && currentIndex < navIds.length - 1 ? navIds[currentIndex + 1] : null;
 
-  const makeNavUrl = useCallback((id: string) => {
-    const p = new URLSearchParams();
-    if (tabParam !== "all") p.set("filter", tabParam);
-    return `/studies/${studyId}/sources/${id}?${p.toString()}`;
-  }, [tabParam, studyId]);
+  const makeNavUrl = useCallback(
+    (id: string) => {
+      const p = new URLSearchParams();
+      if (tabParam !== "all") p.set("filter", tabParam);
+      return `/studies/${studyId}/sources/${id}?${p.toString()}`;
+    },
+    [tabParam, studyId],
+  );
 
   // Keyboard shortcuts for prev/next
   useEffect(() => {
@@ -92,6 +98,7 @@ export default function SourceDetailPage() {
     source,
     sourceLoading,
     sourceError,
+    refetchSource,
     analysisData,
     analysisLoading,
     analysisIsError,
@@ -122,15 +129,15 @@ export default function SourceDetailPage() {
     );
   }
 
-  if (sourceError || !source) {
+  if (!source) {
     return (
-      <StudyLayout>
-        <div className="container mx-auto px-4 py-8 text-center">
-          <h2 className="text-2xl font-bold mb-2">Source not found</h2>
-          <Button asChild>
-            <Link href={`/studies/${studyId}/sources`}>Back to Sources</Link>
-          </Button>
-        </div>
+      <StudyLayout studyId={studyId}>
+        <NotLoaded
+          what="paper"
+          error={sourceError}
+          onRetry={refetchSource}
+          back={{ href: `/studies/${studyId}/sources`, label: "Sources" }}
+        />
       </StudyLayout>
     );
   }
@@ -301,17 +308,13 @@ export default function SourceDetailPage() {
           )}
           {analysisIsError && (
             <p className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              The screening result could not be loaded:{" "}
-              {analysisError instanceof Error ? analysisError.message : "unknown error"}
+              The screening result could not be loaded: {saidBy(analysisError)}
             </p>
           )}
           {!derivedAnalysis && source.status === "ANALYZING_INCLUSION" && (
             <p className="text-sm text-muted-foreground">
               Not screened yet. The{" "}
-              <Link
-                href={`/studies/${studyId}/sources`}
-                className="underline underline-offset-2"
-              >
+              <Link href={`/studies/${studyId}/sources`} className="underline underline-offset-2">
                 Sources page
               </Link>{" "}
               screens the papers of an import that are left.

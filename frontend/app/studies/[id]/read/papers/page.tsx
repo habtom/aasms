@@ -4,11 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { Button } from "@/components/ui/button";
 import { ReadingDesk, type DeskDecision } from "@/components/reading/reading-desk";
 import { CONSENSUS } from "@/lib/agreement";
+import { getJson, sendJson } from "@/lib/client";
 import { DECISION_WORD, type ReadingPaper } from "@/lib/reading";
 import type {
   readingOverview,
@@ -30,25 +32,6 @@ interface Desk {
   pairs?: Agreement["pairs"];
 }
 
-async function load<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || "Failed to load the papers");
-  return body as T;
-}
-
-async function send(url: string, body: object): Promise<void> {
-  const res = await fetch(url, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.error || "The decision was not saved. Try again.");
-  }
-}
-
 /**
  * The reading desk in one of three modes: ?open=1, papers the tool left open;
  * ?set=...&as=..., one reviewer on their own; ?discuss=1&first=...&second=..., the
@@ -66,12 +49,13 @@ export default function ReadPapersPage() {
   // Loaded once per visit: the list must not change under the reader
   const [visit] = useState(() => Date.now());
 
-  const { data, error } = useQuery<Desk>({
+  const { data, error, refetch } = useQuery<Desk>({
     queryKey: ["desk", studyId, mode, setId, rater, first, second, visit],
     staleTime: Infinity,
+    meta: { shown: true },
     queryFn: async () => {
       if (mode === "set") {
-        const { set, criteria } = await load<{ set: ReviewSet; criteria: ReadingCriterion[] }>(
+        const { set, criteria } = await getJson<{ set: ReviewSet; criteria: ReadingCriterion[] }>(
           `${base}/review-sets/${setId}?rater=${encodeURIComponent(rater)}`,
         );
         return {
@@ -82,9 +66,9 @@ export default function ReadPapersPage() {
           criteria,
         };
       }
-      const overview = await load<Overview>(`${base}/reading`);
+      const overview = await getJson<Overview>(`${base}/reading`);
       if (mode === "discuss") {
-        const agreement = await load<Agreement>(
+        const agreement = await getJson<Agreement>(
           `${base}/agreement?first=${encodeURIComponent(first)}&second=${encodeURIComponent(second)}`,
         );
         const pairs = agreement.pairs.filter((p) => p.letter === "D" || p.letter === "E");
@@ -114,14 +98,14 @@ export default function ReadPapersPage() {
 
   const onDecide = async (paper: ReadingPaper, d: DeskDecision) => {
     if (mode === "open") {
-      await send(`${base}/sources/${paper.id}/decision`, {
+      await sendJson("PUT", `${base}/sources/${paper.id}/decision`, {
         decision: d.decision,
         reason: d.reason,
         note: d.note,
       });
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
     } else {
-      await send(`${base}/reference-decisions`, {
+      await sendJson("PUT", `${base}/reference-decisions`, {
         sourceId: paper.id,
         rater: mode === "set" ? rater : CONSENSUS,
         ...d,
@@ -165,10 +149,13 @@ export default function ReadPapersPage() {
           <h1 className="mt-1 text-xl font-bold">{data?.title ?? "Read papers"}</h1>
           {data && <p className="max-w-3xl text-sm text-muted-foreground">{data.hint}</p>}
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded
+            what="set of papers"
+            error={error}
+            onRetry={refetch}
+            back={{ href: `/studies/${studyId}/read`, label: "Read papers" }}
+          />
         ) : (
           <ReadingDesk
             studyId={studyId}

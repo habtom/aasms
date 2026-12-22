@@ -1,22 +1,19 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Save, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Save } from "lucide-react";
+import type { TabSave } from "@/hooks/use-parameters-form";
 import { TabKey, TAB_CONFIG } from "./tab-config";
 
-interface SaveButtonProps {
+/** Saves a tab, and says whether there is something to save. */
+export function SaveButton({
+  tab,
+  save: { hasChanges, isSaving, showSuccess, onSave },
+}: {
   tab: TabKey;
-  hasChanges: boolean;
-  isSaving: boolean;
-  showSuccess: boolean;
-  onSave: () => void;
-}
-
-/**
- * Reusable SaveButton component for parameter tabs.
- * Displays unsaved indicator, success message, and per-tab coloring.
- */
-export function SaveButton({ tab, hasChanges, isSaving, showSuccess, onSave }: SaveButtonProps) {
+  save: TabSave;
+}) {
   const config = TAB_CONFIG[tab];
 
   return (
@@ -43,5 +40,16 @@ export function SaveButton({ tab, hasChanges, isSaving, showSuccess, onSave }: S
         {isSaving ? "Saving..." : `Save ${config.label}`}
       </Button>
     </div>
+  );
+}
+
+/** Under a tab that could not be saved: why. What was typed is still there. */
+export function SaveError({ save }: { save: TabSave }) {
+  if (!save.error) return null;
+  return (
+    <Alert variant="destructive" className="mt-4 max-w-6xl">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription>Not saved. {save.error}</AlertDescription>
+    </Alert>
   );
 }

@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo } from "react";
 import { type SortingState } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { Source } from "@/types/source";
+import { getData, saidBy, sendJson } from "@/lib/client";
 import { getSourceConfidence, isContested } from "@/lib/source-confidence";
 import {
   isAnalyzing,
@@ -31,18 +32,12 @@ interface Study {
   sources: Source[];
 }
 
-async function fetchStudy(id: string): Promise<Study> {
-  const response = await fetch(`/api/studies/${id}`);
-  if (!response.ok) throw new Error("Failed to fetch study");
-  const data = await response.json();
-  return data.data;
-}
-
 export function useSourcesPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
   const studyId = params.id as string;
+  const api = `/api/studies/${studyId}`;
   const queryClient = useQueryClient();
   const filterParam = searchParams.get("filter");
   const batchIdParam = searchParams.get("batchId");
@@ -65,9 +60,11 @@ export function useSourcesPage() {
     data: study,
     isLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["study", studyId],
-    queryFn: () => fetchStudy(studyId),
+    queryFn: () => getData<Study>(api),
+    meta: { shown: true },
   });
 
   // Sync tab with URL parameter
@@ -176,14 +173,7 @@ export function useSourcesPage() {
 
   // Mutations
   const deleteMutation = useMutation({
-    mutationFn: async (sourceId: string) => {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}`, { method: "DELETE" });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error || "Failed to delete source");
-      }
-      return res.json();
-    },
+    mutationFn: (sourceId: string) => sendJson("DELETE", `${api}/sources/${sourceId}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       setDeleteTarget(null);
@@ -192,18 +182,8 @@ export function useSourcesPage() {
   });
 
   const bulkDeleteMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const res = await fetch(`/api/studies/${studyId}/sources/bulk-delete`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error || "Failed to delete sources");
-      }
-      return res.json();
-    },
+    mutationFn: (ids: string[]) =>
+      sendJson<{ count: number }>("DELETE", `${api}/sources/bulk-delete`, { ids }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       setSelectedIds(new Set());
@@ -216,15 +196,13 @@ export function useSourcesPage() {
   const handleReparse = async (sourceId: string) => {
     setLoadingMap((m) => ({ ...m, [sourceId]: true }));
     try {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}/reparse`, {
-        method: "POST",
-      });
-      if (!res.ok) throw new Error("Failed to re-parse PDF");
-      const payload = await res.json();
-      setSuggestions((s) => ({ ...s, [sourceId]: payload.data }));
+      const { data } = await sendJson<{ data: unknown }>(
+        "POST",
+        `${api}/sources/${sourceId}/reparse`,
+      );
+      setSuggestions((s) => ({ ...s, [sourceId]: data }));
     } catch (e) {
-      console.error(e);
-      toast.error("Failed to re-parse");
+      toast.error("The PDF could not be read again", { description: saidBy(e) });
     } finally {
       setLoadingMap((m) => ({ ...m, [sourceId]: false }));
     }
@@ -234,25 +212,21 @@ export function useSourcesPage() {
   const handleFetchPdf = async (sourceId: string) => {
     setLoadingMap((m) => ({ ...m, [sourceId]: true }));
     try {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}/fetch-pdf`, {
-        method: "POST",
-      });
-      const payload = await res.json().catch(() => ({}));
-
-      if (res.ok && payload.status === "success") {
+      const payload = await sendJson<{ status: string; message?: string }>(
+        "POST",
+        `${api}/sources/${sourceId}/fetch-pdf`,
+      );
+      if (payload.status === "success") {
         queryClient.invalidateQueries({ queryKey: ["study", studyId] });
         toast.success("PDF retrieved", { description: payload.message });
-      } else if (res.ok && payload.status === "skipped") {
+      } else if (payload.status === "skipped") {
         // Paywalled papers are the norm — say so without crying error.
         toast.info("No open-access copy", { description: payload.message });
       } else {
-        toast.error("PDF retrieval failed", {
-          description: payload.message || payload.error || "Unknown error",
-        });
+        toast.error("PDF retrieval failed", { description: payload.message });
       }
     } catch (e) {
-      console.error(e);
-      toast.error("PDF retrieval failed");
+      toast.error("PDF retrieval failed", { description: saidBy(e) });
     } finally {
       setLoadingMap((m) => ({ ...m, [sourceId]: false }));
     }
@@ -263,17 +237,13 @@ export function useSourcesPage() {
     if (!suggestion) return;
     setLoadingMap((m) => ({ ...m, [sourceId]: true }));
     try {
-      await fetch(`/api/studies/${studyId}/sources/${sourceId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: suggestion.title,
-          authors: suggestion.authors,
-          abstract: suggestion.abstract,
-          venue: suggestion.venue,
-          doi: suggestion.doi,
-          publicationDate: suggestion.publicationDate,
-        }),
+      await sendJson("PATCH", `${api}/sources/${sourceId}`, {
+        title: suggestion.title,
+        authors: suggestion.authors,
+        abstract: suggestion.abstract,
+        venue: suggestion.venue,
+        doi: suggestion.doi,
+        publicationDate: suggestion.publicationDate,
       });
       setSuggestions((s) => {
         const next = { ...s };
@@ -282,8 +252,7 @@ export function useSourcesPage() {
       });
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
     } catch (e) {
-      console.error(e);
-      toast.error("Failed to apply suggestions");
+      toast.error("The metadata were not saved", { description: saidBy(e) });
     } finally {
       setLoadingMap((m) => ({ ...m, [sourceId]: false }));
     }
@@ -310,6 +279,7 @@ export function useSourcesPage() {
     study,
     isLoading,
     error,
+    refetch,
     tab,
     filteredSources: visibleSources,
     searchQuery,

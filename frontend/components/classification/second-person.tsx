@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -160,7 +160,7 @@ function Agreement({ studyId, raters }: { studyId: string; raters: string[] }) {
   const [first, setFirst] = useState(raters[0]);
   const [second, setSecond] = useState(STUDY);
   const [open, setOpen] = useState<string | null>(null);
-  const { data, error } = useQuery({
+  const { data } = useQuery({
     queryKey: ["classification", studyId, "agreement", first, second],
     queryFn: () =>
       getJson<{ facets: FacetAgreement[] }>(
@@ -193,8 +193,8 @@ function Agreement({ studyId, raters }: { studyId: string; raters: string[] }) {
       </div>
       {first === second ? (
         <p className="text-sm text-muted-foreground">Choose two different ones.</p>
-      ) : error ? (
-        <p className="text-sm text-red-700">{error.message}</p>
+      ) : !data ? (
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       ) : facets.length === 0 ? (
         <p className="text-sm text-muted-foreground">They have no paper in common yet.</p>
       ) : (

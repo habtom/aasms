@@ -5,12 +5,13 @@ const mockPrisma = vi.hoisted(() => ({
   studyParameters: {
     upsert: vi.fn(),
     update: vi.fn(),
-    findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
   formalSource: {
     deleteMany: vi.fn(),
     createMany: vi.fn(),
   },
+  $transaction: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -108,12 +109,23 @@ describe("GET /api/studies/[id]/parameters/search-strategy", () => {
 describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation((work) => work(mockPrisma));
+  });
+
+  it("clears an emptied term and leaves those not sent", async () => {
+    mockPrisma.studyParameters.upsert.mockResolvedValue({ id: "params-1", studyId: "study-1" });
+    mockPrisma.studyParameters.findUniqueOrThrow.mockResolvedValue({ formalSources: [] });
+    await PATCH(makeRequest({ picoPopulation: null, picoOutcome: "Bug rate" }), routeParams);
+    expect(mockPrisma.studyParameters.update).toHaveBeenCalledWith({
+      where: { id: "params-1" },
+      data: { picoPopulation: null, picoOutcome: "Bug rate" },
+    });
   });
 
   it("updates PICO fields", async () => {
     mockPrisma.studyParameters.upsert.mockResolvedValue({ id: "params-1", studyId: "study-1" });
     mockPrisma.studyParameters.update.mockResolvedValue({});
-    mockPrisma.studyParameters.findUnique.mockResolvedValue({
+    mockPrisma.studyParameters.findUniqueOrThrow.mockResolvedValue({
       id: "params-1",
       picoPopulation: "Developers",
       picoIntervention: "Code review",
@@ -152,15 +164,27 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
     mockPrisma.studyParameters.update.mockResolvedValue({});
     mockPrisma.formalSource.deleteMany.mockResolvedValue({ count: 1 });
     mockPrisma.formalSource.createMany.mockResolvedValue({ count: 2 });
-    mockPrisma.studyParameters.findUnique.mockResolvedValue({
+    mockPrisma.studyParameters.findUniqueOrThrow.mockResolvedValue({
       id: "params-1",
       picoPopulation: null,
       picoIntervention: null,
       picoComparison: null,
       picoOutcome: null,
       formalSources: [
-        { id: "fs-1", name: "ACM DL", type: "ACADEMIC_DATABASE", searchString: null, dateRange: null },
-        { id: "fs-2", name: "IEEE Xplore", type: "ACADEMIC_DATABASE", searchString: "test", dateRange: null },
+        {
+          id: "fs-1",
+          name: "ACM DL",
+          type: "ACADEMIC_DATABASE",
+          searchString: null,
+          dateRange: null,
+        },
+        {
+          id: "fs-2",
+          name: "IEEE Xplore",
+          type: "ACADEMIC_DATABASE",
+          searchString: "test",
+          dateRange: null,
+        },
       ],
     });
 
@@ -182,8 +206,20 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
     });
     expect(mockPrisma.formalSource.createMany).toHaveBeenCalledWith({
       data: [
-        { parametersId: "params-1", name: "ACM DL", type: "ACADEMIC_DATABASE", searchString: null, dateRange: null },
-        { parametersId: "params-1", name: "IEEE Xplore", type: "ACADEMIC_DATABASE", searchString: "test", dateRange: null },
+        {
+          parametersId: "params-1",
+          name: "ACM DL",
+          type: "ACADEMIC_DATABASE",
+          searchString: null,
+          dateRange: null,
+        },
+        {
+          parametersId: "params-1",
+          name: "IEEE Xplore",
+          type: "ACADEMIC_DATABASE",
+          searchString: "test",
+          dateRange: null,
+        },
       ],
     });
   });
@@ -191,7 +227,7 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
   it("does not touch formalSources when not provided", async () => {
     mockPrisma.studyParameters.upsert.mockResolvedValue({ id: "params-1", studyId: "study-1" });
     mockPrisma.studyParameters.update.mockResolvedValue({});
-    mockPrisma.studyParameters.findUnique.mockResolvedValue({
+    mockPrisma.studyParameters.findUniqueOrThrow.mockResolvedValue({
       id: "params-1",
       picoPopulation: "Pop",
       picoIntervention: null,
@@ -233,10 +269,7 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
   it("returns 500 on database error", async () => {
     mockPrisma.studyParameters.upsert.mockRejectedValue(new Error("DB error"));
 
-    const response = await PATCH(
-      makeRequest({ picoPopulation: "Test" }),
-      routeParams,
-    );
+    const response = await PATCH(makeRequest({ picoPopulation: "Test" }), routeParams);
     const json = await response.json();
 
     expect(response.status).toBe(500);
@@ -247,7 +280,7 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
     mockPrisma.studyParameters.upsert.mockResolvedValue({ id: "params-1", studyId: "study-1" });
     mockPrisma.studyParameters.update.mockResolvedValue({});
     mockPrisma.formalSource.deleteMany.mockResolvedValue({ count: 2 });
-    mockPrisma.studyParameters.findUnique.mockResolvedValue({
+    mockPrisma.studyParameters.findUniqueOrThrow.mockResolvedValue({
       id: "params-1",
       picoPopulation: null,
       picoIntervention: null,
@@ -261,7 +294,7 @@ describe("PATCH /api/studies/[id]/parameters/search-strategy", () => {
 
     expect(response.status).toBe(200);
     expect(mockPrisma.formalSource.deleteMany).toHaveBeenCalled();
-    expect(mockPrisma.formalSource.createMany).not.toHaveBeenCalled();
+    expect(mockPrisma.formalSource.createMany).toHaveBeenCalledWith({ data: [] });
     expect(json.data.formalSources).toHaveLength(0);
   });
 });

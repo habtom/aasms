@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,10 +10,12 @@ import { isExcluded, isIncluded } from "@/lib/source-groups";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { CriteriaTable } from "@/components/study/criteria-table";
 import { ClassificationSchemaTable } from "@/components/study/classification-schema-table";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import type { SearchProtocolEntry } from "@/components/parameters/search-protocol-editor";
 import { StudySummaryStats } from "@/components/shared/study-summary-stats";
 import { StudySteps } from "@/components/study/study-steps";
 import { ExportStudyCard } from "@/components/study/study-transfer";
-import { getJson } from "@/lib/client";
+import { getData, getJson } from "@/lib/client";
 import type { SummaryStats } from "@/types/analysis";
 import type { StudyStep } from "@/lib/services/study/progress-service";
 
@@ -59,107 +60,49 @@ interface Facet {
   researchQuestionIds?: string[];
 }
 
-async function fetchStudy(id: string): Promise<StudyDetail> {
-  const response = await fetch(`/api/studies/${id}`);
-  if (!response.ok) throw new Error("Failed to fetch study");
-  const data = await response.json();
-  return data.data;
-}
-
-async function fetchParameters(studyId: string) {
-  try {
-    const response = await fetch(`/api/studies/${studyId}/parameters`);
-    if (!response.ok) throw new Error("Failed to fetch parameters");
-    const data = await response.json();
-    return data.data;
-  } catch (error) {
-    console.error("Error fetching parameters:", error);
-    return null;
-  }
-}
-
-async function fetchFacets(studyId: string): Promise<Facet[]> {
-  try {
-    const response = await fetch(`/api/studies/${studyId}/facets`);
-    if (!response.ok) {
-      if (response.status === 404) return [];
-      throw new Error("Failed to fetch facets");
-    }
-    const data = await response.json();
-    return data.data || [];
-  } catch (error) {
-    console.error("Error fetching facets:", error);
-    return [];
-  }
-}
-
-async function fetchSummaryStats(studyId: string): Promise<SummaryStats | null> {
-  try {
-    const response = await fetch(`/api/studies/${studyId}/analysis/summary`);
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data.data;
-  } catch (error) {
-    console.error("Error fetching summary stats:", error);
-    return null;
-  }
-}
-
-async function fetchSearchProtocolSummary(studyId: string) {
-  try {
-    const response = await fetch(`/api/studies/${studyId}/search-protocol`);
-    if (!response.ok) {
-      if (response.status === 404) return null;
-      throw new Error("Failed to fetch search protocol");
-    }
-    const data = await response.json();
-    return data.data || [];
-  } catch (error) {
-    console.error("Error fetching search protocol:", error);
-    return null;
-  }
-}
-
 export default function StudyDetailPage() {
   const params = useParams();
   const studyId = params.id as string;
 
+  const api = `/api/studies/${studyId}`;
   const {
     data: study,
     isLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["study", studyId],
-    queryFn: () => fetchStudy(studyId),
+    queryFn: () => getData<StudyDetail>(api),
+    meta: { shown: true },
   });
 
   const { data: parameters } = useQuery({
     queryKey: ["parameters", studyId],
-    queryFn: () => fetchParameters(studyId),
+    queryFn: () => getData<StudyDetail["parameters"]>(`${api}/parameters`),
     enabled: !!study,
   });
 
-  const { data: facets, isLoading: facetsLoading } = useQuery({
+  const { data: facets } = useQuery({
     queryKey: ["facets", studyId],
-    queryFn: () => fetchFacets(studyId),
+    queryFn: () => getData<Facet[]>(`${api}/facets`),
     enabled: !!study,
   });
 
-  const { data: summaryStats, isLoading: statsLoading } = useQuery({
+  const { data: summaryStats } = useQuery({
     queryKey: ["summary-stats", studyId],
-    queryFn: () => fetchSummaryStats(studyId),
+    queryFn: () => getData<SummaryStats>(`${api}/analysis/summary`),
     enabled: !!study,
   });
 
   const { data: progress, isLoading: progressLoading } = useQuery({
     queryKey: ["progress", studyId],
-    queryFn: () => getJson<{ steps: StudyStep[] }>(`/api/studies/${studyId}/progress`),
+    queryFn: () => getJson<{ steps: StudyStep[] }>(`${api}/progress`),
     enabled: !!study,
   });
 
   const { data: searchProtocolEntries } = useQuery({
     queryKey: ["searchProtocolEntries", studyId],
-    queryFn: () => fetchSearchProtocolSummary(studyId),
+    queryFn: () => getData<SearchProtocolEntry[]>(`${api}/search-protocol`),
     enabled: !!study,
   });
 
@@ -181,15 +124,10 @@ export default function StudyDetailPage() {
     );
   }
 
-  if (error || !study) {
+  if (!study) {
     return (
       <StudyLayout>
-        <div className="container mx-auto px-4 py-8 text-center">
-          <h2 className="text-2xl font-bold mb-2">Study not found</h2>
-          <Button asChild>
-            <Link href="/studies">Back to Studies</Link>
-          </Button>
-        </div>
+        <NotLoaded what="study" error={error} onRetry={refetch} />
       </StudyLayout>
     );
   }
@@ -319,13 +257,13 @@ export default function StudyDetailPage() {
                   <div className="space-y-1">
                     <p className="text-sm text-muted-foreground">Databases Searched</p>
                     <p className="text-2xl font-bold">
-                      {new Set(searchProtocolEntries.map((e: any) => e.database)).size}
+                      {new Set(searchProtocolEntries.map((e) => e.database)).size}
                     </p>
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm text-muted-foreground">Total Results</p>
                     <p className="text-2xl font-bold">
-                      {(searchProtocolEntries as any[])
+                      {searchProtocolEntries
                         .reduce((sum, e) => sum + (e.totalResults || 0), 0)
                         .toLocaleString()}
                     </p>

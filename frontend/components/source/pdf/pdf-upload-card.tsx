@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { sendJson } from "@/lib/client";
+import { sendForm, sendJson } from "@/lib/client";
 
 const OUTCOME = {
   include: "Included on its full text",
@@ -50,9 +50,7 @@ export function PdfUploadCard({
     run(async () => {
       const form = new FormData();
       form.append("file", file!);
-      const res = await fetch(`${url}/upload-pdf`, { method: "POST", body: form });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The PDF could not be stored");
+      const body = await sendForm<{ error?: string; outcome?: string }>(`${url}/upload-pdf`, form);
       if (body.error) {
         toast.warning(body.error);
         return null;

@@ -23,6 +23,23 @@ export const updateStudySchema = z.object({
   status: z.enum(["DRAFT", "ACTIVE", "COMPLETED", "ARCHIVED"]).optional(),
 });
 
+const day = z
+  .union([z.string().min(1, "A date is missing"), z.date()])
+  .transform((value) => new Date(value))
+  .refine((date) => !Number.isNaN(date.getTime()), "is not a date");
+
+/** A search as it was run. An emptied field (null) is cleared, one left out stays as it is. */
+export const searchProtocolEntrySchema = z.object({
+  database: z.string().trim().min(1, "is missing"),
+  searchString: z.string().min(1, "is missing"),
+  dateSearched: day,
+  dateRangeFrom: day.nullish(),
+  dateRangeTo: day.nullish(),
+  totalResults: z.number().int().min(0).nullish(),
+  notes: z.string().nullish(),
+  importBatchId: z.string().nullish(),
+});
+
 // Study Parameters validations
 export const studyParametersSchema = z.object({
   formalSources: z

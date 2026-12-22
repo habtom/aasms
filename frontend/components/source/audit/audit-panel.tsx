@@ -19,6 +19,7 @@ import {
   type AuditDrawInfo,
   type AuditKind,
 } from "@/lib/audit";
+import { getJson, sendJson } from "@/lib/client";
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -41,32 +42,20 @@ function drawLine(draw: AuditDrawInfo): string {
 export function AuditPanel({ studyId }: { studyId: string }) {
   const queryClient = useQueryClient();
 
-  const { data: batches, isLoading } = useQuery<AuditBatchStatus[]>({
+  const api = `/api/studies/${studyId}/audit`;
+  const { data: batches } = useQuery({
     queryKey: ["audit", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/audit`);
-      if (!res.ok) throw new Error("Failed to load the exclusion check");
-      return (await res.json()).batches;
-    },
+    queryFn: async () => (await getJson<{ batches: AuditBatchStatus[] }>(api)).batches,
   });
 
   const draw = useMutation({
-    mutationFn: async (input: { importBatchId: string | null; kind: AuditKind }) => {
-      const res = await fetch(`/api/studies/${studyId}/audit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to draw papers");
-      return body.draw as { sampleSize: number };
-    },
+    mutationFn: async (input: { importBatchId: string | null; kind: AuditKind }) =>
+      (await sendJson<{ draw: { sampleSize: number } }>("POST", api, input)).draw,
     onSuccess: (result) => {
       toast.success(`${result.sampleSize} papers added to the check`);
       queryClient.invalidateQueries({ queryKey: ["audit", studyId] });
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const nextStep = (batch: AuditBatchStatus) => {
@@ -140,9 +129,9 @@ export function AuditPanel({ studyId }: { studyId: string }) {
         </p>
       </div>
 
-      {isLoading ? (
+      {!batches ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : !batches || batches.length === 0 ? (
+      ) : batches.length === 0 ? (
         <p className="text-sm text-muted-foreground">The screening has excluded no papers yet.</p>
       ) : (
         <Table>

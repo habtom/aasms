@@ -9,6 +9,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { criterionName } from "@/lib/plain-verdict";
 
 interface Criterion {
   id?: string;
@@ -69,13 +70,13 @@ export function CriteriaTable({ inclusionCriteria, exclusionCriteria }: Criteria
               {rows.map((row, index) => (
                 <TableRow key={index}>
                   <TableCell className="font-medium text-muted-foreground align-top">
-                    {row.inclusion ? `IC${row.inclusion.order + 1}` : ""}
+                    {row.inclusion && criterionName(row.inclusion.criterion, "I", index).label}
                   </TableCell>
                   <TableCell className="text-sm align-top whitespace-normal break-words">
                     {row.inclusion?.criterion || ""}
                   </TableCell>
                   <TableCell className="font-medium text-muted-foreground align-top">
-                    {row.exclusion ? `EC${row.exclusion.order + 1}` : ""}
+                    {row.exclusion && criterionName(row.exclusion.criterion, "E", index).label}
                   </TableCell>
                   <TableCell className="text-sm align-top whitespace-normal break-words">
                     {row.exclusion?.criterion || ""}

@@ -161,12 +161,10 @@ function RunCost({ run }: { run: RunRecord }) {
 export function ScreeningRuns({
   studyId,
   runs,
-  isLoading,
   children,
 }: {
   studyId: string;
   runs: RunRecord[] | undefined;
-  isLoading: boolean;
   /** Shown between the introduction and the list, e.g. to screen again */
   children?: React.ReactNode;
 }) {
@@ -193,9 +191,9 @@ export function ScreeningRuns({
 
       {children}
 
-      {isLoading ? (
+      {!runs ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : !runs || runs.length === 0 ? (
+      ) : runs.length === 0 ? (
         <p className="text-sm text-muted-foreground">No screening has run in this study yet.</p>
       ) : (
         <Table>

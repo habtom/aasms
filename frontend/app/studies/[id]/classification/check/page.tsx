@@ -16,6 +16,7 @@ import { FacetResultCard } from "@/components/classification/facet-result";
 import { facetMarks, paperFacetsKey } from "@/components/classification/paper-classification";
 import { classificationKey } from "@/components/classification/run-panel";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { PaperText } from "@/components/screening/paper-reading";
 import { Button } from "@/components/ui/button";
 import { needsCheck, REVIEW_WORDS } from "@/lib/classification";
@@ -37,10 +38,15 @@ export default function CheckPage() {
   const [index, setIndex] = useState(0);
   // Loaded once per visit: the list must not change under the reader
   const [visit] = useState(() => Date.now());
-  const { data: queue, error } = useQuery({
+  const {
+    data: queue,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["check-queue", studyId, visit],
     queryFn: () => getJson<CheckQueue>(`/api/studies/${studyId}/classification/papers`),
     staleTime: Infinity,
+    meta: { shown: true },
   });
   // What was settled during this visit, by paper
   const [left, setLeft] = useState<Record<string, number>>({});
@@ -114,10 +120,8 @@ export default function CheckPage() {
           </Link>
           <h1 className="mt-1 text-xl font-bold">Check the answers</h1>
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !queue ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!queue ? (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3 text-sm">

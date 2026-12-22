@@ -8,6 +8,7 @@ import { Save, X as XIcon, Edit } from "lucide-react";
 import { InclusionExclusionView } from "./inclusion-exclusion-view";
 import { InclusionExclusionEditor } from "./inclusion-exclusion-editor";
 import { AnalysisData, CriterionEval } from "./types";
+import { sendJson } from "@/lib/client";
 
 interface SourceAnalysisPanelProps {
   studyId: string;
@@ -62,32 +63,18 @@ export function SourceAnalysisPanel({
   }, [initialAnalysis, isEditingInclusion]);
 
   const inclusionMutation = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(
-        `/api/studies/${studyId}/sources/${sourceId}/analysis/inclusion-exclusion`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            inclusionRecommendation,
-            inclusionReasoning,
-            exclusionReasoning,
-            confidenceScore,
-            relevanceScore,
-            qualityNotes,
-            inclusionCriteria,
-            exclusionCriteria,
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || "Failed to save inclusion/exclusion");
-      }
-
-      return response.json();
-    },
+    mutationFn: () =>
+      sendJson("PUT", `/api/studies/${studyId}/sources/${sourceId}/analysis/inclusion-exclusion`, {
+        inclusionRecommendation,
+        inclusionReasoning,
+        exclusionReasoning,
+        confidenceScore,
+        relevanceScore,
+        qualityNotes,
+        inclusionCriteria,
+        exclusionCriteria,
+      }),
+    meta: { shown: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["source", studyId, sourceId] });
       queryClient.invalidateQueries({ queryKey: ["analysis", studyId, sourceId] });

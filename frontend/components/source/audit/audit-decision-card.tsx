@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { Source } from "@/types/source";
+import { sendJson } from "@/lib/client";
 
 /**
  * On the page of a paper drawn for the check of the screening's exclusions: the
@@ -17,21 +17,13 @@ export function AuditDecisionCard({ studyId, source }: { studyId: string; source
   const [note, setNote] = useState(source.auditNote ?? "");
 
   const save = useMutation({
-    mutationFn: async (decision: "EXCLUDE" | "INCLUDE") => {
-      const res = await fetch(`/api/studies/${studyId}/sources/${source.id}/audit`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, note }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to save the verdict");
-    },
+    mutationFn: (decision: "EXCLUDE" | "INCLUDE") =>
+      sendJson("PUT", `/api/studies/${studyId}/sources/${source.id}/audit`, { decision, note }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["source", studyId, source.id] });
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       queryClient.invalidateQueries({ queryKey: ["audit", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const decision = source.auditDecision;

@@ -2,40 +2,12 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Source } from "../types/source";
-import { sendJson } from "@/lib/client";
-
-async function fetchSource(studyId: string, sourceId: string): Promise<Source> {
-  const response = await fetch(`/api/studies/${studyId}/sources/${sourceId}`);
-  if (!response.ok) throw new Error("Failed to fetch source");
-  const data = await response.json();
-  return data.data;
-}
-
-async function fetchAnalysis(studyId: string, sourceId: string) {
-  const response = await fetch(`/api/studies/${studyId}/sources/${sourceId}/analysis`);
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    throw new Error(detail?.error || detail?.detail || "Failed to fetch analysis");
-  }
-  const data = await response.json();
-  return data;
-}
-
-async function reparseSource(studyId: string, sourceId: string) {
-  const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}/reparse`, {
-    method: "POST",
-  });
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.error || "Failed to re-parse PDF");
-  }
-  const data = await res.json();
-  return data.data;
-}
+import { getData, getJson, saidBy, sendJson } from "@/lib/client";
 
 export function useSourceDetails(studyId: string, sourceId: string) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const api = `/api/studies/${studyId}/sources/${sourceId}`;
   const [reparseLoading, setReparseLoading] = useState(false);
   const [reparseError, setReparseError] = useState<string | null>(null);
   const [autoAnalyzeError, setAutoAnalyzeError] = useState<string | null>(null);
@@ -45,9 +17,11 @@ export function useSourceDetails(studyId: string, sourceId: string) {
     data: source,
     isLoading: sourceLoading,
     error: sourceError,
+    refetch: refetchSource,
   } = useQuery({
     queryKey: ["source", studyId, sourceId],
-    queryFn: () => fetchSource(studyId, sourceId),
+    queryFn: () => getData<Source>(api),
+    meta: { shown: true },
     refetchInterval: (query) => {
       const data = query.state.data as Source | undefined;
       if (!data) return false;
@@ -66,24 +40,14 @@ export function useSourceDetails(studyId: string, sourceId: string) {
     isError: analysisIsError,
   } = useQuery({
     queryKey: ["analysis", studyId, sourceId],
-    queryFn: () => fetchAnalysis(studyId, sourceId),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    queryFn: () => getJson<any>(`${api}/analysis`),
     enabled: !!source,
-    retry: 1,
+    meta: { shown: true },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(`/api/studies/${studyId}/sources/${sourceId}`, {
-        method: "DELETE",
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to delete source");
-      }
-
-      return response.json();
-    },
+    mutationFn: () => sendJson("DELETE", api),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       router.push(`/studies/${studyId}/sources`);
@@ -95,9 +59,10 @@ export function useSourceDetails(studyId: string, sourceId: string) {
       setReparseLoading(true);
       setReparseError(null);
       try {
-        return await reparseSource(studyId, sourceId);
-      } catch (e: any) {
-        setReparseError(e?.message || "Failed to re-parse");
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (await sendJson<{ data: any }>("POST", `${api}/reparse`)).data;
+      } catch (e) {
+        setReparseError(saidBy(e));
         throw e;
       } finally {
         setReparseLoading(false);
@@ -106,18 +71,8 @@ export function useSourceDetails(studyId: string, sourceId: string) {
   });
 
   const patchMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      const res = await fetch(`/api/studies/${studyId}/sources/${sourceId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error || "Failed to update source");
-      }
-      return res.json();
-    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mutationFn: (payload: any) => sendJson("PATCH", api, payload),
     onSuccess: (_data, payload) => {
       const reload = () =>
         Promise.all(
@@ -135,9 +90,9 @@ export function useSourceDetails(studyId: string, sourceId: string) {
         setAutoAnalyzeError(null);
         setLoadingInclusionAnalysis(true);
         try {
-          await sendJson("POST", `/api/studies/${studyId}/sources/${sourceId}/analyze`);
+          await sendJson("POST", `${api}/analyze`);
         } catch (e) {
-          setAutoAnalyzeError(e instanceof Error ? e.message : "The paper could not be screened");
+          setAutoAnalyzeError(saidBy(e));
         } finally {
           setLoadingInclusionAnalysis(false);
           await reload();
@@ -150,6 +105,7 @@ export function useSourceDetails(studyId: string, sourceId: string) {
     source,
     sourceLoading,
     sourceError,
+    refetchSource,
     analysisData,
     analysisLoading,
     analysisError,

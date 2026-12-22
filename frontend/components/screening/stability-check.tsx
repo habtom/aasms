@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Play, Shuffle } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
+import { getJson, sendJson } from "@/lib/client";
 import type { Rate } from "@/lib/evaluation";
 import {
   DEFAULT_STABILITY_SAMPLE,
@@ -95,64 +95,37 @@ export function StabilityCheck({ studyId }: { studyId: string }) {
   const [size, setSize] = useState(String(DEFAULT_STABILITY_SAMPLE));
   const [confirming, setConfirming] = useState(false);
 
-  const { data, isLoading } = useQuery<StabilityResponse>({
+  const api = `/api/studies/${studyId}/stability-checks`;
+  const { data } = useQuery({
     queryKey: ["stability", studyId, selected],
-    queryFn: async () => {
-      const query = selected ? `?check=${encodeURIComponent(selected)}` : "";
-      const res = await fetch(`/api/studies/${studyId}/stability-checks${query}`);
-      if (!res.ok) throw new Error("Failed to load the stability checks");
-      return res.json();
-    },
+    queryFn: () =>
+      getJson<StabilityResponse>(selected ? `${api}?check=${encodeURIComponent(selected)}` : api),
     refetchInterval: (query) => (query.state.data?.check?.running ? 3000 : false),
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["stability", studyId] });
 
   const draw = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/stability-checks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ size: Number(size) }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The draw failed");
-      return body as { id: string };
-    },
+    mutationFn: () => sendJson<{ id: string }>("POST", api, { size: Number(size) }),
     onSuccess: (check) => {
       setSelected(check.id);
       refresh();
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const run = useMutation({
-    mutationFn: async (checkId: string) => {
-      const res = await fetch(`/api/studies/${studyId}/stability-checks/${checkId}/run`, {
-        method: "POST",
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The screening did not start");
-    },
+    mutationFn: (checkId: string) => sendJson("POST", `${api}/${checkId}/run`),
     onSuccess: () => {
       refresh();
       queryClient.invalidateQueries({ queryKey: ["screening-runs", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const remove = useMutation({
-    mutationFn: async (checkId: string) => {
-      const res = await fetch(`/api/studies/${studyId}/stability-checks/${checkId}`, {
-        method: "DELETE",
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to remove the check");
-    },
+    mutationFn: (checkId: string) => sendJson("DELETE", `${api}/${checkId}`),
     onSuccess: () => {
       setSelected(null);
       refresh();
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const check = data?.check;
@@ -198,9 +171,9 @@ export function StabilityCheck({ studyId }: { studyId: string }) {
         </p>
       </div>
 
-      {isLoading ? (
+      {!data ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : !data || !check || !report ? (
+      ) : !check || !report ? (
         <p className="text-sm text-muted-foreground">No stability check yet.</p>
       ) : (
         <div className="space-y-5">

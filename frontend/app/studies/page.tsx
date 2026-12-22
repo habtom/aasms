@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Header } from "@/components/layout/header";
 import { ImportStudyButton } from "@/components/study/study-transfer";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import { getData } from "@/lib/client";
 import { Plus } from "lucide-react";
 
 interface Study {
@@ -21,21 +23,16 @@ interface Study {
   };
 }
 
-async function fetchStudies(): Promise<Study[]> {
-  const response = await fetch("/api/studies");
-  if (!response.ok) throw new Error("Failed to fetch studies");
-  const data = await response.json();
-  return data.data;
-}
-
 export default function StudiesPage() {
   const {
     data: studies,
     isLoading,
     error,
+    refetch,
   } = useQuery({
     queryKey: ["studies"],
-    queryFn: fetchStudies,
+    queryFn: () => getData<Study[]>("/api/studies"),
+    meta: { shown: true },
   });
 
   return (
@@ -64,10 +61,13 @@ export default function StudiesPage() {
           </div>
         )}
 
-        {error && (
-          <div className="text-center py-8">
-            <p className="text-destructive">Failed to load studies. Please try again.</p>
-          </div>
+        {error && !studies && (
+          <NotLoaded
+            what="list of studies"
+            error={error}
+            onRetry={refetch}
+            back={{ href: "/setup", label: "Setup check" }}
+          />
         )}
 
         {studies && studies.length === 0 && (

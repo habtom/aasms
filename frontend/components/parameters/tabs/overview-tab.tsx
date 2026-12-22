@@ -12,9 +12,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle } from "lucide-react";
-import { SaveButton } from "./save-button";
+import type { TabSave } from "@/hooks/use-parameters-form";
+import { SaveButton, SaveError } from "./save-button";
 
 const STUDY_STATUSES = [
   { value: "DRAFT", label: "Draft" },
@@ -32,11 +31,7 @@ interface OverviewTabProps {
   onStatusChange: (value: string) => void;
   motivation: string;
   onMotivationChange: (value: string) => void;
-  hasChanges: boolean;
-  isSaving: boolean;
-  showSuccess: boolean;
-  hasError: boolean;
-  onSave: () => void;
+  save: TabSave;
 }
 
 /**
@@ -51,11 +46,7 @@ export function OverviewTab({
   onStatusChange,
   motivation,
   onMotivationChange,
-  hasChanges,
-  isSaving,
-  showSuccess,
-  hasError,
-  onSave,
+  save,
 }: OverviewTabProps) {
   return (
     <div className="space-y-6 max-w-4xl">
@@ -73,13 +64,7 @@ export function OverviewTab({
               Update the study title, description, and status.
             </CardDescription>
           </div>
-          <SaveButton
-            tab="overview"
-            hasChanges={hasChanges}
-            isSaving={isSaving}
-            showSuccess={showSuccess}
-            onSave={onSave}
-          />
+          <SaveButton tab="overview" save={save} />
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-[1fr_180px] gap-4">
@@ -154,12 +139,7 @@ Describe the problem being addressed, the expected impact, and why a systematic 
         </CardContent>
       </Card>
 
-      {hasError && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>Failed to save overview. Please try again.</AlertDescription>
-        </Alert>
-      )}
+      <SaveError save={save} />
     </div>
   );
 }

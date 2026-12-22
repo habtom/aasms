@@ -4,11 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CodingDesk } from "@/components/classification/coding-desk";
 import { classificationKey } from "@/components/classification/run-panel";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { getJson, sendJson } from "@/lib/client";
 import type { CodingState, CodingStep } from "@/lib/services/classification/coding";
 
@@ -20,7 +21,11 @@ export default function CodingPage() {
   const [busy, setBusy] = useState<"step" | "suggest" | null>(null);
   const url = `/api/studies/${studyId}/facets/${facetId}/coding`;
   const key = ["coding", facetId];
-  const { data, error } = useQuery({ queryKey: key, queryFn: () => getJson<CodingState>(url) });
+  const { data, error, refetch } = useQuery({
+    queryKey: key,
+    queryFn: () => getJson<CodingState>(url),
+    meta: { shown: true },
+  });
 
   const send = async (what: "step" | "suggest", target: string, body?: object) => {
     setBusy(what);
@@ -60,10 +65,13 @@ export default function CodingPage() {
             is saved, and the papers move with it.
           </p>
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded
+            what="facet"
+            error={error}
+            onRetry={refetch}
+            back={{ href: `/studies/${studyId}/classification`, label: "Classification" }}
+          />
         ) : (
           <CodingDesk
             studyId={studyId}

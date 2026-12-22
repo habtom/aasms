@@ -1,29 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { z } from "zod";
-
-const searchProtocolEntryUpdateSchema = z.object({
-  database: z.string().min(1, "Database is required").optional(),
-  searchString: z.string().min(1, "Search string is required").optional(),
-  dateSearched: z
-    .string()
-    .or(z.date())
-    .transform((val) => new Date(val))
-    .optional(),
-  dateRangeFrom: z
-    .string()
-    .or(z.date())
-    .optional()
-    .transform((val) => (val ? new Date(val) : undefined)),
-  dateRangeTo: z
-    .string()
-    .or(z.date())
-    .optional()
-    .transform((val) => (val ? new Date(val) : undefined)),
-  totalResults: z.number().int().min(0).optional().nullable(),
-  notes: z.string().optional().nullable(),
-  importBatchId: z.string().optional().nullable(),
-});
+import { searchProtocolEntrySchema } from "@/lib/validations";
 
 // PUT /api/studies/[id]/search-protocol/[entryId] - Update an entry
 export async function PUT(
@@ -33,7 +10,7 @@ export async function PUT(
   try {
     const { id: studyId, entryId } = await params;
     const body = await request.json();
-    const validation = searchProtocolEntryUpdateSchema.safeParse(body);
+    const validation = searchProtocolEntrySchema.partial().safeParse(body);
 
     if (!validation.success) {
       return NextResponse.json(
@@ -64,16 +41,7 @@ export async function PUT(
 
     const updatedEntry = await prisma.searchProtocolEntry.update({
       where: { id: entryId },
-      data: {
-        database: validation.data.database,
-        searchString: validation.data.searchString,
-        dateSearched: validation.data.dateSearched,
-        dateRangeFrom: validation.data.dateRangeFrom,
-        dateRangeTo: validation.data.dateRangeTo,
-        totalResults: validation.data.totalResults,
-        notes: validation.data.notes,
-        importBatchId: validation.data.importBatchId,
-      },
+      data: validation.data,
       include: { importBatch: true },
     });
 

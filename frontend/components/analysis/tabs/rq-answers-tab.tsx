@@ -126,13 +126,18 @@ export function RqAnswersTab({ studyId }: { studyId: string }) {
   const queryClient = useQueryClient();
   const queryKey = ["analysis", studyId, "answers"];
   const url = `/api/studies/${studyId}/rq-summaries`;
-  const { data, error } = useQuery({ queryKey, queryFn: () => getJson<StoredAnswers>(url) });
+  const { data, error } = useQuery({
+    queryKey,
+    queryFn: () => getJson<StoredAnswers>(url),
+    meta: { shown: true },
+  });
   const draft = useMutation({
     mutationFn: () => sendJson<StoredAnswers>("POST", url),
+    meta: { shown: true },
     onSuccess: (fresh) => queryClient.setQueryData(queryKey, fresh),
   });
 
-  if (error) return <p className="text-sm text-red-700">{error.message}</p>;
+  if (error && !data) return <p className="text-sm text-red-700">{error.message}</p>;
   if (!data) return <Skeleton className="h-80 w-full" />;
   if (!data.answers && data.questions === 0) {
     return <Nothing>Add research questions under Parameters first.</Nothing>;

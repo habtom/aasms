@@ -85,7 +85,7 @@ export function FrequencyTab({
         </div>
       </CardHeader>
       <CardContent>
-        {error ? (
+        {error && !data ? (
           <p className="text-sm text-red-700">{error.message}</p>
         ) : !data ? (
           <Skeleton className="h-64 w-full" />

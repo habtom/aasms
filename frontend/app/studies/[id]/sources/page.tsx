@@ -51,7 +51,8 @@ import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
 import { LiveRuns, liveRunsKey } from "@/components/screening/live-run";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
-import { sendJson } from "@/lib/client";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import { saidBy, saveFile, sendJson } from "@/lib/client";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
@@ -63,6 +64,7 @@ export default function SourcesPage() {
     study,
     isLoading,
     error,
+    refetch,
     tab,
     filteredSources,
     searchQuery,
@@ -106,7 +108,7 @@ export default function SourcesPage() {
       await sendJson("POST", `/api/studies/${studyId}/full-text-screening`);
       queryClient.invalidateQueries({ queryKey: liveRunsKey(studyId) });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "The full-text screening could not be started");
+      toast.error(saidBy(e));
     }
   };
 
@@ -114,45 +116,12 @@ export default function SourcesPage() {
   const handleExport = async (format: "bibtex" | "ris", filter: "included" | "all") => {
     try {
       setIsExporting(true);
-      const response = await fetch(
-        `/api/studies/${studyId}/sources/export?format=${format}&filter=${filter}`,
-      );
-
-      if (!response.ok) {
-        const error = await response.json();
-        toast.error("Export failed", {
-          description: error.error || "Failed to export sources",
-        });
-        return;
-      }
-
-      // Get the filename from the Content-Disposition header
-      const contentDisposition = response.headers.get("content-disposition");
-      let filename = `sources-${filter}.${format === "bibtex" ? "bib" : "ris"}`;
-      if (contentDisposition) {
-        const match = contentDisposition.match(/filename="?([^"]+)"?/);
-        if (match) filename = match[1];
-      }
-
-      // Create blob and download
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-
+      await saveFile(`/api/studies/${studyId}/sources/export?format=${format}&filter=${filter}`);
       toast.success("Export successful", {
         description: `${format.toUpperCase()} file downloaded successfully`,
       });
-    } catch (error) {
-      console.error("Export error:", error);
-      toast.error("Export failed", {
-        description: error instanceof Error ? error.message : "An error occurred during export",
-      });
+    } catch (e) {
+      toast.error("Export failed", { description: saidBy(e) });
     } finally {
       setIsExporting(false);
     }
@@ -180,15 +149,10 @@ export default function SourcesPage() {
     );
   }
 
-  if (error || !study) {
+  if (!study) {
     return (
       <StudyLayout>
-        <div className="container mx-auto px-4 py-8 text-center">
-          <h2 className="text-2xl font-bold mb-2">Study not found</h2>
-          <Button asChild>
-            <Link href="/studies">Back to Studies</Link>
-          </Button>
-        </div>
+        <NotLoaded what="study" error={error} onRetry={refetch} />
       </StudyLayout>
     );
   }

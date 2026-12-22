@@ -4,8 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { LiveRuns } from "@/components/screening/live-run";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { Candidates } from "@/components/snowballing/candidates";
@@ -23,11 +24,12 @@ import type { SnowballingOverview } from "@/lib/services/snowballing/overview";
 /** Rounds of snowballing: start, go through what was found, screen it, start again. */
 export default function SnowballingPage() {
   const studyId = useParams().id as string;
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: snowballingKey(studyId),
     queryFn: () => getJson<SnowballingOverview>(`/api/studies/${studyId}/snowballing`),
     // The counts grow while the papers are looked up
     refetchInterval: (query) => (query.state.data?.running ? 3000 : false),
+    meta: { shown: true },
   });
   const last = data?.rounds.at(-1);
   const { resumeScreening } = useImport();
@@ -48,10 +50,8 @@ export default function SnowballingPage() {
             found (Wohlin 2014). It reaches papers that use other words than the search string.
           </p>
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
         ) : (
           <>
             <LiveRuns studyId={studyId} kinds={["snowballing"]} />

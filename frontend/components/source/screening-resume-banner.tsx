@@ -6,6 +6,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { useImport } from "@/context/import-context";
+import { getJson } from "@/lib/client";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 
 interface ScreeningState {
@@ -26,13 +27,9 @@ export function ScreeningResumeBanner({ studyId }: { studyId: string }) {
   // This tab is screening this study, or waits to be told whether to
   const busyHere = (isImporting || status === "confirming") && activeStudyId === studyId;
 
-  const { data } = useQuery<ScreeningState>({
+  const { data } = useQuery({
     queryKey: ["screening", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/screening`);
-      if (!res.ok) throw new Error("Failed to load the screening state");
-      return res.json();
-    },
+    queryFn: () => getJson<ScreeningState>(`/api/studies/${studyId}/screening`),
     refetchInterval: 30_000,
   });
 

@@ -1,28 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { z } from "zod";
-
-const searchProtocolEntrySchema = z.object({
-  database: z.string().min(1, "Database is required"),
-  searchString: z.string().min(1, "Search string is required"),
-  dateSearched: z
-    .string()
-    .or(z.date())
-    .transform((val) => new Date(val)),
-  dateRangeFrom: z
-    .string()
-    .or(z.date())
-    .optional()
-    .transform((val) => (val ? new Date(val) : undefined)),
-  dateRangeTo: z
-    .string()
-    .or(z.date())
-    .optional()
-    .transform((val) => (val ? new Date(val) : undefined)),
-  totalResults: z.number().int().min(0).optional().nullable(),
-  notes: z.string().optional().nullable(),
-  importBatchId: z.string().optional().nullable(),
-});
+import { searchProtocolEntrySchema } from "@/lib/validations";
 
 // GET /api/studies/[id]/search-protocol - List all entries for the study
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -86,17 +64,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const entry = await prisma.searchProtocolEntry.create({
-      data: {
-        studyId,
-        database: validation.data.database,
-        searchString: validation.data.searchString,
-        dateSearched: validation.data.dateSearched,
-        dateRangeFrom: validation.data.dateRangeFrom,
-        dateRangeTo: validation.data.dateRangeTo,
-        totalResults: validation.data.totalResults,
-        notes: validation.data.notes,
-        importBatchId: validation.data.importBatchId,
-      },
+      data: { studyId, ...validation.data },
       include: { importBatch: true },
     });
 

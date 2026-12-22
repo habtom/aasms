@@ -1,151 +1,38 @@
 "use client";
 
-import { useParams, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import Link from "next/link";
-import { useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useParams, useSearchParams } from "next/navigation";
 import { StudyLayout } from "@/components/layout/study-layout";
-import { ResearchQuestion } from "@/components/parameters/research-questions-editor";
-import { Criterion } from "@/components/parameters/criteria-editor";
-import { UnsavedChangesDialog } from "@/components/parameters/unsaved-changes-dialog";
-import { useParametersData } from "@/hooks/use-parameters-data";
-import { useParametersMutations } from "@/hooks/use-parameters-mutations";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
-  TAB_CONFIG,
-  TabKey,
+  CriteriaTab,
   OverviewTab,
   ResearchQuestionsTab,
-  CriteriaTab,
   SearchProtocolTab,
+  TAB_CONFIG,
+  type TabKey,
 } from "@/components/parameters/tabs";
+import { UnsavedChangesDialog } from "@/components/parameters/unsaved-changes-dialog";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import { useParametersForm, useStoredForm, type StudyForm } from "@/hooks/use-parameters-form";
 
+/** What the study asks, which papers it takes, and how they were searched. */
 export default function ParametersPage() {
-  const params = useParams();
-  const studyId = params.id as string;
-
-  // Form state
-  const [title, setTitle] = useState<string>("");
-  const [description, setDescription] = useState<string>("");
-  const [status, setStatus] = useState<string>("DRAFT");
-  const [researchQuestions, setResearchQuestions] = useState<ResearchQuestion[]>([]);
-  const [inclusionCriteria, setInclusionCriteria] = useState<Criterion[]>([]);
-  const [exclusionCriteria, setExclusionCriteria] = useState<Criterion[]>([]);
-  const [motivation, setMotivation] = useState<string>("");
-  const [isInitialized, setIsInitialized] = useState(false);
-  const [initialState, setInitialState] = useState<{
-    title: string;
-    description: string;
-    status: string;
-    motivation: string;
-    researchQuestions: ResearchQuestion[];
-    inclusionCriteria: Criterion[];
-    exclusionCriteria: Criterion[];
-  } | null>(null);
-
-  // UI state
-  // ?tab=criteria opens a tab directly, e.g. from the Screening page
-  const askedTab = useSearchParams().get("tab");
-  const [activeTab, setActiveTab] = useState<TabKey>(
-    askedTab && askedTab in TAB_CONFIG ? (askedTab as TabKey) : "overview",
-  );
-  const [saveSuccess, setSaveSuccess] = useState<TabKey | null>(null);
-
-  // Data fetching
-  const { study, isLoading, studyError, initialFormData } = useParametersData(studyId);
-
-  // Initialize form state when data is loaded
-  useEffect(() => {
-    if (initialFormData && !isInitialized) {
-      setTitle(initialFormData.title);
-      setDescription(initialFormData.description);
-      setStatus(initialFormData.status);
-      setMotivation(initialFormData.motivation);
-      setResearchQuestions(initialFormData.researchQuestions);
-      setInclusionCriteria(initialFormData.inclusionCriteria);
-      setExclusionCriteria(initialFormData.exclusionCriteria);
-      setInitialState(initialFormData);
-      setIsInitialized(true);
-    }
-  }, [initialFormData, isInitialized]);
-
-  // Unsaved changes tracking
-  const { tabChanges, showUnsavedDialog, handleConfirmLeave, handleCancelLeave } =
-    useUnsavedChanges({
-      currentData: {
-        title,
-        description,
-        status,
-        motivation,
-        researchQuestions,
-        inclusionCriteria,
-        exclusionCriteria,
-      },
-      initialData: initialState,
-    });
-
-  // Save mutations
-  const { handleSaveTab, isSaving, hasError } = useParametersMutations({
-    studyId,
-    title,
-    description,
-    status,
-    motivation,
-    researchQuestions,
-    inclusionCriteria,
-    exclusionCriteria,
-    onOverviewSaved: (data) => {
-      if (initialState) {
-        setInitialState({ ...initialState, ...data });
-      }
-    },
-    onResearchQuestionsSaved: (rqs) => {
-      setResearchQuestions(rqs);
-      if (initialState) {
-        setInitialState({ ...initialState, researchQuestions: rqs });
-      }
-    },
-    onCriteriaSaved: (inc, exc) => {
-      if (initialState) {
-        setInitialState({ ...initialState, inclusionCriteria: inc, exclusionCriteria: exc });
-      }
-    },
-    onSaveSuccess: (tab) => {
-      setSaveSuccess(tab);
-      setTimeout(() => setSaveSuccess(null), 2000);
-    },
-  });
-
-  // Loading state
-  if (isLoading) {
-    return (
-      <StudyLayout studyId={studyId} studyTitle="Loading...">
-        <div className="container mx-auto px-4 py-8">
-          <p className="text-muted-foreground">Loading study parameters...</p>
-        </div>
-      </StudyLayout>
-    );
-  }
-
-  // Error state
-  if (studyError || !study) {
-    return (
-      <StudyLayout>
-        <div className="container mx-auto px-4 py-8 text-center">
-          <h2 className="text-2xl font-bold mb-2">Study not found</h2>
-          <Button asChild>
-            <Link href="/studies">Back to Studies</Link>
-          </Button>
-        </div>
-      </StudyLayout>
-    );
-  }
+  const studyId = useParams().id as string;
+  const { study, stored, error, refetch } = useStoredForm(studyId);
+  // The form opens once, with what is stored; what is loaded later never replaces its input
+  const [start, setStart] = useState<StudyForm | null>(null);
+  if (!start && stored) setStart(stored);
 
   return (
-    <StudyLayout studyId={studyId} studyTitle={study.title} studyStatus={study.status}>
+    <StudyLayout
+      studyId={studyId}
+      studyTitle={study?.title ?? "Loading..."}
+      studyStatus={study?.status}
+    >
       <div className="container mx-auto px-4 py-6">
-        {/* Header */}
         <div className="mb-6">
           <h1 className="text-2xl font-bold">Study Parameters</h1>
           <p className="text-muted-foreground text-sm mt-1">
@@ -157,89 +44,85 @@ export default function ParametersPage() {
             page.
           </p>
         </div>
-
-        {/* Tabbed Interface */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabKey)} className="w-full">
-          <TabsList className="mb-6 h-11">
-            {(Object.entries(TAB_CONFIG) as [TabKey, (typeof TAB_CONFIG)[TabKey]][]).map(
-              ([key, config]) => {
-                const Icon = config.icon;
-                const hasChanges = tabChanges[key];
-
-                return (
-                  <TabsTrigger key={key} value={key} className="gap-2 px-4">
-                    <Icon className="h-4 w-4" />
-                    {config.label}
-                    {hasChanges && (
-                      <span className="w-2 h-2 rounded-full bg-amber-500" title="Unsaved changes" />
-                    )}
-                  </TabsTrigger>
-                );
-              },
-            )}
-          </TabsList>
-
-          {/* Overview Tab */}
-          <TabsContent value="overview" className="mt-0">
-            <OverviewTab
-              title={title}
-              onTitleChange={setTitle}
-              description={description}
-              onDescriptionChange={setDescription}
-              status={status}
-              onStatusChange={setStatus}
-              motivation={motivation}
-              onMotivationChange={setMotivation}
-              hasChanges={tabChanges.overview}
-              isSaving={isSaving("overview")}
-              showSuccess={saveSuccess === "overview"}
-              hasError={hasError("overview")}
-              onSave={() => handleSaveTab("overview")}
-            />
-          </TabsContent>
-
-          {/* Research Questions Tab */}
-          <TabsContent value="research-questions" className="mt-0">
-            <ResearchQuestionsTab
-              researchQuestions={researchQuestions}
-              onResearchQuestionsChange={setResearchQuestions}
-              hasChanges={tabChanges["research-questions"]}
-              isSaving={isSaving("research-questions")}
-              showSuccess={saveSuccess === "research-questions"}
-              hasError={hasError("research-questions")}
-              onSave={() => handleSaveTab("research-questions")}
-            />
-          </TabsContent>
-
-          {/* Criteria Tab */}
-          <TabsContent value="criteria" className="mt-0">
-            <CriteriaTab
-              studyId={studyId}
-              inclusionCriteria={inclusionCriteria}
-              exclusionCriteria={exclusionCriteria}
-              onInclusionChange={setInclusionCriteria}
-              onExclusionChange={setExclusionCriteria}
-              hasChanges={tabChanges.criteria}
-              isSaving={isSaving("criteria")}
-              showSuccess={saveSuccess === "criteria"}
-              hasError={hasError("criteria")}
-              onSave={() => handleSaveTab("criteria")}
-            />
-          </TabsContent>
-
-          {/* Search Protocol Tab */}
-          <TabsContent value="search-protocol" className="mt-0">
-            <SearchProtocolTab studyId={studyId} />
-          </TabsContent>
-        </Tabs>
-
-        {/* Unsaved Changes Dialog */}
-        <UnsavedChangesDialog
-          open={showUnsavedDialog}
-          onCancel={handleCancelLeave}
-          onConfirm={handleConfirmLeave}
-        />
+        {start ? (
+          <ParametersForm studyId={studyId} start={start} />
+        ) : (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
+        )}
       </div>
     </StudyLayout>
+  );
+}
+
+function ParametersForm({ studyId, start }: { studyId: string; start: StudyForm }) {
+  // ?tab=criteria opens a tab directly, e.g. from the Screening page
+  const asked = useSearchParams().get("tab");
+  const [tab, setTab] = useState<TabKey>(
+    asked && asked in TAB_CONFIG ? (asked as TabKey) : "overview",
+  );
+  const { form, change, changes, saveOf } = useParametersForm(studyId, start);
+  const [strategyUnsaved, setStrategyUnsaved] = useState(false);
+  const unsaved: Record<TabKey, boolean> = { ...changes, "search-protocol": strategyUnsaved };
+  const { asking, stay, leave } = useLeaveGuard(Object.values(unsaved).some(Boolean));
+
+  return (
+    <>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)} className="w-full">
+        <TabsList className="mb-6 h-11">
+          {(Object.keys(TAB_CONFIG) as TabKey[]).map((key) => {
+            const { icon: Icon, label } = TAB_CONFIG[key];
+            return (
+              <TabsTrigger key={key} value={key} className="gap-2 px-4">
+                <Icon className="h-4 w-4" />
+                {label}
+                {unsaved[key] && (
+                  <span className="w-2 h-2 rounded-full bg-amber-500" title="Unsaved changes" />
+                )}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+
+        <TabsContent value="overview" className="mt-0">
+          <OverviewTab
+            title={form.title}
+            onTitleChange={(title) => change({ title })}
+            description={form.description}
+            onDescriptionChange={(description) => change({ description })}
+            status={form.status}
+            onStatusChange={(status) => change({ status })}
+            motivation={form.motivation}
+            onMotivationChange={(motivation) => change({ motivation })}
+            save={saveOf("overview")}
+          />
+        </TabsContent>
+        <TabsContent value="research-questions" className="mt-0">
+          <ResearchQuestionsTab
+            researchQuestions={form.researchQuestions}
+            onResearchQuestionsChange={(researchQuestions) => change({ researchQuestions })}
+            save={saveOf("research-questions")}
+          />
+        </TabsContent>
+        <TabsContent value="criteria" className="mt-0">
+          <CriteriaTab
+            studyId={studyId}
+            inclusionCriteria={form.inclusionCriteria}
+            exclusionCriteria={form.exclusionCriteria}
+            onInclusionChange={(inclusionCriteria) => change({ inclusionCriteria })}
+            onExclusionChange={(exclusionCriteria) => change({ exclusionCriteria })}
+            save={saveOf("criteria")}
+          />
+        </TabsContent>
+        {/* Stays in the page behind the other tabs: the search strategy keeps its own input */}
+        <TabsContent
+          value="search-protocol"
+          forceMount
+          className="mt-0 data-[state=inactive]:hidden"
+        >
+          <SearchProtocolTab studyId={studyId} onUnsaved={setStrategyUnsaved} />
+        </TabsContent>
+      </Tabs>
+      <UnsavedChangesDialog open={asking} onCancel={stay} onConfirm={leave} />
+    </>
   );
 }

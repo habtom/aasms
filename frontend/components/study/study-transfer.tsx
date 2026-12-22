@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saidBy, sendForm } from "@/lib/client";
 
 /** On a study's page: the whole study as one file, to move it to another installation. */
 export function ExportStudyCard({ studyId }: { studyId: string }) {
@@ -57,11 +58,10 @@ export function ExportStudyCard({ studyId }: { studyId: string }) {
 }
 
 interface ImportAnswer {
-  studyId?: string;
-  title?: string;
+  studyId: string;
+  title: string;
   files?: number;
   warnings?: string[];
-  error?: string;
 }
 
 /** On the list of studies: imports a study exported from this or another installation. */
@@ -95,12 +95,7 @@ export function ImportStudyButton() {
       const form = new FormData();
       form.append("file", file);
       form.append("asCopy", asCopy ? "true" : "false");
-      const response = await fetch("/api/studies/import-study", { method: "POST", body: form });
-      const answer: ImportAnswer = await response.json().catch(() => ({}));
-      if (!response.ok || !answer.studyId) {
-        setError(answer.error ?? "The import failed.");
-        return;
-      }
+      const answer = await sendForm<ImportAnswer>("/api/studies/import-study", form);
       toast.success("Study imported", {
         description:
           `${answer.title} with ${answer.files ?? 0} files.` +
@@ -109,6 +104,8 @@ export function ImportStudyButton() {
       await queryClient.invalidateQueries({ queryKey: ["studies"] });
       resetAndClose();
       router.push(`/studies/${answer.studyId}`);
+    } catch (e) {
+      setError(saidBy(e));
     } finally {
       setBusy(false);
     }

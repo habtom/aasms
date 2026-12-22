@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2, Upload } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getJson, sendForm, sendJson } from "@/lib/client";
 import type { Rate } from "@/lib/evaluation";
 import type { SearchCheckSummary } from "@/lib/known-papers";
 import { statusLabel } from "@/lib/screening-provenance";
@@ -93,44 +93,30 @@ export function SearchCheck({ studyId }: { studyId: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<UploadReport | null>(null);
 
-  const { data, isLoading } = useQuery<SearchCheckResponse>({
+  const api = `/api/studies/${studyId}/known-papers`;
+  const { data } = useQuery({
     queryKey: ["known-papers", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/known-papers`);
-      if (!res.ok) throw new Error("Failed to load the search check");
-      return res.json();
-    },
+    queryFn: () => getJson<SearchCheckResponse>(api),
   });
 
   const upload = useMutation({
-    mutationFn: async () => {
+    mutationFn: () => {
       const form = new FormData();
       form.append("file", file as File);
-      const res = await fetch(`/api/studies/${studyId}/known-papers`, {
-        method: "POST",
-        body: form,
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Upload failed");
-      return body as UploadReport;
+      return sendForm<UploadReport>(api, form);
     },
     onSuccess: (result) => {
       setReport(result);
       queryClient.invalidateQueries({ queryKey: ["known-papers", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const remove = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/known-papers`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to remove the known papers");
-    },
+    mutationFn: () => sendJson("DELETE", api),
     onSuccess: () => {
       setReport(null);
       queryClient.invalidateQueries({ queryKey: ["known-papers", studyId] });
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 
   const summary = data?.summary;
@@ -187,9 +173,9 @@ export function SearchCheck({ studyId }: { studyId: string }) {
         </div>
       )}
 
-      {isLoading ? (
+      {!data ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      ) : !data || !summary ? (
+      ) : !summary ? (
         <p className="text-sm text-muted-foreground">No known papers uploaded yet.</p>
       ) : (
         <div className="space-y-5">

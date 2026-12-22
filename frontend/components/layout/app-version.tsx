@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import type { CodeVersion } from "@/lib/app-version";
+import { getJson } from "@/lib/client";
 
 interface VersionInfo {
   frontend: CodeVersion;
@@ -13,13 +14,9 @@ interface VersionInfo {
 
 /** The code version at the foot of the sidebar, with a warning when it is not exact. */
 export function AppVersion() {
-  const { data } = useQuery<VersionInfo>({
+  const { data } = useQuery({
     queryKey: ["version"],
-    queryFn: async () => {
-      const res = await fetch("/api/version");
-      if (!res.ok) throw new Error("Failed to load the version");
-      return res.json();
-    },
+    queryFn: () => getJson<VersionInfo>("/api/version"),
     staleTime: 60_000,
   });
 

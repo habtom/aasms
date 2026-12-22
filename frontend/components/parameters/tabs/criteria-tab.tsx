@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { CriteriaEditor, Criterion } from "@/components/parameters/criteria-editor";
 import { getJson } from "@/lib/client";
-import { SaveButton } from "./save-button";
+import type { TabSave } from "@/hooks/use-parameters-form";
+import { SaveButton, SaveError } from "./save-button";
 
 interface CriteriaTabProps {
   studyId: string;
@@ -15,11 +15,7 @@ interface CriteriaTabProps {
   exclusionCriteria: Criterion[];
   onInclusionChange: (value: Criterion[]) => void;
   onExclusionChange: (value: Criterion[]) => void;
-  hasChanges: boolean;
-  isSaving: boolean;
-  showSuccess: boolean;
-  hasError: boolean;
-  onSave: () => void;
+  save: TabSave;
 }
 
 /**
@@ -31,11 +27,7 @@ export function CriteriaTab({
   exclusionCriteria,
   onInclusionChange,
   onExclusionChange,
-  hasChanges,
-  isSaving,
-  showSuccess,
-  hasError,
-  onSave,
+  save,
 }: CriteriaTabProps) {
   // Whether papers were screened with another wording than the stored one
   const { data } = useQuery({
@@ -44,7 +36,7 @@ export function CriteriaTab({
   });
   return (
     <>
-      {data?.criteriaChanged && !hasChanges && (
+      {data?.criteriaChanged && !save.hasChanges && (
         <div className="mb-4 flex max-w-6xl items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
@@ -58,13 +50,7 @@ export function CriteriaTab({
         </div>
       )}
       <div className="flex justify-end mb-4 max-w-6xl">
-        <SaveButton
-          tab="criteria"
-          hasChanges={hasChanges}
-          isSaving={isSaving}
-          showSuccess={showSuccess}
-          onSave={onSave}
-        />
+        <SaveButton tab="criteria" save={save} />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl">
         <Card className="border-l-4 border-l-green-500">
@@ -106,12 +92,7 @@ export function CriteriaTab({
         </Card>
       </div>
 
-      {hasError && (
-        <Alert variant="destructive" className="mt-4 max-w-6xl">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>Failed to save criteria. Please try again.</AlertDescription>
-        </Alert>
-      )}
+      <SaveError save={save} />
     </>
   );
 }

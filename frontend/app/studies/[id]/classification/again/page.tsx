@@ -15,6 +15,7 @@ import {
 } from "@/components/classification/answer-form";
 import { classificationKey } from "@/components/classification/run-panel";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { PaperText } from "@/components/screening/paper-reading";
 import { Button } from "@/components/ui/button";
 import { getJson, sendJson } from "@/lib/client";
@@ -46,13 +47,14 @@ export default function ClassifyAgainPage() {
   const query = useSearchParams();
   const [setId, rater] = [query.get("set") ?? "", query.get("as") ?? ""];
   const [visit] = useState(() => Date.now());
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["classification-set", setId, rater, visit],
     queryFn: () =>
       getJson<{ set: ClassificationSet }>(
         `/api/studies/${studyId}/classification/sets/${setId}?rater=${encodeURIComponent(rater)}`,
       ),
     staleTime: Infinity,
+    meta: { shown: true },
   });
   return (
     <StudyLayout studyId={studyId} studyTitle={data?.set.study ?? "Classification"}>
@@ -73,10 +75,13 @@ export default function ClassifyAgainPage() {
             not say, look into the paper.
           </p>
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded
+            what="sample"
+            error={error}
+            onRetry={refetch}
+            back={{ href: `/studies/${studyId}/classification`, label: "Classification" }}
+          />
         ) : (
           <Desk studyId={studyId} rater={rater} set={data.set} />
         )}

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { PaperText, ToolView } from "@/components/screening/paper-reading";
+import { getJson, saidBy } from "@/lib/client";
 import type { HumanDecision } from "@/lib/evaluation";
 import type { PaperRecord } from "@/lib/services/screening/paper-record";
 import type { ReadingCriterion } from "@/lib/services/reading/reading-service";
@@ -102,20 +103,23 @@ export function ReadingDesk({
   const [done, setDone] = useState(() => asked < 0 && nextOpen(initial) === null);
   const [saving, setSaving] = useState(false);
   const paper = papers[index];
-  const [note, setNote] = useState(paper?.note ?? "");
+  // Notes typed and not saved yet, by paper: looking at another paper does not lose them
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const note = typed[paper?.id] ?? paper?.note ?? "";
+  const saved = (id: string) =>
+    setTyped((notes) => Object.fromEntries(Object.entries(notes).filter(([key]) => key !== id)));
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const startedAt = useRef(0);
 
   const recordOptions = useCallback(
     (id: string) => ({
       queryKey: ["screening-record", studyId, id, showTool ? null : "blind"],
-      queryFn: async (): Promise<PaperRecord> => {
-        const query = showTool ? "" : "?blind=1";
-        const res = await fetch(`/api/studies/${studyId}/sources/${id}/screening-record${query}`);
-        if (!res.ok) throw new Error("The paper could not be loaded");
-        return res.json();
-      },
+      queryFn: () =>
+        getJson<PaperRecord>(
+          `/api/studies/${studyId}/sources/${id}/screening-record${showTool ? "" : "?blind=1"}`,
+        ),
       staleTime: 5 * 60_000,
+      meta: { shown: true },
     }),
     [studyId, showTool],
   );
@@ -134,15 +138,29 @@ export function ReadingDesk({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record, paper?.id]);
 
+  // A note changed after the decision is saved when the reader goes on
+  const keepNote = useCallback(async () => {
+    const text = note.trim() || null;
+    if (!paper?.decision || text === (paper.note || null)) return;
+    const { id, decision, reason } = paper;
+    try {
+      await onDecide(paper, { decision, reason, note: text, seconds: 0 });
+      setPapers((list) => list.map((p) => (p.id === id ? { ...p, note: text } : p)));
+      saved(id);
+    } catch (e) {
+      toast.error(`The note was not saved. ${saidBy(e)}`);
+    }
+  }, [paper, note, onDecide]);
+
   const go = useCallback(
     (to: number) => {
       if (to < 0 || to >= papers.length) return;
+      if (!done) void keepNote();
       setDone(false);
       setIndex(to);
-      setNote(papers[to].note ?? "");
       window.scrollTo({ top: 0 });
     },
-    [papers],
+    [papers.length, done, keepNote],
   );
 
   const decide = useCallback(
@@ -169,14 +187,12 @@ export function ReadingDesk({
             : p,
         );
         setPapers(updated);
+        saved(paper.id);
         const next = nextOpen(updated, index);
         if (next === null) setDone(true);
-        else {
-          setIndex(next);
-          setNote(updated[next].note ?? "");
-        }
+        else setIndex(next);
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "The decision was not saved");
+        toast.error(`The decision was not saved. ${saidBy(e)}`);
       } finally {
         setSaving(false);
       }
@@ -265,7 +281,7 @@ export function ReadingDesk({
             <p className="text-xs text-muted-foreground">
               Paper {index + 1} of {papers.length}
             </p>
-            {error ? (
+            {error && !record ? (
               <p className="text-sm text-red-700">{error.message}</p>
             ) : !record || record.id !== paper.id ? (
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -361,7 +377,10 @@ export function ReadingDesk({
                 ref={noteRef}
                 rows={2}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setTyped((notes) => ({ ...notes, [paper.id]: text }));
+                }}
                 placeholder="Saved with your decision"
               />
             </div>

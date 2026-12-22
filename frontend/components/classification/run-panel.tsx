@@ -97,6 +97,7 @@ export function RunPanel({
       ),
     enabled: answerable.length > 0 && sum("papers") > 0 && !running,
     retry: false,
+    meta: { shown: true },
   });
   const planned = estimate.data?.papers ?? 0;
 

@@ -151,6 +151,17 @@ The first build takes a few minutes. Then open **http://localhost:3000** and the
 - Optional settings for the containers go in a file `.env` next to `docker-compose.yml`, such as `POSTGRES_PASSWORD`. Set it before the first start; the database keeps the password it was created with.
 - PDFs and other files are kept in the Docker volume `files_data`, the database in `postgres_data`.
 
+### When Something Goes Wrong
+
+| What you see | What to do |
+|--------------|------------|
+| "Something on this page could not be loaded", or "This page may be out of date" | The notice names the reason and stays until everything is there. "Try again" asks once more. An empty list without the notice means that there is nothing yet |
+| "The app does not answer" | `./scripts/up.sh` starts it again. On a team server, reload the page: you may have to sign in again |
+| Papers in Needs review because of failed votes | **Setup check** > "Test the models" shows which model fails and why (no key, no credit, a limit). Then screen those papers again |
+| A screening that stopped half-way (the computer slept, a restart) | The Sources page says how many papers are left and offers "Screen them now"; what was screened is stored |
+| "This page stopped on an error" | "Try again"; if it stays, report the text shown there. The logs: `docker compose --profile app logs --tail 200 frontend python-service` |
+| An update or a mistake spoiled the data | `./scripts/restore.sh` with the copy made before the update, see [Backups](#backups) |
+
 ---
 
 ## Running on a Team Server (ORCID Sign-in)

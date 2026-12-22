@@ -98,7 +98,7 @@ export function DataTableTab({ studyId, facets }: { studyId: string; facets: Map
         )}
       </CardHeader>
       <CardContent className="space-y-3">
-        {error ? (
+        {error && !data ? (
           <p className="text-sm text-red-700">{error.message}</p>
         ) : !data ? (
           <Skeleton className="h-80 w-full" />

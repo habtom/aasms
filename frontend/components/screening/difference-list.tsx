@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -14,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PaperText, ToolView } from "@/components/screening/paper-reading";
+import { getJson, sendJson } from "@/lib/client";
 import {
   countCauses,
   DIFFERENCE_CAUSES,
@@ -41,30 +41,24 @@ function DifferenceRow({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(d.causeNote ?? "");
 
-  const { data: paper, error } = useQuery<PaperRecord>({
+  const { data: paper, error } = useQuery({
     queryKey: ["screening-record", studyId, d.sourceId, runId],
     enabled: open,
-    queryFn: async () => {
-      const query = runId ? `?run=${runId}` : "";
-      const res = await fetch(
-        `/api/studies/${studyId}/sources/${d.sourceId}/screening-record${query}`,
-      );
-      if (!res.ok) throw new Error("Failed to load the paper");
-      return res.json();
-    },
+    queryFn: () =>
+      getJson<PaperRecord>(
+        `/api/studies/${studyId}/sources/${d.sourceId}/screening-record${runId ? `?run=${runId}` : ""}`,
+      ),
+    meta: { shown: true },
   });
 
   const save = useMutation({
-    mutationFn: async (change: { cause?: DifferenceCause | null; note?: string }) => {
-      const res = await fetch(`/api/studies/${studyId}/reference-decisions`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceId: d.sourceId, rater, ...change }),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Not saved");
-    },
+    mutationFn: (change: { cause?: DifferenceCause | null; note?: string }) =>
+      sendJson("PATCH", `/api/studies/${studyId}/reference-decisions`, {
+        sourceId: d.sourceId,
+        rater,
+        ...change,
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["evaluation", studyId] }),
-    onError: (e: Error) => toast.error(e.message),
   });
 
   return (

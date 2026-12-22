@@ -1,18 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpen, Check, Copy, Edit2, Plus, Save, Trash2 } from "lucide-react";
+import { DatabaseField } from "@/components/parameters/database-field";
+import { NotLoaded } from "@/components/shared/not-loaded";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -28,295 +25,198 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import {
-  Plus,
-  Edit2,
-  Trash2,
-  Copy,
-  Check,
-  Save,
-  BookOpen,
-} from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { getData, saidBy, sendJson } from "@/lib/client";
 
-const COMMON_DATABASES = [
-  "IEEE Xplore",
-  "ACM Digital Library",
-  "Scopus",
-  "Web of Science",
-  "Springer Link",
-  "Google Scholar",
-  "arXiv",
-  "DBLP",
-  "Other",
-];
-
-interface FormalSource {
-  id?: string;
+interface PlannedSearch {
   name: string;
   type: "ACADEMIC_DATABASE" | "JOURNAL" | "CONFERENCE_PROCEEDINGS";
-  searchString?: string | null;
-  dateRange?: { start?: string; end?: string } | null;
+  searchString: string | null;
+  dateRange: { start?: string; end?: string } | null;
 }
 
-interface SearchStrategyData {
+interface Strategy {
   picoPopulation: string | null;
   picoIntervention: string | null;
   picoComparison: string | null;
   picoOutcome: string | null;
-  formalSources: FormalSource[];
+  formalSources: PlannedSearch[];
 }
+
+const TERMS = [
+  { key: "picoPopulation", label: "Population *", hint: "Autonomous AI agents, LLM-based agents" },
+  { key: "picoIntervention", label: "Intervention *", hint: "Context management, memory" },
+  { key: "picoComparison", label: "Comparison (optional)", hint: "Manual vs. automated handling" },
+  { key: "picoOutcome", label: "Outcome (optional)", hint: "Task completion rate" },
+] as const;
+
+/** Only what is saved, in one form, so that two states can be compared */
+const plain = (s: Strategy): Strategy => ({
+  picoPopulation: s.picoPopulation || null,
+  picoIntervention: s.picoIntervention || null,
+  picoComparison: s.picoComparison || null,
+  picoOutcome: s.picoOutcome || null,
+  formalSources: s.formalSources.map(({ name, type, searchString, dateRange }) => ({
+    name,
+    type,
+    searchString: searchString || null,
+    dateRange:
+      dateRange?.start || dateRange?.end
+        ? { start: dateRange.start || "", end: dateRange.end || "" }
+        : null,
+  })),
+});
 
 interface SearchStrategyEditorProps {
   studyId: string;
+  /** Told whenever there is input that is not saved, or no longer */
+  onUnsaved: (unsaved: boolean) => void;
 }
 
-interface SourceFormData {
-  name: string;
-  type: "ACADEMIC_DATABASE" | "JOURNAL" | "CONFERENCE_PROCEEDINGS";
-  searchString: string;
-  dateRangeStart: string;
-  dateRangeEnd: string;
-}
-
-const emptySourceForm: SourceFormData = {
-  name: "",
-  type: "ACADEMIC_DATABASE",
-  searchString: "",
-  dateRangeStart: "",
-  dateRangeEnd: "",
-};
-
-async function fetchSearchStrategy(studyId: string): Promise<SearchStrategyData> {
-  const response = await fetch(`/api/studies/${studyId}/parameters/search-strategy`);
-  if (!response.ok) throw new Error("Failed to fetch search strategy");
-  const data = await response.json();
-  return data.data;
-}
-
-export function SearchStrategyEditor({ studyId }: SearchStrategyEditorProps) {
-  const queryClient = useQueryClient();
-
-  // PICO state
-  const [population, setPopulation] = useState("");
-  const [intervention, setIntervention] = useState("");
-  const [comparison, setComparison] = useState("");
-  const [outcome, setOutcome] = useState("");
-
-  // Source management state
-  const [sources, setSources] = useState<FormalSource[]>([]);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [sourceForm, setSourceForm] = useState<SourceFormData>(emptySourceForm);
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [isInitialized, setIsInitialized] = useState(false);
-
-  // Fetch data
-  const { data, isLoading } = useQuery({
+/** The plan of the search: its terms after PICO, and the string for each database. */
+export function SearchStrategyEditor({ studyId, onUnsaved }: SearchStrategyEditorProps) {
+  const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["search-strategy", studyId],
-    queryFn: () => fetchSearchStrategy(studyId),
+    queryFn: () => getData<Strategy>(`/api/studies/${studyId}/parameters/search-strategy`),
+    meta: { shown: true },
   });
-
-  // Initialize state when data arrives
-  useEffect(() => {
-    if (data && !isInitialized) {
-      setPopulation(data.picoPopulation || "");
-      setIntervention(data.picoIntervention || "");
-      setComparison(data.picoComparison || "");
-      setOutcome(data.picoOutcome || "");
-      setSources(data.formalSources || []);
-      setIsInitialized(true);
-    }
-  }, [data, isInitialized]);
-
-  // Save mutation
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(
-        `/api/studies/${studyId}/parameters/search-strategy`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            picoPopulation: population || null,
-            picoIntervention: intervention || null,
-            picoComparison: comparison || null,
-            picoOutcome: outcome || null,
-            formalSources: sources.map((s) => ({
-              name: s.name,
-              type: s.type,
-              searchString: s.searchString || null,
-              dateRange:
-                s.dateRange?.start || s.dateRange?.end
-                  ? s.dateRange
-                  : null,
-            })),
-          }),
-        },
-      );
-      if (!response.ok) throw new Error("Failed to save");
-      return response.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["search-strategy", studyId] });
-      queryClient.invalidateQueries({ queryKey: ["parameters", studyId] });
-      if (data?.data?.formalSources) {
-        setSources(data.data.formalSources);
-      }
-    },
-  });
-
-  // Source dialog handlers
-  const openAddDialog = () => {
-    setSourceForm(emptySourceForm);
-    setEditingIndex(null);
-    setDialogOpen(true);
-  };
-
-  const openEditDialog = (index: number) => {
-    const source = sources[index];
-    setSourceForm({
-      name: source.name,
-      type: source.type,
-      searchString: source.searchString || "",
-      dateRangeStart: source.dateRange?.start || "",
-      dateRangeEnd: source.dateRange?.end || "",
-    });
-    setEditingIndex(index);
-    setDialogOpen(true);
-  };
-
-  const handleSaveSource = () => {
-    const newSource: FormalSource = {
-      name: sourceForm.name,
-      type: sourceForm.type,
-      searchString: sourceForm.searchString || null,
-      dateRange:
-        sourceForm.dateRangeStart || sourceForm.dateRangeEnd
-          ? { start: sourceForm.dateRangeStart, end: sourceForm.dateRangeEnd }
-          : null,
-    };
-    if (editingIndex !== null) {
-      const updated = [...sources];
-      updated[editingIndex] = newSource;
-      setSources(updated);
-    } else {
-      setSources([...sources, newSource]);
-    }
-    setDialogOpen(false);
-  };
-
-  const handleDeleteSource = (index: number) => {
-    setSources(sources.filter((_, i) => i !== index));
-  };
-
-  const handleCopy = async (text: string, index: number) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedIndex(index);
-    setTimeout(() => setCopiedIndex(null), 2000);
-  };
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-muted-foreground">
-          Loading search strategy...
-        </CardContent>
-      </Card>
-    );
-  }
+  // Opens once, with what is stored now: data loaded later never replace what was typed
+  const [start, setStart] = useState<Strategy | null>(null);
+  if (!start && data && !isFetching && !error) setStart(plain(data));
 
   return (
     <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="text-base flex items-center gap-2">
-              <BookOpen className="h-4 w-4" />
-              Search Strategy
-            </CardTitle>
-            <p className="text-sm text-muted-foreground mt-1">
-              Define your search approach using the PICO framework and
-              database-specific queries.
-            </p>
-          </div>
+      {start ? (
+        <StrategyForm studyId={studyId} start={start} onUnsaved={onUnsaved} />
+      ) : (
+        <CardContent>
+          <NotLoaded what="search strategy" error={error} onRetry={refetch} />
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+function StrategyForm({
+  studyId,
+  start,
+  onUnsaved,
+}: SearchStrategyEditorProps & { start: Strategy }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState(start);
+  const [stored, setStored] = useState(start);
+  // The search in the dialog: its place in the list, or null for a new one
+  const [editing, setEditing] = useState<{ index: number | null; search: PlannedSearch } | null>(
+    null,
+  );
+  const [copied, setCopied] = useState<number | null>(null);
+  const change = (part: Partial<Strategy>) => setForm((now) => ({ ...now, ...part }));
+
+  const unsaved = JSON.stringify(plain(form)) !== JSON.stringify(stored);
+  useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved]);
+
+  const save = useMutation({
+    meta: { shown: true },
+    mutationFn: async (sent: Strategy) => {
+      await sendJson("PATCH", `/api/studies/${studyId}/parameters/search-strategy`, sent);
+      return sent;
+    },
+    onSuccess: (sent) => {
+      setStored(sent);
+      queryClient.invalidateQueries({ queryKey: ["search-strategy", studyId] });
+    },
+  });
+
+  const keep = ({ index, search }: NonNullable<typeof editing>) => {
+    change({
+      formalSources:
+        index === null
+          ? [...form.formalSources, search]
+          : form.formalSources.map((s, i) => (i === index ? search : s)),
+    });
+    setEditing(null);
+  };
+  const copy = async (text: string, index: number) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(index);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
+  return (
+    <>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+        <div>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BookOpen className="h-4 w-4" />
+            Search Strategy
+          </CardTitle>
+          <CardDescription className="mt-1">
+            Define your search approach using the PICO framework and database-specific queries.
+          </CardDescription>
+        </div>
+        <div className="flex items-center gap-3">
+          {unsaved && !save.isPending && (
+            <span className="text-sm font-medium text-amber-600">Unsaved changes</span>
+          )}
+          {save.isSuccess && !unsaved && (
+            <span className="text-sm text-green-600">Strategy saved.</span>
+          )}
           <Button
-            onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
             size="sm"
+            disabled={save.isPending || !unsaved}
+            onClick={() => save.mutate(plain(form))}
           >
-            <Save className="h-4 w-4 mr-1" />
-            {saveMutation.isPending ? "Saving..." : "Save Strategy"}
+            <Save className="mr-1 h-4 w-4" />
+            {save.isPending ? "Saving..." : "Save Strategy"}
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* PICO Terms */}
+        {save.isError && (
+          <p className="text-sm text-destructive">Not saved. {saidBy(save.error)}</p>
+        )}
         <div>
-          <h4 className="text-sm font-medium mb-3">PICO Terms</h4>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="population">Population *</Label>
-              <Input
-                id="population"
-                value={population}
-                onChange={(e) => setPopulation(e.target.value)}
-                placeholder="e.g., Autonomous AI agents, LLM-based agents"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="intervention">Intervention *</Label>
-              <Input
-                id="intervention"
-                value={intervention}
-                onChange={(e) => setIntervention(e.target.value)}
-                placeholder="e.g., Context management, memory management"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="comparison">
-                Comparison{" "}
-                <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="comparison"
-                value={comparison}
-                onChange={(e) => setComparison(e.target.value)}
-                placeholder="e.g., Manual vs. automated context handling"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="outcome">
-                Outcome{" "}
-                <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="outcome"
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value)}
-                placeholder="e.g., Task completion rate, context utilization"
-              />
-            </div>
+          <h4 className="mb-3 text-sm font-medium">PICO Terms</h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {TERMS.map(({ key, label, hint }) => (
+              <div key={key} className="space-y-1.5">
+                <Label htmlFor={key}>{label}</Label>
+                <Input
+                  id={key}
+                  value={form[key] ?? ""}
+                  onChange={(e) => change({ [key]: e.target.value })}
+                  placeholder={`e.g., ${hint}`}
+                />
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Database Search Definitions */}
         <div>
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-medium">
-              Database Search Definitions
-            </h4>
-            <Button onClick={openAddDialog} variant="outline" size="sm">
-              <Plus className="h-4 w-4 mr-1" />
+          <div className="mb-3 flex items-center justify-between">
+            <h4 className="text-sm font-medium">Database Search Definitions</h4>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setEditing({
+                  index: null,
+                  search: {
+                    name: "",
+                    type: "ACADEMIC_DATABASE",
+                    searchString: null,
+                    dateRange: null,
+                  },
+                })
+              }
+            >
+              <Plus className="mr-1 h-4 w-4" />
               Add Database
             </Button>
           </div>
-
-          {sources.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">
-              No databases defined yet. Add databases and their search strings
-              to plan your search.
+          {form.formalSources.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No databases defined yet. Add databases and their search strings to plan your search.
             </p>
           ) : (
             <Table>
@@ -329,33 +229,35 @@ export function SearchStrategyEditor({ studyId }: SearchStrategyEditorProps) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sources.map((source, index) => (
+                {form.formalSources.map((search, index) => (
                   <TableRow key={index}>
                     <TableCell>
-                      <Badge variant="secondary">{source.name}</Badge>
+                      <Badge variant="secondary">{search.name}</Badge>
                     </TableCell>
-                    <TableCell>
-                      <code className="text-xs bg-muted px-2 py-1 rounded block max-w-[400px] truncate" title={source.searchString || ""}>
-                        {source.searchString || "\u2014"}
-                      </code>
+                    <TableCell className="whitespace-normal">
+                      {search.searchString ? (
+                        <code className="block max-h-24 overflow-y-auto rounded bg-muted px-2 py-1 text-xs break-words">
+                          {search.searchString}
+                        </code>
+                      ) : (
+                        <span className="text-muted-foreground">none yet</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {source.dateRange?.start && source.dateRange?.end
-                        ? `${source.dateRange.start} \u2192 ${source.dateRange.end}`
-                        : source.dateRange?.start || source.dateRange?.end || "\u2014"}
+                      {[search.dateRange?.start, search.dateRange?.end]
+                        .filter(Boolean)
+                        .join(" to ")}
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-1">
-                        {source.searchString && (
+                        {search.searchString && (
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() =>
-                              handleCopy(source.searchString!, index)
-                            }
+                            onClick={() => copy(search.searchString!, index)}
                             title="Copy search string"
                           >
-                            {copiedIndex === index ? (
+                            {copied === index ? (
                               <Check className="h-4 w-4 text-green-500" />
                             ) : (
                               <Copy className="h-4 w-4" />
@@ -365,14 +267,20 @@ export function SearchStrategyEditor({ studyId }: SearchStrategyEditorProps) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => openEditDialog(index)}
+                          title="Edit"
+                          onClick={() => setEditing({ index, search })}
                         >
                           <Edit2 className="h-4 w-4" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleDeleteSource(index)}
+                          title="Remove"
+                          onClick={() =>
+                            change({
+                              formalSources: form.formalSources.filter((_, i) => i !== index),
+                            })
+                          }
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
@@ -384,120 +292,81 @@ export function SearchStrategyEditor({ studyId }: SearchStrategyEditorProps) {
             </Table>
           )}
         </div>
-
-        {/* Add/Edit Source Dialog */}
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {editingIndex !== null
-                  ? "Edit Database Search"
-                  : "Add Database Search"}
-              </DialogTitle>
-              <DialogDescription>
-                Define the search string for a specific database.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 mt-4">
-              <div className="space-y-1.5">
-                <Label>Database</Label>
-                <Select
-                  value={
-                    COMMON_DATABASES.includes(sourceForm.name)
-                      ? sourceForm.name
-                      : "Other"
-                  }
-                  onValueChange={(v) =>
-                    setSourceForm({
-                      ...sourceForm,
-                      name: v === "Other" ? sourceForm.name : v,
-                    })
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select database" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COMMON_DATABASES.map((db) => (
-                      <SelectItem key={db} value={db}>
-                        {db}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {!COMMON_DATABASES.includes(sourceForm.name) && sourceForm.name !== "" && (
-                  <Input
-                    value={sourceForm.name}
-                    onChange={(e) =>
-                      setSourceForm({ ...sourceForm, name: e.target.value })
-                    }
-                    placeholder="Custom database name"
-                    className="mt-2"
-                  />
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <Label>Search String</Label>
-                <Textarea
-                  value={sourceForm.searchString}
-                  onChange={(e) =>
-                    setSourceForm({
-                      ...sourceForm,
-                      searchString: e.target.value,
-                    })
-                  }
-                  placeholder='("context management" OR "memory management") AND ("AI agent" OR "LLM agent")'
-                  rows={4}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label>Date Range From</Label>
-                  <Input
-                    type="month"
-                    value={sourceForm.dateRangeStart}
-                    onChange={(e) =>
-                      setSourceForm({
-                        ...sourceForm,
-                        dateRangeStart: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Date Range To</Label>
-                  <Input
-                    type="month"
-                    value={sourceForm.dateRangeEnd}
-                    onChange={(e) =>
-                      setSourceForm({
-                        ...sourceForm,
-                        dateRangeEnd: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-              </div>
-              <Button
-                onClick={handleSaveSource}
-                disabled={!sourceForm.name}
-                className="w-full"
-              >
-                {editingIndex !== null ? "Update" : "Add"} Database
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {saveMutation.isSuccess && (
-          <p className="text-sm text-green-600">Strategy saved.</p>
-        )}
-        {saveMutation.isError && (
-          <p className="text-sm text-destructive">
-            Failed to save. Please try again.
-          </p>
-        )}
       </CardContent>
-    </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {editing?.index === null ? "Add Database Search" : "Edit Database Search"}
+            </DialogTitle>
+            <DialogDescription>Define the search string for a specific database.</DialogDescription>
+          </DialogHeader>
+          {editing && (
+            <SearchFields
+              search={editing.search}
+              onChange={(part) =>
+                setEditing({ ...editing, search: { ...editing.search, ...part } })
+              }
+            />
+          )}
+          <Button
+            className="w-full"
+            disabled={!editing?.search.name.trim()}
+            onClick={() => editing && keep(editing)}
+          >
+            {editing?.index === null ? "Add" : "Update"} Database
+          </Button>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function SearchFields({
+  search,
+  onChange,
+}: {
+  search: PlannedSearch;
+  onChange: (part: Partial<PlannedSearch>) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <Label htmlFor="search-database">Database</Label>
+        <DatabaseField
+          id="search-database"
+          value={search.name}
+          onChange={(name) => onChange({ name })}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="search-string">Search String</Label>
+        <Textarea
+          id="search-string"
+          value={search.searchString ?? ""}
+          onChange={(e) => onChange({ searchString: e.target.value })}
+          placeholder='("context management" OR "memory management") AND ("AI agent" OR "LLM agent")'
+          rows={4}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        {(["start", "end"] as const).map((end) => (
+          <div key={end} className="space-y-1.5">
+            <Label htmlFor={`search-${end}`}>
+              {end === "start" ? "Date Range From" : "Date Range To"}
+            </Label>
+            <Input
+              id={`search-${end}`}
+              type="month"
+              value={search.dateRange?.[end] ?? ""}
+              onChange={(e) =>
+                onChange({ dateRange: { ...search.dateRange, [end]: e.target.value } })
+              }
+            />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

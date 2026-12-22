@@ -27,6 +27,7 @@ export function PaperTab({ studyId }: { studyId: string }) {
   const { data, error } = useQuery({
     queryKey: ["analysis", studyId, "paper-tables"],
     queryFn: () => getJson<{ tables: ListedTable[] }>(`/api/studies/${studyId}/paper-tables`),
+    meta: { shown: true },
   });
   const save = (query: string) =>
     saveFile(`/api/studies/${studyId}/${query}`).catch((e) =>
@@ -66,7 +67,7 @@ export function PaperTab({ studyId }: { studyId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-8">
-        {error ? (
+        {error && !data ? (
           <p className="text-sm text-red-700">{error.message}</p>
         ) : !data ? (
           <Skeleton className="h-80 w-full" />

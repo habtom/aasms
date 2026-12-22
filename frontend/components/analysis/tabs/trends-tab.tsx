@@ -57,7 +57,7 @@ export function TrendsTab({ studyId, options }: { studyId: string; options: Dime
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error ? (
+        {error && !data ? (
           <p className="text-sm text-red-700">{error.message}</p>
         ) : !data ? (
           <Skeleton className="h-80 w-full" />

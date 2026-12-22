@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { SourceTypeSelector } from "./source-type-selector";
 import { PdfUploadForm } from "./pdf-upload-form";
 import { UrlSourceForm } from "./url-source-form";
 import { SourceMetadataFields } from "./shared/source-metadata-fields";
+import { saidBy, sendForm } from "@/lib/client";
 
 const addSourceSchema = z.object({
   sourceType: z.enum(["pdf", "url", "bulk"]),
@@ -43,6 +44,19 @@ const addSourceSchema = z.object({
 });
 
 type AddSourceInput = z.infer<typeof addSourceSchema>;
+
+const nameOf = (file: File) => file.name.replace(/\.pdf$/i, "");
+
+/** What the python service reads from a PDF; any of it can be missing */
+interface ParsedPdf {
+  title?: string;
+  abstract?: string;
+  venue?: string;
+  doi?: string;
+  publicationDate?: string;
+  authors?: string[];
+}
+const FILLED = ["title", "abstract", "venue", "doi", "publicationDate"] as const;
 
 interface AddSourceFormProps {
   studyId: string;
@@ -86,24 +100,17 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
 
       formData.append("metadata", JSON.stringify(data.formData));
 
-      const response = await fetch(`/api/studies/${studyId}/sources/add`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to add source");
-      }
-
-      return response.json();
+      return sendForm(`/api/studies/${studyId}/sources/add`, formData);
     },
+    meta: { shown: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       onSuccess?.();
     },
   });
 
+  // What the last PDF gave: reading a PDF replaces only that, never what a person typed
+  const filled = useRef<ParsedPdf>({});
   const autofillFromPdf = useCallback(
     async (file: File) => {
       setAutoFillLoading(true);
@@ -111,26 +118,23 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
       try {
         const fd = new FormData();
         fd.append("file", file);
-        const res = await fetch("/api/parse-pdf", {
-          method: "POST",
-          body: fd,
-        });
-        if (!res.ok) {
-          const detail = await res.json().catch(() => ({}));
-          throw new Error(detail.error || "Failed to parse PDF");
+        const payload = await sendForm<{ data?: ParsedPdf }>("/api/parse-pdf", fd);
+        const parsed = payload.data ?? {};
+        const before = filled.current;
+        filled.current = { ...parsed, title: parsed.title || nameOf(file) };
+        for (const field of FILLED) {
+          const now = form.getValues(field) ?? "";
+          if (now === "" || now === before[field] || now === nameOf(file)) {
+            form.setValue(field, filled.current[field] ?? "");
+          }
         }
-        const payload = await res.json();
-        const parsed = payload.data || {};
-
-        form.setValue("title", parsed.title || file.name.replace(".pdf", ""));
-        form.setValue("abstract", parsed.abstract || "");
-        form.setValue("venue", parsed.venue || "");
-        form.setValue("doi", parsed.doi || "");
-        form.setValue("publicationDate", parsed.publicationDate || "");
-        const parsedAuthors: string[] = Array.isArray(parsed.authors) ? parsed.authors : [];
-        setAuthors(parsedAuthors.length ? parsedAuthors : [""]);
-      } catch (err: any) {
-        setAutoFillError(err?.message || "Failed to auto-fill from PDF");
+        setAuthors((now) => {
+          const typed = now.filter((a) => a.trim());
+          const untouched = typed.length === 0 || typed.join() === before.authors?.join();
+          return untouched && parsed.authors?.length ? parsed.authors : now;
+        });
+      } catch (e) {
+        setAutoFillError(saidBy(e));
       } finally {
         setAutoFillLoading(false);
       }
@@ -141,9 +145,7 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
   const handleFileSelect = (file: File | null) => {
     setSelectedFile(file);
     if (file) {
-      if (!form.getValues("title")) {
-        form.setValue("title", file.name.replace(".pdf", ""));
-      }
+      if (!form.getValues("title")) form.setValue("title", nameOf(file));
       autofillFromPdf(file);
     }
   };

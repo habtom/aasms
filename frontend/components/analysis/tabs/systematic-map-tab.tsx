@@ -58,7 +58,7 @@ export function SystematicMapTab({
   const loaded = sides.flatMap(({ query, ...s }) =>
     query.data ? [{ ...s, data: query.data as CrossTabResult }] : [],
   );
-  const failed = sides.find((s) => s.query.error)?.query.error;
+  const failed = sides.find((s) => s.query.error && !s.query.data)?.query.error;
   const same = new Set([choice.rows, choice.left, choice.right]).size < 3;
   const empty = loaded.length > 0 && loaded.every((s) => s.data.grandTotal === 0);
 

@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { sendForm } from "@/lib/client";
 import { uploadSourceSchema, UploadSourceInput } from "@/lib/validations";
 import { Upload, FileText, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -52,18 +53,9 @@ export function PdfUploadForm({ studyId, onSuccess }: PdfUploadFormProps) {
       formData.append("file", data.file);
       formData.append("metadata", JSON.stringify(data.metadata));
 
-      const response = await fetch(`/api/studies/${studyId}/sources/upload`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Upload failed");
-      }
-
-      return response.json();
+      return sendForm(`/api/studies/${studyId}/sources/upload`, formData);
     },
+    meta: { shown: true },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
       onSuccess?.();

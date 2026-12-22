@@ -52,7 +52,7 @@ export default function AnalysisPage() {
   const [countBy, setCountBy] = useState("");
   const [open, setOpen] = useState<{ title: string; sourceIds: string[] } | null>(null);
   const [saving, setSaving] = useState(false);
-  const { study, facets, options, ready, error } = useAnalysisStudy(studyId);
+  const { study, facets, options, ready } = useAnalysisStudy(studyId);
   const recount = useRecount(studyId);
   const show = (title: string, sourceIds: string[]) => setOpen({ title, sourceIds });
   // Until a person chooses, the first facet of the scheme
@@ -98,8 +98,6 @@ export default function AnalysisPage() {
             </Button>
           </div>
         </div>
-        {error && <p className="mb-4 text-sm text-red-700">{error.message}</p>}
-
         <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
           <TabsList className="mb-6 h-auto flex-wrap justify-start">
             {TABS.map(({ key, label, icon: Icon }) => (

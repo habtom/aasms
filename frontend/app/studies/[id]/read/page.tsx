@@ -4,15 +4,16 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenCheck, Loader2, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { BookOpenCheck, Plus, Trash2 } from "lucide-react";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { TwoReviewers } from "@/components/reading/two-reviewers";
+import { getJson, sendJson } from "@/lib/client";
 import { readerName, setReaderName, subscribeReaderName } from "@/lib/reader-name";
 import type { readingOverview } from "@/lib/services/reading/reading-service";
 
@@ -30,37 +31,23 @@ export default function ReadPage() {
   const [typed, setTyped] = useState<string | null>(null);
   const [sample, setSample] = useState("50");
 
-  const { data, isLoading, error } = useQuery<Overview>({
+  const { data, error, refetch } = useQuery({
     queryKey: ["reading", studyId],
-    queryFn: async () => {
-      const res = await fetch(`/api/studies/${studyId}/reading`);
-      if (!res.ok) throw new Error("Failed to load the papers to read");
-      return res.json();
-    },
+    queryFn: () => getJson<Overview>(`/api/studies/${studyId}/reading`),
+    meta: { shown: true },
   });
   const name = (typed ?? (stored || data?.me || "")).trim();
 
   const create = useMutation({
-    mutationFn: async (size: number | null) => {
-      const res = await fetch(`/api/studies/${studyId}/review-sets`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ size }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to make the set");
-    },
+    mutationFn: (size: number | null) =>
+      sendJson("POST", `/api/studies/${studyId}/review-sets`, { size }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["reading", studyId] }),
-    onError: (e: Error) => toast.error(e.message),
   });
 
   const remove = useMutation({
-    mutationFn: async (setId: string) => {
-      const res = await fetch(`/api/studies/${studyId}/review-sets/${setId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to remove the set");
-    },
+    mutationFn: (setId: string) =>
+      sendJson("DELETE", `/api/studies/${studyId}/review-sets/${setId}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["reading", studyId] }),
-    onError: (e: Error) => toast.error(e.message),
   });
 
   const read = (setId: string) => {
@@ -83,10 +70,8 @@ export default function ReadPage() {
           </p>
         </div>
 
-        {isLoading ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        ) : error || !data ? (
-          <p className="text-sm text-red-700">{error?.message ?? "Nothing to show"}</p>
+        {!data ? (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
         ) : (
           <>
             <Card>

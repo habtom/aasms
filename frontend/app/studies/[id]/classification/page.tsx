@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { ClassificationRuns } from "@/components/classification/runs-table";
 import {
   classificationKey,
@@ -14,15 +13,17 @@ import { SchemeHistory } from "@/components/classification/scheme-history";
 import { SchemeList } from "@/components/classification/scheme-list";
 import { SecondPerson } from "@/components/classification/second-person";
 import { StudyLayout } from "@/components/layout/study-layout";
+import { NotLoaded } from "@/components/shared/not-loaded";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 /** From the scheme to the classified papers: set up, run, check, code, compare. */
 export default function ClassificationPage() {
   const studyId = useParams().id as string;
-  const { data, error } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: classificationKey(studyId),
     queryFn: () => loadClassification(studyId),
+    meta: { shown: true },
   });
 
   return (
@@ -39,10 +40,8 @@ export default function ClassificationPage() {
             the words of the paper they go by; you decide what counts.
           </p>
         </div>
-        {error ? (
-          <p className="text-sm text-red-700">{error.message}</p>
-        ) : !data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!data ? (
+          <NotLoaded what="study" error={error} onRetry={refetch} />
         ) : (
           <>
             <SchemeList studyId={studyId} overview={data} />

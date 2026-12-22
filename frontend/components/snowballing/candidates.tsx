@@ -83,6 +83,7 @@ export function Candidates({
         `${url}/candidates?${new URLSearchParams({ state, search, sort, page: String(page) })}`,
       ),
     placeholderData: keepPreviousData,
+    meta: { shown: true },
   });
   const reload = () => queryClient.invalidateQueries({ queryKey: snowballingKey(studyId) });
 
@@ -201,7 +202,7 @@ export function Candidates({
           </span>
         )}
       </div>
-      {error ? (
+      {error && !data ? (
         <p className="text-sm text-red-700">{error.message}</p>
       ) : !data ? (
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
