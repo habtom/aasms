@@ -1,7 +1,11 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { EstimateBody, useScreeningEstimate } from "@/components/screening/screening-estimate";
+import {
+  cannotStart,
+  EstimateBody,
+  useScreeningEstimate,
+} from "@/components/screening/screening-estimate";
 import { useImport } from "@/context/import-context";
 
 /**
@@ -33,7 +37,7 @@ export function ScreeningConfirmCard() {
         </Button>
         <Button
           size="sm"
-          disabled={query.isLoading}
+          disabled={query.isLoading || cannotStart(query)}
           onClick={() => confirmScreening(query.data ?? null)}
         >
           Screen now

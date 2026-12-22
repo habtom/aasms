@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { estimateNotes } from "./screening-estimate";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RequestError } from "@/lib/client";
+import { cannotStart, EstimateBody, estimateNotes } from "./screening-estimate";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 
 function estimate(overrides: Partial<ScreeningEstimate> = {}): ScreeningEstimate {
@@ -78,5 +80,39 @@ describe("estimate notes", () => {
     expect(notes.join(" ")).toMatch(/No earlier run of gpt-5-mini/);
     expect(notes.join(" ")).toMatch(/upper bound/);
     expect(notes.join(" ")).toMatch(/No price known for my-model/);
+  });
+});
+
+describe("before a screening starts", () => {
+  const body = (data?: ScreeningEstimate, error: Error | null = null) =>
+    renderToStaticMarkup(<EstimateBody query={{ isLoading: false, error, data }} />);
+  const asks = {
+    researchQuestions: ["Which agents plan?"],
+    inclusionCriteria: ["It plans", "IC4: It is hybrid"],
+    exclusionCriteria: ["An editorial"],
+  };
+
+  it("shows what every paper is asked, under the names of the results", () => {
+    const html = body(estimate({ asks }));
+    expect(html).toContain("with 1 research question");
+    for (const text of [">I1<", ">It plans<", ">IC4<", ">It is hybrid<", ">E1<"]) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain("No inclusion criterion is saved");
+  });
+
+  it("warns when no inclusion criterion is saved", () => {
+    expect(body(estimate({ asks: { ...asks, inclusionCriteria: [] } }))).toContain(
+      "No inclusion criterion is saved",
+    );
+  });
+
+  it("does not start without criteria, but does without an estimate", () => {
+    const refused = new RequestError("The study has no criteria yet.", 409, {});
+    expect(cannotStart({ error: refused })).toBe(true);
+    expect(body(undefined, refused)).not.toContain("You can still start");
+    const down = new RequestError("The python service did not answer", 502, {});
+    expect(cannotStart({ error: down })).toBe(false);
+    expect(body(undefined, down)).toContain("You can still start");
   });
 });

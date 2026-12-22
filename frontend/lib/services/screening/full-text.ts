@@ -14,6 +14,7 @@ import {
 import type { ScreeningOutcome } from "@/lib/screening-outcome";
 import { reserveRun } from "@/lib/screening-runs";
 import { runInBackground } from "./background-run";
+import { criteriaOf, type StudyCriteria } from "./criteria";
 import { estimateForRecord } from "./estimate";
 import { fullTextCandidates, type FullTextSource } from "./full-text-papers";
 import {
@@ -40,37 +41,13 @@ export class FullTextError extends Error {
   }
 }
 
-export async function criteriaOf(studyId: string) {
-  const study = await prisma.study.findUnique({
-    where: { id: studyId },
-    select: {
-      researchQuestions: { orderBy: { order: "asc" }, select: { question: true } },
-      parameters: {
-        select: {
-          inclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
-          exclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
-        },
-      },
-    },
-  });
-  const criteria = {
-    researchQuestions: study?.researchQuestions.map((rq) => rq.question) ?? [],
-    inclusionCriteria: study?.parameters?.inclusionCriteria.map((c) => c.criterion) ?? [],
-    exclusionCriteria: study?.parameters?.exclusionCriteria.map((c) => c.criterion) ?? [],
-  };
-  if (criteria.inclusionCriteria.length + criteria.exclusionCriteria.length === 0) {
-    throw new FullTextError("The study has no inclusion or exclusion criteria yet.");
-  }
-  return criteria;
-}
-
 const VERDICT = { include: "INCLUDE", exclude: "EXCLUDE", review: "REVIEW" } as const;
 const STATUS = { include: "INCLUDED", exclude: "EXCLUDED", review: "NEEDS_REVIEW" } as const;
 
 /** Asks the models about one paper's text and stores the votes and what they decided. */
 async function screenText(
   source: FullTextSource,
-  criteria: Awaited<ReturnType<typeof criteriaOf>>,
+  criteria: StudyCriteria,
   runId: string,
 ): Promise<{ outcome: ScreeningOutcome; usage: unknown }> {
   await prisma.source.update({

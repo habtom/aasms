@@ -8,8 +8,16 @@ vi.mock("@/lib/services/screening/estimate", async (importOriginal) => ({
   ...mockEstimate,
 }));
 
-import { EstimateError } from "@/lib/services/screening/estimate";
+const mockCriteria = vi.hoisted(() => ({ criteriaOf: vi.fn() }));
+vi.mock("@/lib/services/screening/criteria", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/screening/criteria")>()),
+  ...mockCriteria,
+}));
+
+import { NO_CRITERIA, ScreeningError } from "@/lib/services/screening/criteria";
 import { POST } from "./route";
+
+const asks = { researchQuestions: [], inclusionCriteria: ["It plans"], exclusionCriteria: [] };
 
 const params = { params: Promise.resolve({ id: "study-1" }) };
 
@@ -21,7 +29,18 @@ function request(body: unknown) {
 }
 
 describe("POST /api/studies/[id]/screening-estimate", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCriteria.criteriaOf.mockResolvedValue(asks);
+  });
+
+  it("refuses a study without criteria, with the way out", async () => {
+    mockCriteria.criteriaOf.mockRejectedValue(new ScreeningError(NO_CRITERIA, 409));
+    const refused = await POST(request({ stage: "SCREENING", sourceIds: ["a"] }), params);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain("under Parameters");
+    expect(mockEstimate.estimateScreening).not.toHaveBeenCalled();
+  });
 
   it("estimates the title and abstract screening of the given papers", async () => {
     mockEstimate.estimateScreening.mockResolvedValue({ papers: 2 });
@@ -29,7 +48,8 @@ describe("POST /api/studies/[id]/screening-estimate", () => {
     const response = await POST(request({ stage: "SCREENING", sourceIds: ["a", "b"] }), params);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ papers: 2 });
+    // With the criteria, so that they are seen before the screening starts
+    expect(await response.json()).toEqual({ papers: 2, asks });
     expect(mockEstimate.estimateScreening).toHaveBeenCalledWith("study-1", "SCREENING", ["a", "b"]);
   });
 
@@ -58,7 +78,7 @@ describe("POST /api/studies/[id]/screening-estimate", () => {
 
   it("passes on why there is no estimate", async () => {
     mockEstimate.estimateScreening.mockRejectedValueOnce(
-      new EstimateError("The python service did not answer", 502),
+      new ScreeningError("The python service did not answer", 502),
     );
     const failed = await POST(request({ stage: "FULL_TEXT" }), params);
     expect(failed.status).toBe(502);

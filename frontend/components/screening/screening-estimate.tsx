@@ -11,7 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { sendJson } from "@/lib/client";
+import { RequestError, saidBy, sendJson } from "@/lib/client";
+import { criterionName } from "@/lib/plain-verdict";
+import type { StudyCriteria } from "@/lib/services/screening/criteria";
 import type { EstimateStage, ScreeningEstimate } from "@/lib/services/screening/estimate";
 import { formatMinutes, formatTokens, formatUsd } from "@/lib/services/screening/usage";
 
@@ -102,6 +104,38 @@ const MODE_WORDS: Record<ScreeningEstimate["mode"], string> = {
   all_facets: "all facets in one call",
 };
 
+/** What every paper is asked: the criteria as they are saved, under the names of the results. */
+function Asked({ asks }: { asks: StudyCriteria }) {
+  const named = [
+    ...asks.inclusionCriteria.map((text, i) => criterionName(text, "I", i, 120)),
+    ...asks.exclusionCriteria.map((text, i) => criterionName(text, "E", i, 120)),
+  ];
+  return (
+    <div className="space-y-1.5" data-testid="asked">
+      <p className="text-xs text-muted-foreground">
+        Asked about every paper, as saved under Parameters
+        {asks.researchQuestions.length > 0 &&
+          `, with ${asks.researchQuestions.length} research ${asks.researchQuestions.length === 1 ? "question" : "questions"}`}
+        :
+      </p>
+      <dl className="max-h-32 space-y-1 overflow-y-auto rounded-md border px-3 py-2 text-xs">
+        {named.map(({ label, text }) => (
+          <div key={label + text} className="flex gap-2">
+            <dt className="w-7 shrink-0 font-medium">{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {asks.inclusionCriteria.length === 0 && (
+        <p className="flex items-start gap-2 text-xs text-amber-700">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+          No inclusion criterion is saved: every paper that is not excluded would be kept.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Cost and time of a screening before it runs, by model. */
 export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
   const cost = estimate.cost_usd;
@@ -113,6 +147,7 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
         {MODE_WORDS[estimate.mode]}
         {estimate.voting ? ", every model votes" : ", one model"})
       </p>
+      {estimate.asks && <Asked asks={estimate.asks} />}
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-md border p-3">
           <p className="text-xs text-muted-foreground">Cost</p>
@@ -178,8 +213,16 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
   );
 }
 
+/** Whether the server refuses the screening itself, for example because the study has no criteria */
+export const cannotStart = ({ error }: { error: Error | null }) =>
+  error instanceof RequestError && error.status === 409;
+
 /** The estimate, or why there is none; while it loads, a spinner. */
-export function EstimateBody({ query }: { query: ReturnType<typeof useScreeningEstimate> }) {
+export function EstimateBody({
+  query,
+}: {
+  query: Pick<ReturnType<typeof useScreeningEstimate>, "isLoading" | "error" | "data">;
+}) {
   if (query.isLoading) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -192,7 +235,9 @@ export function EstimateBody({ query }: { query: ReturnType<typeof useScreeningE
     return (
       <p className="flex items-start gap-2 text-sm text-amber-700">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        No estimate: {query.error?.message ?? "no answer"}. You can still start.
+        {cannotStart(query)
+          ? query.error?.message
+          : `No estimate: ${saidBy(query.error)} You can still start.`}
       </p>
     );
   }
@@ -236,7 +281,7 @@ export function ConfirmScreeningDialog({
             Cancel
           </Button>
           <Button
-            disabled={query.isLoading}
+            disabled={query.isLoading || cannotStart(query)}
             onClick={() => {
               onOpenChange(false);
               onConfirm(query.data ?? null);

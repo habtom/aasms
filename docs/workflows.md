@@ -53,7 +53,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Import URL/webpage | URL form with web scraping + metadata | ✅ | `/studies/[id]/sources/add` → URL |
 | Chrome extension import | Browser extension for 6 academic sites | ✅ | Chrome extension popup |
 | Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
-| Cost and time before each run | Estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, full texts, classification |
+| Criteria, cost and time before each run | The criteria as they are saved, and an estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, full texts, classification |
 | AI screening (inclusion/exclusion) | LLM evaluates per criterion with confidence | ✅ | Source detail → Analysis panel |
 | Multi-LLM voting | Yes, no or unclear from Claude, OpenAI and Gemini on every criterion; more than half decide, and a criterion left open sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
 | Evidence for every vote | The words of the paper each vote rests on, looked up in the title and abstract, marked there, and flagged when they are not in the text | ✅ | Source detail → Abstract, Analysis panel |

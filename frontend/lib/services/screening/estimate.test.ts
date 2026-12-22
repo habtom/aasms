@@ -12,7 +12,7 @@ vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 const mockVersion = vi.hoisted(() => ({ fetchScreeningConfig: vi.fn() }));
 vi.mock("@/lib/app-version", () => mockVersion);
 
-import { EstimateError, estimateScreening, historyFromRuns, papersForEstimate } from "./estimate";
+import { estimateScreening, historyFromRuns, papersForEstimate } from "./estimate";
 
 const config: ScreeningConfig = {
   version: { commit: "abc1234", committedAt: null, localChanges: false },
@@ -145,5 +145,49 @@ describe("papers for the estimate", () => {
     expect(papers[0]).toMatchObject({ title: "With PDF", has_pdf: true, text_chars: null });
     // Neither is read yet: both count as the longest text
     expect(papers[1]).toMatchObject({ title: "Web page", has_pdf: true, text_chars: null });
+  });
+});
+
+describe("estimateScreening", () => {
+  const criteria = (...inclusion: string[]) => ({
+    researchQuestions: [{ question: "Which agents plan?" }],
+    parameters: {
+      inclusionCriteria: inclusion.map((criterion) => ({ criterion })),
+      exclusionCriteria: [],
+    },
+  });
+  const service = vi.fn(async (..._args: [string, RequestInit]) => Response.json({ papers: 1 }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("fetch", service);
+    mockVersion.fetchScreeningConfig.mockResolvedValue(config);
+    mockPrisma.source.findMany.mockResolvedValue([]);
+    mockPrisma.screeningRun.findMany.mockResolvedValue([]);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("counts the prompts with the study's own criteria", async () => {
+    mockPrisma.study.findUnique.mockResolvedValue(criteria("It plans"));
+    expect(await estimateScreening("study-1", "SCREENING", ["s1"])).toEqual({ papers: 1 });
+    expect(JSON.parse(service.mock.calls[0][1].body as string)).toMatchObject({
+      research_questions: ["Which agents plan?"],
+      inclusion_criteria: ["It plans"],
+      exclusion_criteria: [],
+    });
+  });
+
+  it("has nothing to estimate without criteria, or without the python service", async () => {
+    mockPrisma.study.findUnique.mockResolvedValue(criteria());
+    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("no inclusion or exclusion criteria yet"),
+    });
+    mockPrisma.study.findUnique.mockResolvedValue(criteria("It plans"));
+    mockVersion.fetchScreeningConfig.mockResolvedValue(null);
+    await expect(estimateScreening("study-1", "SCREENING", ["s1"])).rejects.toMatchObject({
+      status: 502,
+    });
+    expect(service).not.toHaveBeenCalled();
   });
 });

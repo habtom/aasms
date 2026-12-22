@@ -11,6 +11,7 @@ import {
   finishRunRecord,
   startRunRecord,
 } from "@/lib/services/screening/run-record";
+import { NO_CRITERIA } from "@/lib/services/screening/criteria";
 import { estimateForRecord } from "@/lib/services/screening/estimate";
 import { addUsage, type ModelUsage } from "@/lib/services/screening/usage";
 import {
@@ -77,6 +78,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       firstSource.study.parameters?.inclusionCriteria.map((ic) => ic.criterion) || [];
     const exclusion_criteria =
       firstSource.study.parameters?.exclusionCriteria.map((ic) => ic.criterion) || [];
+    if (inclusion_criteria.length + exclusion_criteria.length === 0) {
+      return NextResponse.json({ error: NO_CRITERIA }, { status: 409 });
+    }
 
     // Map to Python payload
     // We map existing Ids to the index implicitly by order?

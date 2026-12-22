@@ -50,6 +50,9 @@ test.describe.serial("Calibration", () => {
     await expect(page.getByText(/Screen their titles and abstracts now/)).toBeVisible({
       timeout: 30_000,
     });
+    // The criterion as it was saved, to be seen before anything is spent
+    await expect(page.getByTestId("asked")).toContainText("I1");
+    await expect(page.getByTestId("asked")).toContainText('an agent that "plans" tasks');
     await page.getByRole("button", { name: "Screen now" }).click();
     await expect(page.getByText("Import Complete!")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("outcome-kept")).toContainText("4");

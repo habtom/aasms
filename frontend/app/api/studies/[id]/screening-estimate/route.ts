@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { EstimateError, estimateScreening } from "@/lib/services/screening/estimate";
+import { failure } from "@/lib/api-utils/failure";
+import { criteriaOf } from "@/lib/services/screening/criteria";
+import { estimateScreening } from "@/lib/services/screening/estimate";
 
 /**
  * What screening papers of this study should cost and how long it should take,
@@ -29,13 +31,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: "No source IDs provided" }, { status: 400 });
     }
 
+    // First what is asked: without criteria there is nothing to estimate, and nothing to start
+    const asks = await criteriaOf(studyId);
     const estimate = await estimateScreening(studyId, stage, sourceIds);
-    return NextResponse.json(estimate);
+    return NextResponse.json({ ...estimate, asks });
   } catch (error) {
-    if (error instanceof EstimateError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    console.error("Error estimating a screening:", error);
-    return NextResponse.json({ error: "Failed to estimate the screening" }, { status: 500 });
+    return failure(error, "Failed to estimate the screening");
   }
 }

@@ -212,13 +212,7 @@ export function RunPanel({
                 </p>
                 {planned > 0 && estimate.data?.estimate && (
                   <EstimateBody
-                    query={
-                      {
-                        isLoading: false,
-                        error: null,
-                        data: estimate.data.estimate,
-                      } as Parameters<typeof EstimateBody>[0]["query"]
-                    }
+                    query={{ isLoading: false, error: null, data: estimate.data.estimate }}
                   />
                 )}
                 <Button className="w-full" disabled={planned === 0 || starting} onClick={start}>

@@ -107,6 +107,18 @@ describe("POST /api/studies/[id]/import/stream", () => {
     mockPersistence.saveScreeningResult.mockResolvedValue(undefined);
   });
 
+  it("does not screen a study without criteria", async () => {
+    const none = { parameters: null, researchQuestions: [] };
+    mockPrisma.source.findMany.mockResolvedValue([{ ...sourceA, study: none }]);
+    const service = vi.fn();
+    vi.stubGlobal("fetch", service);
+    const response = await POST(makeRequest(["s1"]), routeParams);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toContain("no inclusion or exclusion criteria yet");
+    expect(service).not.toHaveBeenCalled();
+    expect(mockRunRecord.startRunRecord).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });

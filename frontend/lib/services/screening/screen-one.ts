@@ -3,7 +3,7 @@ import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/scree
 import { askPythonService } from "@/lib/api-utils/source-preparation";
 import { publicationYear } from "@/lib/publication-year";
 import type { ScreeningOutcome } from "@/lib/screening-outcome";
-import { criteriaOf } from "./full-text";
+import { criteriaOf } from "./criteria";
 import { countRunOutcome, currentSetup, finishRunRecord, startRunRecord } from "./run-record";
 import { addUsage } from "./usage";
 

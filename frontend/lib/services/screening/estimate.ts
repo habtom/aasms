@@ -5,6 +5,7 @@ import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { parseUsage, type ModelPrice } from "@/lib/services/screening/usage";
 import { publicationYear } from "@/lib/publication-year";
 import { hasText } from "@/lib/source-groups";
+import { criteriaOf, ScreeningError, type StudyCriteria } from "./criteria";
 import { fullTextCandidates } from "./full-text-papers";
 
 /**
@@ -63,6 +64,8 @@ export interface ScreeningEstimate {
   prices_as_of: string;
   test_mode: boolean;
   reasoning_effort: string | null;
+  /** What the models are asked about every paper; not kept with the run, which has it anyway */
+  asks?: StudyCriteria;
 }
 
 export interface EstimatePaper {
@@ -176,37 +179,6 @@ export async function papersForEstimate(
   });
 }
 
-/** The research questions and criteria, in the order the screening sends them. */
-async function studyCriteria(studyId: string) {
-  const study = await prisma.study.findUnique({
-    where: { id: studyId },
-    select: {
-      researchQuestions: { orderBy: { order: "asc" }, select: { question: true } },
-      parameters: {
-        select: {
-          inclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
-          exclusionCriteria: { orderBy: { order: "asc" }, select: { criterion: true } },
-        },
-      },
-    },
-  });
-  if (!study) return null;
-  return {
-    research_questions: study.researchQuestions.map((rq) => rq.question),
-    inclusion_criteria: study.parameters?.inclusionCriteria.map((c) => c.criterion) ?? [],
-    exclusion_criteria: study.parameters?.exclusionCriteria.map((c) => c.criterion) ?? [],
-  };
-}
-
-export class EstimateError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
 /**
  * The estimate for screening these papers of a study now. Without source ids, the
  * full-text stage takes every paper that waits for it and whose text is there.
@@ -216,14 +188,12 @@ export async function estimateScreening(
   stage: EstimateStage,
   sourceIds?: string[],
 ): Promise<ScreeningEstimate> {
-  const criteria = await studyCriteria(studyId);
-  if (!criteria) throw new EstimateError("Study not found", 404);
-
+  const criteria = await criteriaOf(studyId);
   const [papers, config] = await Promise.all([
     papersForEstimate(studyId, stage, sourceIds),
     fetchScreeningConfig(),
   ]);
-  if (!config) throw new EstimateError("The python service did not answer", 502);
+  if (!config) throw new ScreeningError("The python service did not answer", 502);
 
   const runs = await prisma.screeningRun.findMany({
     where: { stage, status: "FINISHED" },
@@ -249,13 +219,15 @@ export async function estimateScreening(
     body: JSON.stringify({
       stage: stage === "FULL_TEXT" ? "full_text" : "screening",
       papers,
-      ...criteria,
+      research_questions: criteria.researchQuestions,
+      inclusion_criteria: criteria.inclusionCriteria,
+      exclusion_criteria: criteria.exclusionCriteria,
       measured: history.measured,
       measured_seconds_per_paper: history.secondsPerPaper,
     }),
   });
   if (!response.ok) {
-    throw new EstimateError(`The python service could not estimate (${response.status})`, 502);
+    throw new ScreeningError(`The python service could not estimate (${response.status})`, 502);
   }
   return (await response.json()) as ScreeningEstimate;
 }
