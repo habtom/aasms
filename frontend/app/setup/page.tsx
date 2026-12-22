@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +29,7 @@ interface ModelTest {
 
 const ICON: Record<CheckStatus, React.ReactNode> = {
   ok: <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />,
+  note: <Info className="h-5 w-5 text-muted-foreground shrink-0" />,
   warn: <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />,
   error: <XCircle className="h-5 w-5 text-red-600 shrink-0" />,
 };
@@ -66,7 +67,8 @@ export default function SetupPage() {
     }
   };
 
-  const problems = data?.checks.filter((c) => c.status !== "ok").length ?? 0;
+  const problems =
+    data?.checks.filter((c) => c.status === "warn" || c.status === "error").length ?? 0;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -101,7 +103,17 @@ export default function SetupPage() {
                 <div className="text-sm">
                   <p className="font-medium">{check.title}</p>
                   <p className="text-muted-foreground">{check.detail}</p>
-                  {check.fix && <p className="text-amber-800 dark:text-amber-300">{check.fix}</p>}
+                  {check.fix && (
+                    <p
+                      className={
+                        check.status === "note"
+                          ? "text-muted-foreground"
+                          : "text-amber-800 dark:text-amber-300"
+                      }
+                    >
+                      {check.fix}
+                    </p>
+                  )}
                 </div>
               </div>
             ))}

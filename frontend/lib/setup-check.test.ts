@@ -90,6 +90,8 @@ describe("checks from the python service", () => {
     expect(model.fix).toMatch(/MODEL_PRICES/);
     expect(byId(checks, "keys").status).toBe("warn");
     expect(byId(checks, "pdf").fix).toMatch(/OA_CONTACT_EMAIL/);
+    // Optional, so it does not count as something to look at
+    expect(byId(checks, "pdf").status).toBe("note");
   });
 
   it("fails without keys or without the service, and flags test mode", () => {

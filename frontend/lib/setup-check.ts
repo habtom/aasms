@@ -12,7 +12,8 @@ import { PYTHON_SERVICE_URL } from "@/lib/python-service";
  * separate (POST /api/setup-check/models), because it costs a little.
  */
 
-export type CheckStatus = "ok" | "warn" | "error";
+/** note: optional, and nothing the screening depends on */
+export type CheckStatus = "ok" | "note" | "warn" | "error";
 
 export interface Check {
   id: string;
@@ -228,14 +229,15 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
   checks.push({
     id: "pdf",
     title: "Open-access PDFs",
-    status: report.pdf_retrieval.contact_email ? "ok" : "warn",
+    status: report.pdf_retrieval.contact_email ? "ok" : "note",
     detail: report.pdf_retrieval.contact_email
       ? "Contact email set for Unpaywall and OpenAlex." +
         (report.pdf_retrieval.semantic_scholar ? " Semantic Scholar key set." : "")
-      : "No contact email, so Unpaywall cannot be asked for open-access PDFs.",
+      : "No contact email, so Unpaywall cannot be asked for open-access PDFs. Optional: the " +
+        "title and abstract screening does not need it.",
     fix: report.pdf_retrieval.contact_email
       ? undefined
-      : "Set OA_CONTACT_EMAIL in python-service/.env.",
+      : "To fetch PDFs later, set OA_CONTACT_EMAIL in python-service/.env.",
   });
   return checks;
 }
