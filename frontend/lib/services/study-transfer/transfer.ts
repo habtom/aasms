@@ -193,6 +193,32 @@ export interface ParsedExport {
   files: FileEntry[];
 }
 
+/**
+ * The results of a classification that was exported before the app kept them: one per paper
+ * and facet, from the rows that hold its categories. The database migration that brought
+ * the results does the same for the studies that are here.
+ */
+function resultsBefore(classifications: Row[]): Row[] {
+  const groups = new Map<string, Row[]>();
+  for (const row of classifications) {
+    const key = `${row.analysisId} ${row.facetId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()].map((group) => {
+    const manual = group.filter((row) => row.isManualOverride);
+    return {
+      id: randomUUID(),
+      analysisId: group[0].analysisId,
+      facetId: group[0].facetId,
+      outcome: group.some((row) => row.categoryId || row.value) ? "ASSIGNED" : "UNCLEAR",
+      reasoning: group.find((row) => row.reasoning)?.reasoning ?? null,
+      confidence: group.reduce((sum, row) => sum + Number(row.confidence), 0) / group.length,
+      isManual: manual.length > 0,
+      checkedAt: manual[0]?.createdAt ?? null,
+    };
+  });
+}
+
 /** Opens an export and reads its manifest, rows and list of files. */
 export async function readExport(buffer: Buffer | Uint8Array): Promise<ParsedExport> {
   let zip: JSZip;
@@ -235,6 +261,9 @@ export async function readExport(buffer: Buffer | Uint8Array): Promise<ParsedExp
       }
     }
     rows.set(table.model, parsed);
+  }
+  if (!zip.file("data/FacetResult.jsonl")) {
+    rows.set("FacetResult", resultsBefore(rows.get("Classification")!));
   }
 
   const filesText = await zip.file("files.json")?.async("string");

@@ -274,6 +274,40 @@ describe("study import", () => {
     await expect(importStudy(zip, { asCopy: true })).resolves.toBeDefined();
   });
 
+  it("gives the classification of an older export its results, which it did not have", async () => {
+    const zip = await JSZip.loadAsync(await exportedZip());
+    zip.remove("data/FacetResult.jsonl");
+    const both = { analysisId: A, facetId: F, createdAt: "2026-12-21T00:00:00.000Z" };
+    const open = { analysisId: A, facetId: id(20) };
+    const rows = [
+      { id: C, ...both, categoryId: FC, value: null, confidence: 0.6, reasoning: "why" },
+      { id: id(21), ...both, categoryId: FC, value: null, confidence: 1, isManualOverride: true },
+      { id: id(22), ...open, categoryId: null, value: null, confidence: 0.5 },
+    ];
+    zip.file("data/Classification.jsonl", rows.map((r) => JSON.stringify(r)).join("\n"));
+    const facets = [row("Facet", { id: F, studyId: S }), row("Facet", { id: id(20), studyId: S })];
+    zip.file("data/Facet.jsonl", facets.map((f) => JSON.stringify(f)).join("\n"));
+
+    await importStudy(await zip.generateAsync({ type: "nodebuffer" }), { asCopy: false });
+    expect(createdRows("FacetResult")).toMatchObject([
+      {
+        analysisId: A,
+        facetId: F,
+        outcome: "ASSIGNED",
+        confidence: 0.8,
+        reasoning: "why",
+        isManual: true,
+        checkedAt: both.createdAt,
+      },
+      { facetId: id(20), outcome: "UNCLEAR", confidence: 0.5, isManual: false, checkedAt: null },
+    ]);
+
+    // An export of now brings its own, also when there are none
+    db.created = [];
+    await importStudy(await exportedZip(), { asCopy: true });
+    expect(createdRows("FacetResult")).toEqual([]);
+  });
+
   it("refuses an export of a newer schema", async () => {
     db.migrations = ["20261221000000_init"];
     await expect(importStudy(zip, { asCopy: false })).rejects.toThrow(/newer version of AASMS/);
