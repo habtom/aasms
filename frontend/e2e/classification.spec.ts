@@ -104,6 +104,7 @@ test.describe("Classification", () => {
     }
     await expect(page.getByText("All 2 papers are classified")).toBeVisible();
     await page.getByRole("link", { name: "Done" }).click();
-    await expect(page.getByRole("row", { name: /Contribution/ })).toContainText("2");
+    // The table of the runs below names the facets too
+    await expect(page.getByRole("row", { name: /^Contribution/ })).toContainText("2 (100%)");
   });
 });
