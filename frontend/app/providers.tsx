@@ -16,7 +16,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <ImportProvider>
         {children}
         <ReactQueryDevtools initialIsOpen={false} />
-        <Toaster />
+        {/* Away from the corner in which an import shows its progress and asks its question */}
+        <Toaster position="top-center" />
       </ImportProvider>
     </QueryClientProvider>
   );
