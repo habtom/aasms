@@ -33,3 +33,27 @@ def test_settings_load_from_a_foreign_working_directory(tmp_path):
     env_file, database_url = result.stdout.strip().splitlines()
     assert env_file == str(SERVICE_ROOT / ".env")
     assert database_url
+
+
+def test_blanks_and_lines_without_a_value_do_no_harm(monkeypatch):
+    from src.core import config
+
+    for name, value in {
+        "OPENAI_API_KEY": " sk-1 ",
+        "CLAUDE_MODEL": " claude-other",
+        "OPENAI_SMALL_MODEL": "",
+        "LLM_PROVIDER": " ",
+        "SCREENING_CONCURRENCY": "",
+        # Nothing on purpose: the model's own default
+        "GEMINI_THINKING_LEVEL": "",
+    }.items():
+        monkeypatch.setenv(name, value)
+    found = config.Settings(database_url="postgresql://x", _env_file=None)
+    assert (found.openai_api_key, found.claude_model) == ("sk-1", "claude-other")
+    defaults = config.Settings.model_fields
+    assert found.openai_small_model == defaults["openai_small_model"].default
+    assert (found.llm_provider, found.screening_concurrency) == ("auto", 5)
+    assert found.gemini_thinking_level == ""
+    # Known as the user's own choice, or not
+    assert "claude_model" in found.model_fields_set
+    assert "openai_small_model" not in found.model_fields_set

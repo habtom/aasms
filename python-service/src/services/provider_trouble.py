@@ -18,7 +18,7 @@ import anthropic
 import httpx
 import openai
 
-from src.core.provider_names import KEY_SETTINGS, PROVIDER_NAMES, setting_of
+from src.core.provider_names import KEY_SETTINGS, PROVIDER_NAMES, replace_models
 
 # A run gives up after so many papers in a row that a provider did not answer
 GIVE_UP_AFTER = 5
@@ -130,8 +130,8 @@ def trouble_of(provider: str, model: str, error: BaseException) -> ProviderTroub
     messages = {
         "key": f"{name} does not accept the key. Check {KEY_SETTINGS.get(provider, 'the key')} "
         f"{restart}{said}",
-        "model": f"{name} does not offer {model} to your account, or no longer. Name another "
-        f"model{f' as {s}' if (s := setting_of(provider, model)) else ''} {restart}{said}",
+        "model": f"{name} does not offer {model} to your account, or no longer. "
+        f"{replace_models([(provider, model)])}{said}",
         "credit": f"{name} answers no more: the account has no credit left, or it has reached a "
         f"spending limit. Add credit or raise the limit, then go on.{said}",
         "quota": f"{name} answers no more: a quota of the key's project is used up. A project "

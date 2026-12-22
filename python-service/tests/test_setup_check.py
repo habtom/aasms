@@ -61,9 +61,9 @@ async def test_the_report_says_which_model_is_switched_off(monkeypatch):
     report = await setup_check.setup_report()
 
     openai, gemini = report["models"]
-    assert (openai["offered"], openai["setting"]) == (False, "OPENAI_SMALL_MODEL")
+    assert openai["offered"] is False and "OPENAI_SMALL_MODEL" in openai["advice"]
     assert gemini["offered"] is True
-    assert report["classification_models"] == [{**LARGER, "offered": None, "setting": None}]
+    assert report["classification_models"] == [{**LARGER, "offered": None, "advice": None}]
 
 
 GOOD = {

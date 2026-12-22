@@ -85,7 +85,7 @@ async def test_a_provider_that_gives_no_answer_stops_nothing(monkeypatch):
     assert await model_offers.switched_off(models) is None
 
 
-def _estimate(path, monkeypatch, gone=()):
+def _estimate(path, monkeypatch, gone=(), in_env=False):
     async def ask(provider, model):
         return model not in gone
 
@@ -94,6 +94,8 @@ def _estimate(path, monkeypatch, gone=()):
     config = {"mode": "per_criterion", "voting": True, "test_mode": False}
     monkeypatch.setattr(settings, "openai_small_model", "gpt-5-mini")
     monkeypatch.setattr(settings, "openai_model", "gpt-large")
+    named = {"openai_small_model", "openai_model"} if in_env else set()
+    monkeypatch.setattr(settings, "__pydantic_fields_set__", named)
     monkeypatch.setattr(
         "src.services.screening_estimate.screening_config",
         lambda: {**config, "models": [{**entry, "model": "gpt-5-mini"}]},
@@ -120,6 +122,9 @@ def test_no_run_with_a_model_that_was_switched_off(monkeypatch, path, model, set
     said = refused.json()["detail"]
     assert said.startswith(f"OpenAI does not offer {model} to your account, or no longer.")
     assert f"Name another model as {setting} in python-service/.env" in said
+    # A line of an earlier version stands in the way of the new default
+    said = _estimate(path, monkeypatch, gone=(model,), in_env=True).json()["detail"]
+    assert f"Delete the line {setting} in python-service/.env" in said
 
 
 def test_the_made_up_models_of_the_test_mode_are_not_looked_up(monkeypatch):

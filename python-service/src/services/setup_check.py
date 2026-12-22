@@ -14,7 +14,7 @@ from src.core.config import settings
 from src.core.llm_provider import available_providers, voting_available
 from src.core.pricing import PRICES_AS_OF
 from src.core.prompts import build_per_criterion_prompt
-from src.core.provider_names import PROVIDER_NAMES, setting_of
+from src.core.provider_names import PROVIDER_NAMES, replace_models
 from src.core.rate_limiter import limits_with_sources
 from src.core.usage import measure_usage
 from src.core.version import classification_config, code_version, screening_config
@@ -58,13 +58,11 @@ def model_limits(provider: str, model: str) -> dict[str, Any] | None:
 
 
 async def _named(entry: dict[str, Any]) -> dict[str, Any]:
-    """A model with whether its provider still offers it, and the setting that names it."""
+    """A model with whether its provider still offers it, and what to do if not."""
     provider, model = entry["provider"], entry["model"]
-    return {
-        **entry,
-        "offered": await offered(provider, model),
-        "setting": setting_of(provider, model),
-    }
+    there = await offered(provider, model)
+    advice = replace_models([(provider, model)]) if there is False else None
+    return {**entry, "offered": there, "advice": advice}
 
 
 async def setup_report() -> dict[str, Any]:

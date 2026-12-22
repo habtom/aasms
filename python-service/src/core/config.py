@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve .env against the service root so settings load regardless of the
@@ -53,9 +53,9 @@ class Settings(BaseSettings):
     # {"model-id": [input, output]} in USD per million tokens
     model_prices: str = ""
 
-    # Rate limits this service keeps to, per minute: requests (RPM) and tokens (TPM),
-    # where each call counts its prompt and its reply cap. Unset, a provider's limit is
-    # the one it reports for your account (OpenAI and Anthropic, with RATE_LIMITS_AUTO;
+    # Rate limits this service keeps to, per minute: requests (RPM) and tokens (TPM), counted
+    # as each provider counts them (rate_limiter.py). Unset, a provider's limit is the one it
+    # reports for your account (OpenAI and Anthropic, with RATE_LIMITS_AUTO;
     # 90% of it), else the default in src/core/rate_limiter.py.
     openai_rpm: int | None = None
     openai_tpm: int | None = None
@@ -110,6 +110,17 @@ class Settings(BaseSettings):
     # What the fake models of the test mode answer: "yes" to everything, or "varied", made-up
     # answers that differ by paper, question and model, for trying the app out without keys
     e2e_test_answers: str = "yes"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tidy(cls, data):
+        """A blank pasted along with a key does no harm, and a setting without a value
+        (OPENAI_SMALL_MODEL=) keeps its default, as if the line were not there. Only the
+        thinking level may be nothing on purpose."""
+        if not isinstance(data, dict):
+            return data
+        tidy = {k: v.strip() if isinstance(v, str) else v for k, v in data.items()}
+        return {k: v for k, v in tidy.items() if v != "" or k == "gemini_thinking_level"}
 
     @field_validator(
         "openai_rpm",

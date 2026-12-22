@@ -15,7 +15,7 @@ from typing import Any
 import anthropic
 import openai
 
-from src.core.provider_names import PROVIDER_NAMES, setting_of
+from src.core.provider_names import PROVIDER_NAMES, replace_models
 from src.services.llm_client import (
     _gemini_threads,
     _get_anthropic_client,
@@ -95,9 +95,5 @@ async def switched_off(models: list[dict[str, Any]]) -> str | None:
         "to your account, or no longer."
         for m in gone
     ]
-    names = [n for m in gone if (n := setting_of(m["provider"], m["model"]))]
-    where = f" as {' and '.join(names)}" if names else ""
-    return (
-        f"{' '.join(said)} Every vote of it would fail. Name another model{where} in "
-        "python-service/.env and start the app again."
-    )
+    advice = replace_models([(m["provider"], m["model"]) for m in gone])
+    return f"{' '.join(said)} Every vote of it would fail. {advice}"

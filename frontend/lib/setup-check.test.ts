@@ -68,25 +68,26 @@ describe("checks from the python service", () => {
     expect(byId(checks, "keys").detail).toMatch(/majority decides/);
   });
 
-  it("fails when a provider has switched a model off, and names the setting to change", () => {
-    const gone = { ...report().models[0], offered: false, setting: "OPENAI_SMALL_MODEL" };
+  it("fails when a provider has switched a model off, and says what to do", () => {
+    const advice = "Delete the line OPENAI_SMALL_MODEL in python-service/.env.";
+    const gone = { ...report().models[0], offered: false, advice };
     const larger = [
-      { provider: "claude", model: "claude-large", offered: true, setting: "CLAUDE_MODEL" },
-      { provider: "openai", model: "gpt-large", offered: false, setting: "OPENAI_MODEL" },
+      { provider: "claude", model: "claude-large", offered: true, advice: null },
+      { provider: "openai", model: "gpt-large", offered: false, advice: "Delete OPENAI_MODEL." },
     ];
     const checks = serviceChecks(report({ models: [gone], classification_models: larger }));
     expect(byId(checks, "model-openai")).toMatchObject({
       status: "error",
       detail: expect.stringContaining("does not offer this model to your account"),
-      fix: "Name another model as OPENAI_SMALL_MODEL in python-service/.env, then start the app again.",
+      fix: advice,
     });
     expect(byId(checks, "classification-models")).toMatchObject({
       status: "error",
       detail: "Not offered to your account, or no longer: gpt-large.",
-      fix: expect.stringContaining("OPENAI_MODEL"),
+      fix: "Delete OPENAI_MODEL.",
     });
     // All there, or not to be told: nothing to do
-    const there = larger.map((m) => ({ ...m, offered: m.offered || null }));
+    const there = larger.map((m) => ({ ...m, offered: m.offered || null, advice: null }));
     const fine = serviceChecks(report({ classification_models: there }));
     expect(byId(fine, "classification-models")).toMatchObject({
       status: "ok",

@@ -43,8 +43,8 @@ export interface ServiceModel {
   preview: boolean;
   /** Whether the provider offers the model to this account; null when it cannot be told */
   offered?: boolean | null;
-  /** The setting in .env that names it */
-  setting?: string | null;
+  /** What to do about it when it is not offered */
+  advice?: string | null;
 }
 
 /** What the python service reports at GET /api/setup-check. */
@@ -56,7 +56,7 @@ export interface ServiceReport {
   test_mode: boolean;
   models: ServiceModel[];
   /** The larger ones, which classify and help with the coding */
-  classification_models?: Pick<ServiceModel, "provider" | "model" | "offered" | "setting">[];
+  classification_models?: Pick<ServiceModel, "provider" | "model" | "offered" | "advice">[];
   keys: { anthropic: boolean; openai: boolean; google: boolean };
   providers: string[];
   concurrency: number;
@@ -150,16 +150,11 @@ const GOOGLE_NEEDS_BILLING =
   "Google does not say what a key may use. One without billing answers only a few calls a day, " +
   "so link a billing account to its project before the first screening.";
 
-type NamedModel = Pick<ServiceModel, "provider" | "model" | "offered" | "setting">;
+type NamedModel = Pick<ServiceModel, "provider" | "model" | "offered" | "advice">;
 
-/** What to do about models that their providers have switched off; undefined when all are there. */
-function replaceThem(models: NamedModel[]): string | undefined {
-  const gone = models.filter((m) => m.offered === false);
-  return gone.length === 0
-    ? undefined
-    : `Name another model as ${gone.map((m) => m.setting ?? m.model).join(" and ")} in ` +
-        "python-service/.env, then start the app again.";
-}
+/** What to do about models that their providers have switched off. */
+const replaceThem = (gone: NamedModel[]): string | undefined =>
+  [...new Set(gone.map((m) => m.advice))].filter(Boolean).join(" ") || undefined;
 
 /** The checks that come from the python service's report. */
 export function serviceChecks(report: ServiceReport | null): Check[] {
@@ -256,14 +251,14 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
 
   const larger = report.test_mode ? [] : (report.classification_models ?? []);
   if (larger.length > 0) {
-    const fix = replaceThem(larger);
-    const names = larger.filter((m) => !fix || m.offered === false).map((m) => m.model);
+    const gone = larger.filter((m) => m.offered === false);
+    const names = (gone.length > 0 ? gone : larger).map((m) => m.model).join(", ");
     checks.push({
       id: "classification-models",
       title: "Models of the classification",
-      status: fix ? "error" : "ok",
-      detail: `${fix ? "Not offered to your account, or no longer: " : ""}${names.join(", ")}.`,
-      fix,
+      status: gone.length > 0 ? "error" : "ok",
+      detail: `${gone.length > 0 ? "Not offered to your account, or no longer: " : ""}${names}.`,
+      fix: replaceThem(gone),
     });
   }
 
