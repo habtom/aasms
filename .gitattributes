@@ -1,0 +1,2 @@
+# Unix line endings in every clone: with Windows ones, scripts/up.sh stops at its first line in WSL
+* text=auto eol=lf
