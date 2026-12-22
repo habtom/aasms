@@ -24,4 +24,5 @@ ENV APP_COMMIT=$APP_COMMIT \
 RUN useradd --create-home --uid 1000 app
 USER app
 EXPOSE 8000
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Idle connections outlive those of the frontend, which then never meets one just closed
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-keep-alive", "120"]

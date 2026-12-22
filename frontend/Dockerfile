@@ -28,10 +28,13 @@ WORKDIR /app
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
+# Idle connections stay open for 2 minutes, longer than the sign-in gate keeps them (90 s).
+# With Node's 5 seconds, a click now and then met a connection that was just being closed
 ENV NODE_ENV=production \
   NEXT_TELEMETRY_DISABLED=1 \
   PORT=3000 \
-  HOSTNAME=0.0.0.0
+  HOSTNAME=0.0.0.0 \
+  KEEP_ALIVE_TIMEOUT=120000
 # The commit is shown in the app and stored with every screening run
 ARG APP_COMMIT=""
 ARG APP_COMMIT_DATE=""

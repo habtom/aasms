@@ -18,6 +18,8 @@ export async function createStudyViaAPI(
         { question: "How are they evaluated?", order: 1 },
       ],
     },
+    // The first request of a test may meet a connection that the server is just closing
+    maxRetries: 2,
   });
 
   if (!response.ok()) {

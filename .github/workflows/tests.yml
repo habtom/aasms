@@ -159,6 +159,8 @@ jobs:
             -H "Content-Type: application/json" -d '{"title": "Container check"}'
           curl -fsS http://localhost:3000/api/studies | grep -q "Container check"
           curl -fsS http://localhost:3000/ -o /dev/null
+          # Idle connections outlive those of the sign-in gate (see frontend/Dockerfile)
+          curl -fsSI http://localhost:3000/ | grep -i "^keep-alive: timeout=120"
           # The setup check finds the database, the file store and the python service
           curl -fsS http://localhost:3000/api/setup-check -o setup.json
           python3 - <<'PY'
