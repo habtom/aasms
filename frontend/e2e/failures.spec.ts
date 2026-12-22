@@ -87,7 +87,6 @@ test.describe("When something fails", () => {
     await expect(page.getByText(/still have the verdict of an earlier one/)).toBeVisible({
       timeout: 30_000,
     });
-    await page.getByRole("button", { name: "Dismiss" }).click();
     await page.getByRole("button", { name: /^Screen the other \d/ }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Screening Complete" })).toBeVisible({

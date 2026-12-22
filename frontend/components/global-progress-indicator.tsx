@@ -40,25 +40,28 @@ export function GlobalProgressIndicator() {
 
   const ended = status === "complete" || status === "stopped" || status === "error";
 
-  // The import page shows all of this itself. How an import ended there, the card does not
-  // say again: it would cover the page that comes next
-  const onImportPage = pathname?.endsWith("/sources/add") ?? false;
+  // The import page shows all of this itself, and the page that offers the papers a stopped
+  // screening has left says why it stopped, with a button the card would cover. What a page
+  // has said, the card does not say again on the next one
+  const offeringPage = `/studies/${activeStudyId}/${offeredOn.toLowerCase()}`;
+  const pageSaysIt =
+    pathname?.endsWith("/sources/add") || (status === "stopped" && pathname === offeringPage);
   const seenEnd = useRef(false);
   useLayoutEffect(() => {
-    if (onImportPage) seenEnd.current = ended;
-    else if (seenEnd.current) {
+    if (pageSaysIt) seenEnd.current = ended;
+    else {
+      if (seenEnd.current && ended) reset();
       seenEnd.current = false;
-      reset();
     }
-  }, [onImportPage, ended, reset]);
+  }, [pageSaysIt, ended, reset]);
 
   // Only show if we are working on something or just finished
   // If status is idle, don't show
-  if (status === "idle" || onImportPage) return null;
+  if (status === "idle" || pageSaysIt) return null;
 
   const handleViewResults = () => {
-    if (problem && offeredOn === "Screening") {
-      router.push(`/studies/${activeStudyId}/screening`);
+    if (problem) {
+      router.push(offeringPage);
     } else if (activeStudyId && batchId) {
       router.push(`/studies/${activeStudyId}/sources?filter=new_import&batchId=${batchId}`);
     } else if (activeStudyId) {

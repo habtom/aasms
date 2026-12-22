@@ -114,7 +114,7 @@ def _short(error: BaseException) -> str:
     text = " ".join(str(message or error or type(error).__name__).split())
     text = _IDENTIFIER.sub(r"\1***", text)
     status = _status(error)
-    said = text[:240] + (" ..." if len(text) > 240 else "")
+    said = text[:180] + (" ..." if len(text) > 180 else "")
     return f"{status} {said}" if status and str(status) not in said[:12] else said
 
 
