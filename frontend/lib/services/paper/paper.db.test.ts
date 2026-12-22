@@ -324,6 +324,19 @@ describe.skipIf(!url)("what a study reports", () => {
       tex: "Grosvenor et al. 2025~\\cite{grosvenor2025}",
     });
     expect(table("map").rows[0][2]).toBe("Planning; R&D_100%");
+    // Alpha is in both categories, so its words are no example for either
+    expect(table("scheme").rows).toEqual([
+      [
+        "Topic",
+        "Planning",
+        "Plans",
+        {
+          text: '"we plan long tasks" (He 2024)',
+          tex: "``we plan long tasks'' (He 2024~\\cite{he2024})",
+        },
+      ],
+      ["", "R&D_100%", "Odd signs", ""],
+    ]);
     expect(table("borderline").rows.map((r) => [r[1], r[2]])).toEqual([
       ["Out by a person", "I1: one step only"],
       ["Out on its text", "E1"],

@@ -109,6 +109,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Full dataset export (Excel) | Multi-sheet workbook (protocol, sources, classifications) | ✅ | Study export |
 | Figures | SVG for the paper, PNG for slides | ✅ | Analysis tabs → Export |
 | Tables | LaTeX, Markdown and CSV, one by one or all in one file, with the included and the borderline papers for the appendix | ✅ | Analysis → For the Paper |
+| Codebook | Every category with its definition and an example, the words of an included paper that a person confirmed or the models are surest of | ✅ | Analysis → For the Paper → Classification scheme |
 | Method checklist | The 26 actions and five rubrics of Petersen et al. (2015), from the study's data and people's notes | ✅ | Method checklist |
 | Threats to validity | Five kinds, each with the study's figures to discuss it with | ✅ | Method checklist |
 | Screening runs (JSON) | Every run with its set-up, outcomes and cost | ✅ | Screening page → Download |

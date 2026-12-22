@@ -4,12 +4,10 @@
  * and the excluded borderline papers (Petersen et al. 2015, Section 5.3).
  */
 import { prisma } from "@/lib/db";
-import { authorsInText } from "@/lib/author-names";
 import { kappaFigure, kappaWord } from "@/lib/agreement";
 import { latexText, type PaperTable, type TableCell } from "@/lib/latex";
 import { PHASES } from "@/lib/method-checklist";
 import { criterionName } from "@/lib/plain-verdict";
-import { publicationYear } from "@/lib/publication-year";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
 import { citeKeys } from "@/lib/services/export/bibtex-generator";
 import { methodChecklist } from "@/lib/services/method/checklist";
@@ -22,6 +20,8 @@ import { getStudyFlow } from "@/lib/services/analysis/flow-service";
 import { placesOf, PLACES_SELECT } from "@/lib/services/analysis/mapping-table-service";
 import { timeSeries } from "@/lib/services/analysis/timeseries-service";
 import { flowTable, frequencyTable, reasonsTable, yearsTable } from "./analysis-tables";
+import { citation, CITED } from "./cited";
+import { examplesOf } from "./codebook";
 
 export type TableGroup = "Method" | "Results" | "Appendix";
 
@@ -35,31 +35,6 @@ export interface StudyTableEntry {
 
 const day = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? "";
 const pct = (part: number, whole: number) => (whole > 0 ? ((part / whole) * 100).toFixed(0) : "");
-
-const CITED = {
-  id: true,
-  title: true,
-  authors: true,
-  publicationDate: true,
-  venue: true,
-  doi: true,
-  bibtex: true,
-} as const;
-type Cited = {
-  id: string;
-  title: string;
-  authors: string[];
-  publicationDate: Date | null;
-  venue: string | null;
-  doi: string | null;
-  bibtex: string | null;
-};
-
-/** "He et al. 2024", or \cite with the key of the study's BibTeX export. */
-const citation = (paper: Cited, keys: Map<string, string>): TableCell => {
-  const text = `${authorsInText(paper.authors)} ${publicationYear(paper.publicationDate) ?? ""}`;
-  return { text: text.trim(), tex: `${latexText(text.trim())}~\\cite{${keys.get(paper.id)}}` };
-};
 
 async function questionsTable(studyId: string): Promise<PaperTable> {
   const questions = await prisma.researchQuestion.findMany({
@@ -205,7 +180,9 @@ async function reliabilityTable(studyId: string): Promise<PaperTable> {
       c.papers,
       `${pct(c.same, c.papers)}%`,
       kappaFigure(c.kappa.value),
-      c.kappa.low === undefined ? "" : `${kappaFigure(c.kappa.low)} to ${kappaFigure(c.kappa.high!)}`,
+      c.kappa.low === undefined
+        ? ""
+        : `${kappaFigure(c.kappa.low)} to ${kappaFigure(c.kappa.high!)}`,
       kappaWord(c.kappa.value),
     ]),
     note:
@@ -272,21 +249,44 @@ async function runsTable(studyId: string): Promise<PaperTable> {
   };
 }
 
-async function schemeTable(studyId: string): Promise<PaperTable> {
-  const facets = await prisma.facet.findMany({
-    where: { studyId },
-    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-    include: { categories: { orderBy: { order: "asc" } } },
-  });
+/** The codebook: every category with its definition and the words of a paper that is in it. */
+async function schemeTable(studyId: string, keys: Map<string, string>): Promise<PaperTable> {
+  const [facets, examples] = await Promise.all([
+    prisma.facet.findMany({
+      where: { studyId },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+      include: { categories: { orderBy: { order: "asc" } } },
+    }),
+    examplesOf(studyId),
+  ]);
+  const example = (categoryId: string): TableCell => {
+    const shown = examples.get(categoryId);
+    if (!shown) return "";
+    const by = citation(shown.paper, keys);
+    const concept = shown.concept ? `${shown.concept}: ` : "";
+    return {
+      text: `${concept}"${shown.words}" (${by.text})`,
+      tex: `${latexText(concept)}\`\`${latexText(shown.words)}'' (${by.tex})`,
+    };
+  };
+  const row = (cells: TableCell[], shown: TableCell) =>
+    examples.size > 0 ? [...cells, shown] : cells;
   return {
     caption: "Classification scheme",
     label: "scheme",
     long: true,
-    columns: [{ title: "Facet" }, { title: "Category" }, { title: "Definition", wide: true }],
+    columns: [
+      { title: "Facet" },
+      { title: "Category" },
+      { title: "Definition", wide: true },
+      ...(examples.size > 0 ? [{ title: "Example", wide: true }] : []),
+    ],
     rows: facets.flatMap((f): TableCell[][] =>
       f.categories.length === 0
-        ? [[f.name, "in the papers' words", f.description]]
-        : f.categories.map((c, i) => [i === 0 ? f.name : "", c.name, c.description]),
+        ? [row([f.name, "in the papers' words", f.description], "")]
+        : f.categories.map((c, i) =>
+            row([i === 0 ? f.name : "", c.name, c.description], example(c.id)),
+          ),
     ),
   };
 }
@@ -344,7 +344,9 @@ async function venuesTable(studyId: string, included: number): Promise<PaperTabl
 }
 
 /** The included papers with their numbers, which the other appendix tables use as well. */
-async function appendix(studyId: string): Promise<StudyTableEntry[]> {
+async function appendix(
+  studyId: string,
+): Promise<{ entries: StudyTableEntry[]; keys: Map<string, string> }> {
   const [papers, facets, out] = await Promise.all([
     prisma.source.findMany({
       where: { studyId, ...INCLUDED_WHERE },
@@ -409,7 +411,7 @@ async function appendix(studyId: string): Promise<StudyTableEntry[]> {
     ].join(", ");
   };
   const id = (i: number) => `P${i + 1}`;
-  return [
+  const entries: StudyTableEntry[] = [
     {
       id: "papers",
       group: "Appendix",
@@ -466,6 +468,7 @@ async function appendix(studyId: string): Promise<StudyTableEntry[]> {
       },
     },
   ];
+  return { entries, keys };
 }
 
 function resultTables(map: StudyMap): StudyTableEntry[] {
@@ -499,7 +502,11 @@ function resultTables(map: StudyMap): StudyTableEntry[] {
 
 /** All tables that have something to show, in the order a paper would report them. */
 export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
-  const [map, flow] = await Promise.all([loadStudyMap(studyId), getStudyFlow(studyId)]);
+  const [map, flow, end] = await Promise.all([
+    loadStudyMap(studyId),
+    getStudyFlow(studyId),
+    appendix(studyId),
+  ]);
   const method = (id: string, about: string, table: PaperTable): StudyTableEntry => ({
     id,
     group: "Method",
@@ -517,7 +524,6 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     runs,
     checklist,
     venues,
-    end,
   ] = await Promise.all([
     questionsTable(studyId),
     searchTable(studyId),
@@ -525,11 +531,10 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     knownTable(studyId),
     snowballingTable(studyId),
     reliabilityTable(studyId),
-    schemeTable(studyId),
+    schemeTable(studyId, end.keys),
     runsTable(studyId),
     checklistTable(studyId),
     venuesTable(studyId, map.papers.length),
-    appendix(studyId),
   ]);
   const all: StudyTableEntry[] = [
     method("questions", "The questions, and the facets that answer them", questions),
@@ -540,7 +545,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     method("flow", "The numbers of the flow diagram", flowTable(flow)),
     method("reasons", "Why papers were excluded, at each step", reasonsTable(flow)),
     method("agreement", "How reliable the decisions are, as far as measured", agreement),
-    method("scheme", "Facets and categories with their definitions", scheme),
+    method("scheme", "The codebook: every category with its definition and an example", scheme),
     method("runs", "Which models did what, when, and with which prompts", runs),
     method("checklist", "The method checklist with how each action was done", checklist),
     ...resultTables(map),
@@ -550,7 +555,7 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
       about: "The venues that come up more than once",
       table: venues,
     },
-    ...end,
+    ...end.entries,
   ];
   return all.filter((entry) => entry.table.rows.length > 0);
 }

@@ -84,6 +84,7 @@ describe.skipIf(!url)("coding and changing the scheme", () => {
                   facetId,
                   keyword,
                   evidence: i === 0 ? "we plan tasks" : null,
+                  quoteFound: i === 0 ? true : null,
                 })),
               },
             },
@@ -140,6 +141,13 @@ describe.skipIf(!url)("coding and changing the scheme", () => {
     });
     expect(named(s, "Symbolic")).toMatchObject({ papers: 12, codes: 2 });
     expect(await assigned()).toEqual({ Symbolic: 12 });
+    // The codebook shows what the category means in the words of a paper
+    const { examplesOf } = await import("@/lib/services/paper/codebook");
+    expect((await examplesOf(studyId)).get(named(s, "Symbolic").id)).toMatchObject({
+      words: "we plan tasks",
+      concept: "Task planning",
+      paper: { title: "Paper 0" },
+    });
     s = await step({ step: "create", name: "Reactive" });
     s = await step({
       step: "place",
