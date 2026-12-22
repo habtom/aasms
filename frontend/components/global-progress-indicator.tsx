@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { useRouter, usePathname, useParams } from "next/navigation";
 
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 export function GlobalProgressIndicator() {
   const { isImporting, status, mode, progress, activeStudyId, batchId, reset } = useImport();
@@ -27,12 +27,21 @@ export function GlobalProgressIndicator() {
   const pathname = usePathname();
   const [isMinimized, setIsMinimized] = useState(false);
 
+  // The import page shows all of this itself. What it has shown as complete, the card does
+  // not say again: it would cover the page that comes next
+  const onImportPage = pathname?.endsWith("/sources/add") ?? false;
+  const seenComplete = useRef(false);
+  useLayoutEffect(() => {
+    if (onImportPage) seenComplete.current = status === "complete";
+    else if (seenComplete.current) {
+      seenComplete.current = false;
+      reset();
+    }
+  }, [onImportPage, status, reset]);
+
   // Only show if we are working on something or just finished
   // If status is idle, don't show
-  if (status === "idle") return null;
-
-  // Hide if we are on the bulk upload page (add source page)
-  if (pathname?.endsWith("/sources/add")) return null;
+  if (status === "idle" || onImportPage) return null;
 
   const handleViewResults = () => {
     if (activeStudyId && batchId) {

@@ -57,7 +57,11 @@ test.describe.serial("Calibration", () => {
     await expect(page.getByText("Import Complete!")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("outcome-kept")).toContainText("4");
     await expect(page.getByTestId("outcome-to-review")).toContainText("0");
-    await page.getByRole("button", { name: "View Results" }).click();
+    // Said once is enough: no card repeats it over the next page
+    await page.getByRole("link", { name: "Screening", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Screening runs" })).toBeVisible();
+    await expect(page.getByText("Import Complete")).toHaveCount(0);
+    await page.getByRole("link", { name: "Sources", exact: true }).click();
     await expect(page.getByText("A planner that repairs its own plans")).toBeVisible();
   });
 
