@@ -56,6 +56,9 @@ export async function runInBackground<T>(input: {
 }): Promise<void> {
   const { runId, papers, handle, ...rest } = input;
   let usage: ModelUsage[] = [];
+  // One write after the other: each stores the total so far, and an earlier total must not
+  // arrive after a later one
+  let written: Promise<void> = Promise.resolve();
   const handled = await workInBackground({
     ...rest,
     runId,
@@ -69,7 +72,8 @@ export async function runInBackground<T>(input: {
       } catch (error) {
         console.error(`[${input.kind}] paper failed`, { sourceId: input.idOf(paper), error });
       }
-      await countRunOutcome(runId, outcome, usage);
+      written = written.catch(() => {}).then(() => countRunOutcome(runId, outcome, usage));
+      await written;
     },
   });
   await finishRunRecord(runId, handled, papers.length).catch((error) =>
