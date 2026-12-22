@@ -10,7 +10,7 @@ export function screeningIssuesNote(progress: {
   const parts: string[] = [];
   if (progress.needsReview > 0) {
     const verb = progress.needsReview === 1 ? "needs" : "need";
-    parts.push(`${progress.needsReview} ${verb} review (a vote failed or the votes were tied)`);
+    parts.push(`${progress.needsReview} ${verb} review (a criterion stayed open)`);
   }
   if (progress.errors > 0) {
     parts.push(`${progress.errors} could not be screened`);

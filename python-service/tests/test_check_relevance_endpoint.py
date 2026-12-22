@@ -20,8 +20,9 @@ REQUEST = {
 @pytest.mark.parametrize(
     "reply, is_relevant, needs_review",
     [
-        ({"decision": True, "confidence": 0.9, "reasoning": "fits"}, True, False),
-        ({"decision": False, "confidence": 0.9, "reasoning": "off topic"}, False, False),
+        ({"answer": "yes", "confidence": 0.9, "reasoning": "fits"}, True, False),
+        ({"answer": "no", "confidence": 0.9, "reasoning": "off topic"}, False, False),
+        ({"answer": "unclear", "confidence": 0.5, "reasoning": "not said"}, False, True),
         ({}, False, True),
     ],
 )

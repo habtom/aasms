@@ -7,7 +7,7 @@ export type { ScreeningResult };
 
 const REVIEW_NOTE =
   "Needs review: the screening reached no decision on at least one criterion " +
-  "(a vote failed or the votes were tied).";
+  "(the models found it unclear, had no majority, or failed).";
 
 /**
  * The source fields a screening outcome sets. The screening's verdict goes into

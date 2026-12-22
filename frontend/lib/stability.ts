@@ -9,6 +9,7 @@
 import { drawSample } from "@/lib/audit";
 import { wilson, type Rate } from "@/lib/evaluation";
 import { criterionName } from "@/lib/plain-verdict";
+import { voteAnswer } from "@/lib/votes";
 
 export type Verdict = "INCLUDE" | "EXCLUDE" | "REVIEW";
 export const VERDICTS: Verdict[] = ["INCLUDE", "REVIEW", "EXCLUDE"];
@@ -16,11 +17,13 @@ export const VERDICTS: Verdict[] = ["INCLUDE", "REVIEW", "EXCLUDE"];
 export const DEFAULT_STABILITY_SAMPLE = 50;
 export const MAX_STABILITY_SAMPLE = 400;
 
-/** One vote, compact: decision null when the vote failed. */
+/** One vote, compact: decision null when the vote failed or was "unclear". */
 export interface CompactVote {
   provider: string;
   model: string | null;
   decision: boolean | null;
+  /** The model answered "unclear": a valid vote, unlike a failed one */
+  unclear?: boolean;
 }
 
 /** One criterion of one screening: met, not met or undecided (null), and its votes. */
@@ -37,7 +40,7 @@ export interface CompactResult {
 interface StoredVote {
   provider?: string;
   model?: string | null;
-  decision?: boolean;
+  decision?: boolean | null;
   error?: string | null;
 }
 
@@ -53,11 +56,15 @@ function compactCriterion(c: StoredCriterion): CompactCriterion {
   const votes = (c.votingDetails ?? c.voting_details)?.votes ?? [];
   return {
     met: c.undecided ? null : Boolean(c.decision ?? c.fulfilled),
-    votes: votes.map((v) => ({
-      provider: v.provider ?? "",
-      model: v.model ?? null,
-      decision: v.error ? null : typeof v.decision === "boolean" ? v.decision : null,
-    })),
+    votes: votes.map((v) => {
+      const answer = voteAnswer(v);
+      return {
+        provider: v.provider ?? "",
+        model: v.model ?? null,
+        decision: answer === "yes" ? true : answer === "no" ? false : null,
+        ...(answer === "unclear" ? { unclear: true } : {}),
+      };
+    }),
   };
 }
 
@@ -72,6 +79,7 @@ export function compactResult(inclusion: unknown, exclusion: unknown): CompactRe
 }
 
 const passedOn = (verdict: Verdict) => verdict !== "EXCLUDE";
+const hasFailed = (vote: CompactVote) => vote.decision === null && !vote.unclear;
 
 /**
  * The sample: half (rounded up) from the papers the screening passed on and half from
@@ -230,7 +238,7 @@ export function compareStability(
             flipped: 0,
             failed: 0,
           };
-          if (v1.decision === null || v2.decision === null) stats.failed++;
+          if (hasFailed(v1) || hasFailed(v2)) stats.failed++;
           else {
             stats.compared++;
             if (v1.decision !== v2.decision) stats.flipped++;

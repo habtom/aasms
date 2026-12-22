@@ -101,6 +101,9 @@ class Settings(BaseSettings):
 
     # E2E test mode — uses FakeProvider instead of real LLM APIs
     e2e_test_mode: bool = False
+    # What the fake models of the test mode answer: "yes" to everything, or "varied", made-up
+    # answers that differ by paper, question and model, for trying the app out without keys
+    e2e_test_answers: str = "yes"
 
     @field_validator(
         "openai_rpm",

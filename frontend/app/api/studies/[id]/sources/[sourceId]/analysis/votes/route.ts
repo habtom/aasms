@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { voteAnswer } from "@/lib/votes";
 
 /**
  * GET /api/studies/[id]/sources/[sourceId]/analysis/votes
  *
- * Retrieve voting details for a source's analysis.
- * Returns individual LLM votes and voting summary if voting was enabled.
+ * Every model's vote on every criterion of one paper, of the title and abstract
+ * screening and of the full-text analysis (see stage), with the words it rests on.
  */
 export async function GET(
   request: NextRequest,
@@ -21,7 +22,12 @@ export async function GET(
         analysis: {
           include: {
             votes: {
-              orderBy: [{ criterionType: "asc" }, { criterionIndex: "asc" }, { provider: "asc" }],
+              orderBy: [
+                { stage: "asc" },
+                { criterionType: "asc" },
+                { criterionIndex: "asc" },
+                { provider: "asc" },
+              ],
             },
           },
         },
@@ -37,82 +43,31 @@ export async function GET(
     }
 
     const analysis = source.analysis;
-
-    // Return voting data
     return NextResponse.json({
       data: {
         votingEnabled: analysis.votingEnabled,
         votingSummary: analysis.votingSummary,
         votes: analysis.votes.map((vote) => ({
           id: vote.id,
+          stage: vote.stage,
           criterionType: vote.criterionType,
           criterionIndex: vote.criterionIndex,
           criterionText: vote.criterionText,
           provider: vote.provider,
           model: vote.model,
-          stage: vote.stage,
-          decision: vote.decision,
+          answer: voteAnswer(vote),
           confidence: vote.confidence,
+          quote: vote.quote,
+          quoteFound: vote.quoteFound,
           reasoning: vote.reasoning,
           error: vote.error,
+          runId: vote.runId,
           createdAt: vote.createdAt,
         })),
-        // Group votes by criterion for easier frontend consumption
-        votesByCriterion: groupVotesByCriterion(analysis.votes),
       },
     });
   } catch (error) {
     console.error("Error fetching voting data:", error);
     return NextResponse.json({ error: "Failed to fetch voting data" }, { status: 500 });
   }
-}
-
-/**
- * Helper function to group votes by criterion type and index
- */
-function groupVotesByCriterion(votes: any[]) {
-  const grouped: Record<string, any> = {
-    inclusion: {},
-    exclusion: {},
-  };
-
-  votes.forEach((vote) => {
-    const type = vote.criterionType.toLowerCase();
-    const key = `${vote.criterionIndex}`;
-
-    if (!grouped[type][key]) {
-      grouped[type][key] = {
-        criterionText: vote.criterionText,
-        votes: [],
-        // Calculate aggregated values
-        finalDecision: false,
-        agreementRatio: 0,
-        totalVoters: 0,
-      };
-    }
-
-    grouped[type][key].votes.push({
-      provider: vote.provider,
-      decision: vote.decision,
-      confidence: vote.confidence,
-      reasoning: vote.reasoning,
-      error: vote.error,
-    });
-  });
-
-  // Calculate aggregated values for each criterion
-  Object.values(grouped).forEach((typeGroup: any) => {
-    Object.values(typeGroup).forEach((criterion: any) => {
-      const validVotes = criterion.votes.filter((v: any) => !v.error);
-      const positiveVotes = validVotes.filter((v: any) => v.decision).length;
-      const totalVoters = validVotes.length;
-
-      criterion.totalVoters = totalVoters;
-      criterion.finalDecision = positiveVotes > totalVoters / 2;
-      criterion.agreementRatio =
-        totalVoters > 0 ? Math.max(positiveVotes, totalVoters - positiveVotes) / totalVoters : 0;
-    });
-  });
-
-  return grouped;
 }

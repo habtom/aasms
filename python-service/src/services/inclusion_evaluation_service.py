@@ -19,6 +19,7 @@ from src.services.multi_llm_voting_service import (
     AggregatedVote,
     MultiLLMVotingService,
 )
+from src.services.screening_answers import ANSWER_SCHEMA, Answer, answer_word, read_answer
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,8 @@ def decide_recommendation(
     """Turn per-criterion results into (recommendation, needs_review).
 
     A paper is included when every inclusion criterion is met and no exclusion criterion
-    is. A criterion marked "undecided" (its votes failed or were tied) settles nothing:
+    is. A criterion marked "undecided" (the models found it unclear, disagreed without a
+    majority, or failed) settles nothing:
     - if a decided criterion already rules the paper out (an inclusion criterion not met,
       or an exclusion criterion met), the paper is excluded as before;
     - otherwise the outcome hangs on the undecided criteria, so the paper goes to human
@@ -287,43 +289,8 @@ class InclusionEvaluationService:
             )
 
         # Convert to result format with voting details
-        inclusion_results = []
-        for vote in inclusion_votes:
-            inclusion_results.append(
-                {
-                    "criterion": vote.criterion,
-                    "decision": vote.final_decision,
-                    "confidence": vote.aggregated_confidence,
-                    "reasoning": vote.aggregated_reasoning,
-                    "undecided": vote.undecided,
-                    "voting_details": {
-                        "votes": [v.to_dict() for v in vote.individual_votes],
-                        "agreement_ratio": vote.agreement_ratio,
-                        "vote_count": vote.vote_count,
-                        "total_voters": vote.total_voters,
-                        "failed_votes": vote.failed_votes,
-                    },
-                }
-            )
-
-        exclusion_results = []
-        for vote in exclusion_votes:
-            exclusion_results.append(
-                {
-                    "criterion": vote.criterion,
-                    "decision": vote.final_decision,
-                    "confidence": vote.aggregated_confidence,
-                    "reasoning": vote.aggregated_reasoning,
-                    "undecided": vote.undecided,
-                    "voting_details": {
-                        "votes": [v.to_dict() for v in vote.individual_votes],
-                        "agreement_ratio": vote.agreement_ratio,
-                        "vote_count": vote.vote_count,
-                        "total_voters": vote.total_voters,
-                        "failed_votes": vote.failed_votes,
-                    },
-                }
-            )
+        inclusion_results = [self._voted_result(vote) for vote in inclusion_votes]
+        exclusion_results = [self._voted_result(vote) for vote in exclusion_votes]
 
         # Deterministic recommendation logic (same as single-LLM)
         inclusion_decisions = [r["decision"] for r in inclusion_results]
@@ -392,6 +359,26 @@ class InclusionEvaluationService:
             "voting_summary": voting_summary.to_dict(),
         }
 
+    @staticmethod
+    def _voted_result(vote: AggregatedVote) -> dict[str, Any]:
+        """One criterion's result with the votes behind it."""
+        return {
+            "criterion": vote.criterion,
+            "decision": vote.final_decision,
+            "answer": answer_word(None if vote.undecided else vote.final_decision),
+            "confidence": vote.aggregated_confidence,
+            "reasoning": vote.aggregated_reasoning,
+            "undecided": vote.undecided,
+            "voting_details": {
+                "votes": [v.to_dict() for v in vote.individual_votes],
+                "agreement_ratio": vote.agreement_ratio,
+                "vote_count": vote.vote_count,
+                "total_voters": vote.total_voters,
+                "failed_votes": vote.failed_votes,
+                "unclear_votes": vote.unclear_votes,
+            },
+        }
+
     async def _vote_per_criterion(
         self,
         source_content: dict[str, Any],
@@ -400,17 +387,6 @@ class InclusionEvaluationService:
         research_questions: list[str],
     ) -> tuple[list[AggregatedVote], list[AggregatedVote]]:
         """Vote on each criterion with its own prompt (one call per criterion and provider)."""
-        # Response schema for criterion evaluation.
-        # Field order is deliberate: reasoning precedes decision so the model
-        # commits to the boolean AFTER writing its analysis (structured output
-        # generates fields in schema order; see _to_gemini_schema).
-        response_schema = {
-            "criterion": "string",
-            "reasoning": "string",
-            "decision": "boolean",
-            "confidence": "number",
-        }
-
         # Create voting tasks for all criteria
         inclusion_tasks = []
         for criterion in inclusion_list:
@@ -421,7 +397,7 @@ class InclusionEvaluationService:
                 inclusion=True,
             )
             inclusion_tasks.append(
-                self.voting_service.vote_on_criterion(prompt, criterion, response_schema)
+                self.voting_service.vote_on_criterion(prompt, criterion, source_content)
             )
 
         exclusion_tasks = []
@@ -433,7 +409,7 @@ class InclusionEvaluationService:
                 inclusion=False,
             )
             exclusion_tasks.append(
-                self.voting_service.vote_on_criterion(prompt, criterion, response_schema)
+                self.voting_service.vote_on_criterion(prompt, criterion, source_content)
             )
 
         # Execute all voting in parallel
@@ -488,7 +464,7 @@ class InclusionEvaluationService:
             )
             inclusion_tasks.append(
                 self._evaluate_single_criterion(
-                    prompt, criterion, context_id if reuse_context else None
+                    prompt, criterion, context_id if reuse_context else None, source_content
                 )
             )
 
@@ -502,7 +478,7 @@ class InclusionEvaluationService:
             )
             exclusion_tasks.append(
                 self._evaluate_single_criterion(
-                    prompt, criterion, context_id if reuse_context else None
+                    prompt, criterion, context_id if reuse_context else None, source_content
                 )
             )
 
@@ -569,43 +545,34 @@ class InclusionEvaluationService:
         }
 
     async def _evaluate_single_criterion(
-        self, prompt: str, criterion: str, context_id: str | None
+        self,
+        prompt: str,
+        criterion: str,
+        context_id: str | None,
+        source_content: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Evaluate a single criterion (helper for parallel execution in single-LLM mode)."""
         try:
-            result = await self.llm_provider.generate_structured_output(
+            reply = await self.llm_provider.generate_structured_output(
                 prompt=prompt,
-                # reasoning before decision: fields generate in schema order,
-                # so the model reasons first and commits the boolean last
-                response_schema={
-                    "criterion": "string",
-                    "reasoning": "string",
-                    "decision": "boolean",
-                    "confidence": "number",
-                },
+                response_schema=ANSWER_SCHEMA,
                 previous_response_id=context_id,
             )
-            # An empty or malformed reply arrives as {} (llm_client does not raise), and
-            # bool(None) would turn it into a silent "not met". Treat it as a failure.
-            if not isinstance(result, dict) or not isinstance(result.get("decision"), bool):
-                raise ValueError(
-                    f"malformed structured output, no boolean 'decision' field: {str(result)[:200]}"
-                )
-            return {
-                "criterion": criterion,
-                "decision": result["decision"],
-                "confidence": float(result.get("confidence", 0.5)),
-                "reasoning": result.get("reasoning", ""),
-                "undecided": False,
-                "model": getattr(self.llm_provider, "model", None),
-            }
+            answer = read_answer(reply, source_content)
         except Exception as e:
             logger.exception(f"inclusion_evaluation: criterion failed: {criterion[:50]}...")
-            return {
-                "criterion": criterion,
-                "decision": False,
-                "confidence": 0.0,
-                "reasoning": f"LLM error: {str(e)}",
-                "undecided": True,
-                "model": getattr(self.llm_provider, "model", None),
-            }
+            answer = Answer(None, error=str(e) or type(e).__name__)
+        return {
+            "criterion": criterion,
+            # Without an answer, or with "unclear", the criterion is undecided and the
+            # paper goes to a person; decision is then only a placeholder
+            "decision": bool(answer.decision),
+            "answer": answer_word(answer.decision),
+            "confidence": answer.confidence,
+            "reasoning": f"LLM error: {answer.error}" if answer.error else answer.reasoning,
+            "undecided": answer.decision is None,
+            "error": answer.error,
+            "quote": answer.quote,
+            "quote_found": answer.quote_found,
+            "model": getattr(self.llm_provider, "model", None),
+        }

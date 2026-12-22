@@ -181,7 +181,9 @@ async def _run_inclusion_analysis(
                 VoteDetail(
                     provider=v.get("provider", ""),
                     model=v.get("model"),
-                    decision=v.get("decision", False),
+                    decision=v.get("decision"),
+                    quote=v.get("quote") or None,
+                    quote_found=v.get("quote_found"),
                     confidence=v.get("confidence", 0.5),
                     reasoning=v.get("reasoning"),
                     error=v.get("error"),
@@ -202,6 +204,8 @@ async def _run_inclusion_analysis(
             confidence=c.get("confidence", 0.5),
             voting_details=voting_details,
             undecided=bool(c.get("undecided", False)),
+            quote=c.get("quote") or None,
+            quote_found=c.get("quote_found"),
         )
 
     inclusion_criteria_transformed = [
@@ -224,6 +228,8 @@ async def _run_inclusion_analysis(
             split_decisions=vs.get("split_decisions", 0),
             undecided_criteria=vs.get("undecided_criteria", 0),
             failed_votes=vs.get("failed_votes", 0),
+            unclear_votes=vs.get("unclear_votes", 0),
+            quotes_not_found=vs.get("quotes_not_found", 0),
             models_used=vs.get("models_used", []),
         )
 

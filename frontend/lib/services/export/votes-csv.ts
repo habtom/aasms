@@ -1,4 +1,5 @@
 import type { AnalysisStage } from "@prisma/client";
+import { voteAnswer } from "@/lib/votes";
 import { toCsv, type CsvCell } from "./csv";
 
 /** A paper with its stored votes, as the export query returns it. */
@@ -27,8 +28,11 @@ export interface PaperVotes {
       criterionText: string;
       provider: string;
       model: string | null;
-      decision: boolean;
+      /** true: yes; false: no; null: unclear, or failed (then error says why) */
+      decision: boolean | null;
       confidence: number;
+      quote?: string | null;
+      quoteFound?: boolean | null;
       reasoning: string | null;
       error: string | null;
       createdAt: Date;
@@ -64,6 +68,8 @@ export const VOTES_CSV_HEADER = [
   "vote",
   "confidence",
   "error",
+  "quote",
+  "quote_found",
   "reasoning",
   "voted_at",
   "run_id",
@@ -71,7 +77,9 @@ export const VOTES_CSV_HEADER = [
 
 /**
  * One row per vote, so that agreement between models and with human screeners can
- * be computed from the file. vote is "yes" (criterion met), "no", or "failed".
+ * be computed from the file. vote is "yes" (criterion met), "no", "unclear" (the text
+ * leaves it open) or "failed". quote holds the words of the paper the vote rests on;
+ * quote_found is "no" when these words are not in the text the model was given.
  * screening_verdict is what the title and abstract screening decided; person_decision
  * is the latest status a person set on the paper. The *_by columns hold the ORCID
  * iD of the person, on a server with sign-in. The audit columns record the check
@@ -120,9 +128,15 @@ export function votesCsv(papers: PaperVotes[]): string {
         vote.criterionText,
         vote.provider,
         vote.model,
-        vote.error ? "failed" : vote.decision ? "yes" : "no",
+        voteAnswer(vote),
         vote.error ? null : vote.confidence,
         vote.error,
+        vote.quote,
+        vote.quoteFound === null || vote.quoteFound === undefined
+          ? null
+          : vote.quoteFound
+            ? "yes"
+            : "no",
         vote.reasoning,
         vote.createdAt.toISOString(),
         vote.runId,

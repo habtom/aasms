@@ -8,16 +8,16 @@ describe("screeningIssuesNote", () => {
 
   it("counts papers to review", () => {
     expect(screeningIssuesNote({ needsReview: 1, errors: 0 })).toBe(
-      "1 needs review (a vote failed or the votes were tied)",
+      "1 needs review (a criterion stayed open)",
     );
     expect(screeningIssuesNote({ needsReview: 3, errors: 0 })).toBe(
-      "3 need review (a vote failed or the votes were tied)",
+      "3 need review (a criterion stayed open)",
     );
   });
 
   it("counts papers that could not be screened", () => {
     expect(screeningIssuesNote({ needsReview: 2, errors: 1 })).toBe(
-      "2 need review (a vote failed or the votes were tied); 1 could not be screened",
+      "2 need review (a criterion stayed open); 1 could not be screened",
     );
   });
 });

@@ -117,12 +117,33 @@ describe("plainVerdict", () => {
       ),
     ).toBe(
       "The tool leaves this paper to you: no criterion rules it out, but 2 stayed undecided: " +
-        "I2 (B), where the votes were tied 1 to 1 and 1 failed; and E1 (X), where only 1 of 3 votes came back. " +
+        "I2 (B), where no answer has a majority (1 yes, 1 no, 1 failed); and E1 (X), where only 1 of 3 votes came back. " +
         "The other criteria all favor keeping it.",
     );
+    const open =
+      "The tool leaves this paper to you: no criterion rules it out, but one stayed undecided: ";
+    const failed = { undecided: true, reasoning: "LLM error: timeout" };
+    expect(plainVerdict(false, [c("A", false, failed)], [])).toBe(
+      open + "I1 (A), where the model gave no usable answer.",
+    );
     expect(plainVerdict(false, [c("A", false, { undecided: true })], [])).toBe(
-      "The tool leaves this paper to you: no criterion rules it out, but one stayed undecided: " +
-        "I1 (A), where the model gave no usable answer.",
+      open + "I1 (A), where the model finds that the text leaves it open.",
+    );
+  });
+
+  it("tells unclear papers from split votes", () => {
+    const open =
+      "The tool leaves this paper to you: no criterion rules it out, but one stayed undecided: ";
+    const unclear = votes(vote(null), vote(null), vote(null));
+    expect(plainVerdict(false, [c("A", false, { undecided: true, ...unclear })], [])).toBe(
+      open + "I1 (A), where all models find that the text leaves it open.",
+    );
+    const divided = votes(vote(true), vote(null), vote(null));
+    expect(plainVerdict(false, [c("A", false, { undecided: true, ...divided })], [])).toBe(
+      open + "I1 (A), where no answer has a majority (1 yes, 2 unclear).",
+    );
+    expect(plainVerdict(true, [c("A", true, votes(vote(true), vote(true), vote(null)))], [])).toBe(
+      "The tool keeps this paper: it meets the inclusion criterion. The models decided it by 2 of 3 votes.",
     );
   });
 

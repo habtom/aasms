@@ -12,8 +12,10 @@ function normalizeCriterion(c: any) {
     fulfilled: c.decision ?? c.fulfilled ?? false,
     reasoning: c.reasoning || "",
     confidence: c.confidence ?? 0.5,
-    // The votes settled nothing on this criterion (too few valid votes, or a tie)
+    // The votes settled nothing on this criterion (unclear, no majority, or failed)
     undecided: Boolean(c.undecided),
+    // With one model, the words its answer rests on; with several, each vote has its own
+    ...(c.quote ? { quote: c.quote, quoteFound: c.quoteFound ?? c.quote_found ?? null } : {}),
     // Preserve voting details if present
     ...(c.votingDetails || c.voting_details
       ? { votingDetails: c.votingDetails || c.voting_details }
@@ -118,8 +120,10 @@ export async function persistVotingData(
             criterionText: criterion.criterion,
             provider: vote.provider,
             model: vote.model || null,
-            decision: vote.decision,
+            decision: vote.error ? null : (vote.decision ?? null),
             confidence: vote.confidence,
+            quote: vote.quote || null,
+            quoteFound: vote.quoteFound ?? vote.quote_found ?? null,
             reasoning: vote.reasoning || null,
             error: vote.error || null,
             stage,
@@ -146,7 +150,7 @@ export async function persistVotingData(
 
 /**
  * What a full-text inclusion analysis decided. An undecided criterion that settles the
- * outcome (its votes failed or were tied) leaves the paper to a person: the service
+ * outcome (unclear, without a majority, or failed) leaves the paper to a person: the service
  * says so with needs_review, and older replies are read from their criteria.
  */
 export function inclusionOutcome(

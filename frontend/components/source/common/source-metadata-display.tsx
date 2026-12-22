@@ -16,6 +16,8 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { MarkedText } from "@/components/source/analysis/evidence";
+import { findQuote, type QuoteMark } from "@/lib/quotes";
 
 interface Source {
   id: string;
@@ -59,11 +61,17 @@ const GREY_LIT_TIER_LABELS: Record<string, { label: string; description: string 
 
 interface SourceMetadataViewProps {
   source: Source;
+  /** Words the models quoted, shown where they stand in the abstract */
+  marks?: QuoteMark[];
 }
 
-export function SourceMetadataView({ source }: SourceMetadataViewProps) {
+export function SourceMetadataView({ source, marks = [] }: SourceMetadataViewProps) {
   const [isCopied, setIsCopied] = useState(false);
-  const [isAbstractExpanded, setIsAbstractExpanded] = useState(false);
+  const hasMarks = marks.some((m) => findQuote(m.quote, source.abstract ?? "").length > 0);
+  // Quotes are only of use when the whole abstract shows
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const isAbstractExpanded = expanded ?? hasMarks;
+  const setIsAbstractExpanded = (value: boolean) => setExpanded(value);
 
   return (
     <CardContent className="space-y-6 pt-6">
@@ -197,8 +205,14 @@ export function SourceMetadataView({ source }: SourceMetadataViewProps) {
             <p
               className={`text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap ${!isAbstractExpanded ? "line-clamp-3" : ""}`}
             >
-              {source.abstract}
+              <MarkedText text={source.abstract} marks={marks} />
             </p>
+            {hasMarks && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Marked: the words the models gave as the reason for their votes, with the criteria
+                they stand for.
+              </p>
+            )}
             {source.abstract.length > 300 && (
               <Button
                 variant="ghost"

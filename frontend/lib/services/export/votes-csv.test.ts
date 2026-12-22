@@ -51,6 +51,22 @@ function parse(csv: string): string[][] {
 }
 
 describe("votesCsv", () => {
+  it("writes unclear and failed votes apart, with the quote and whether it was found", () => {
+    const rows = parse(
+      votesCsv([
+        paper([
+          vote("claude", { quote: "a hybrid planner", quoteFound: true }),
+          vote("openai", { decision: null, quote: null, quoteFound: null }),
+          vote("gemini", { decision: null, error: "503", quote: "x", quoteFound: false }),
+        ]),
+      ]),
+    );
+    const column = (name: string) => rows.slice(1).map((r) => r[VOTES_CSV_HEADER.indexOf(name)]);
+    expect(column("vote")).toEqual(["yes", "unclear", "failed"]);
+    expect(column("quote")).toEqual(["a hybrid planner", "", "x"]);
+    expect(column("quote_found")).toEqual(["yes", "", "no"]);
+  });
+
   it("writes one row per vote with the paper repeated", () => {
     const rows = parse(votesCsv([paper([vote("claude"), vote("openai", { decision: false })])]));
 

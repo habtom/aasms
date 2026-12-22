@@ -14,7 +14,7 @@ export interface SourceConfidence {
   providersUsed: string[];
   unanimousDecisions: number | null;
   splitDecisions: number | null;
-  /** Criteria the votes did not settle (too few valid votes, or a tie). */
+  /** Criteria the votes did not settle (unclear, no majority, or too few valid votes). */
   undecidedCriteria: number | null;
   /** Single votes that failed (an error or an unusable reply). */
   failedVotes: number | null;
@@ -117,7 +117,7 @@ export function formatConfidenceTooltip(info: SourceConfidence): string {
       parts.push(`${info.unanimousDecisions} unanimous · ${info.splitDecisions} split`);
     }
     if (info.undecidedCriteria) {
-      parts.push(`${info.undecidedCriteria} undecided (votes failed or tied)`);
+      parts.push(`${info.undecidedCriteria} undecided (unclear, no majority, or failed)`);
     }
     if (info.failedVotes) {
       parts.push(`${info.failedVotes} failed ${info.failedVotes === 1 ? "vote" : "votes"}`);

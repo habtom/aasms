@@ -28,7 +28,7 @@ async def test_stream_integration_real_service():
         # Simulate slight delay
         await asyncio.sleep(0.01)
         return {
-            "decision": True,
+            "answer": "yes",
             "confidence": 0.9,
             "reasoning": "Mocked reasoning",
             "_response_id": "ctx_123",
@@ -59,8 +59,9 @@ async def test_stream_integration_real_service():
 @pytest.mark.parametrize(
     "reply, is_relevant, needs_review",
     [
-        ({"decision": True, "confidence": 0.9, "reasoning": "fits"}, True, False),
-        ({"decision": False, "confidence": 0.9, "reasoning": "off topic"}, False, False),
+        ({"answer": "yes", "confidence": 0.9, "reasoning": "fits"}, True, False),
+        ({"answer": "no", "confidence": 0.9, "reasoning": "off topic"}, False, False),
+        ({"answer": "unclear", "confidence": 0.5, "reasoning": "not said"}, False, True),
         # An unusable reply decides nothing: the paper goes to review, not out
         ({}, False, True),
     ],

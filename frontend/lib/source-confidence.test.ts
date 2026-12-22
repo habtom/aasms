@@ -172,7 +172,7 @@ describe("formatConfidenceTooltip", () => {
         }),
       ),
     );
-    expect(tooltip).toContain("1 undecided (votes failed or tied)");
+    expect(tooltip).toContain("1 undecided (unclear, no majority, or failed)");
     expect(tooltip).toContain("2 failed votes");
   });
 

@@ -15,25 +15,18 @@ import {
   AlertCircle,
   HelpCircle,
 } from "lucide-react";
-import { AnalysisData, CriterionEval, VoteDetail, VotingDetails, VotingSummary } from "./types";
+import { AnalysisData, CriterionEval, VoteDetail, VotingSummary } from "./types";
+import { EvidenceQuote } from "./evidence";
 import { cn } from "@/lib/utils";
 import { analysisVerdict, criterionAgreementLabel } from "@/lib/screening-outcome";
 import { plainVerdict } from "@/lib/plain-verdict";
+import { ANSWER_LABEL, voteAnswer, type VoteAnswer } from "@/lib/votes";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // ============ Data Normalization ============
 
-interface NormalizedVoteDetail {
-  provider: string;
-  model?: string | null;
-  decision: boolean;
-  confidence: number;
-  reasoning?: string | null;
-  error?: string | null;
-}
-
 interface NormalizedVotingDetails {
-  votes: NormalizedVoteDetail[];
+  votes: VoteDetail[];
   agreementRatio: number;
   voteCount: number;
   totalVoters: number;
@@ -55,10 +48,12 @@ function normalizeVotingDetails(data: any): NormalizedVotingDetails | null {
     votes: votes.map((v: any) => ({
       provider: v.provider,
       model: v.model ?? null,
-      decision: v.decision,
+      decision: v.decision ?? null,
       confidence: v.confidence,
       reasoning: v.reasoning,
       error: v.error,
+      quote: v.quote || null,
+      quoteFound: v.quoteFound ?? v.quote_found ?? null,
     })),
     agreementRatio,
     voteCount,
@@ -82,6 +77,9 @@ function normalizeCriterion(
     reasoning: criterion.reasoning,
     confidence: criterion.confidence,
     undecided: Boolean(criterion.undecided),
+    error: criterion.error ?? null,
+    quote: criterion.quote || null,
+    quoteFound: criterion.quoteFound ?? criterion.quote_found ?? null,
     votingDetails: criterion.votingDetails,
     normalizedVotingDetails: normalizeVotingDetails(votingData),
   };
@@ -133,8 +131,35 @@ function getProviderConfig(provider: string) {
 
 // ============ Vote Chip Component ============
 
+const ANSWER_ICON: Record<VoteAnswer, React.ReactNode> = {
+  yes: <CheckCircle2 className="h-3 w-3 text-green-600" />,
+  no: <XCircle className="h-3 w-3 text-red-600" />,
+  unclear: <HelpCircle className="h-3 w-3 text-orange-600" />,
+  failed: <AlertCircle className="h-3 w-3" />,
+};
+
+const AnswerBadge = ({ answer }: { answer: VoteAnswer }) => (
+  <Badge
+    variant={
+      answer === "yes"
+        ? "default"
+        : answer === "no"
+          ? "destructive"
+          : answer === "unclear"
+            ? "outline"
+            : "secondary"
+    }
+    className={cn(
+      "text-[10px] px-1.5 py-0",
+      answer === "unclear" && "border-orange-300 bg-orange-50 text-orange-700",
+    )}
+  >
+    {ANSWER_LABEL[answer]}
+  </Badge>
+);
+
 interface VoteChipProps {
-  vote: NormalizedVoteDetail;
+  vote: VoteDetail;
 }
 
 const VoteChip = ({ vote }: VoteChipProps) => {
@@ -157,13 +182,7 @@ const VoteChip = ({ vote }: VoteChipProps) => {
             <span className="font-bold">{config.initial}</span>
 
             {/* Decision indicator */}
-            {isError ? (
-              <AlertCircle className="h-3 w-3" />
-            ) : vote.decision ? (
-              <CheckCircle2 className="h-3 w-3 text-green-600" />
-            ) : (
-              <XCircle className="h-3 w-3 text-red-600" />
-            )}
+            {ANSWER_ICON[voteAnswer(vote)]}
           </div>
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-sm">
@@ -173,12 +192,7 @@ const VoteChip = ({ vote }: VoteChipProps) => {
               {vote.model && (
                 <span className="text-[10px] font-normal text-muted-foreground">{vote.model}</span>
               )}
-              <Badge
-                variant={isError ? "secondary" : vote.decision ? "default" : "destructive"}
-                className="text-[10px] px-1.5 py-0"
-              >
-                {isError ? "Error" : vote.decision ? "Yes" : "No"}
-              </Badge>
+              <AnswerBadge answer={voteAnswer(vote)} />
               {!isError && (
                 <span className="text-xs text-muted-foreground">
                   {(vote.confidence * 100).toFixed(0)}%
@@ -236,7 +250,7 @@ const VotingSummaryRow = ({ votingDetails, finalDecision }: VotingSummaryRowProp
 // ============ Provider Reasoning Card ============
 
 interface ProviderReasoningCardProps {
-  vote: NormalizedVoteDetail;
+  vote: VoteDetail;
 }
 
 const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
@@ -247,11 +261,12 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
     <div
       className={cn(
         "flex items-start gap-3 p-3 rounded-lg border",
-        isError
-          ? "bg-gray-50 border-gray-200"
-          : vote.decision
-            ? "bg-green-50/50 border-green-200"
-            : "bg-red-50/50 border-red-200",
+        {
+          failed: "bg-gray-50 border-gray-200",
+          unclear: "bg-orange-50/50 border-orange-200",
+          yes: "bg-green-50/50 border-green-200",
+          no: "bg-red-50/50 border-red-200",
+        }[voteAnswer(vote)],
       )}
     >
       {/* Provider badge */}
@@ -271,12 +286,7 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
         <div className="flex items-center gap-2 mb-1">
           <span className="font-semibold text-sm">{config.name}</span>
           {vote.model && <span className="text-xs text-muted-foreground">{vote.model}</span>}
-          <Badge
-            variant={isError ? "secondary" : vote.decision ? "default" : "destructive"}
-            className="text-[10px] px-1.5 py-0"
-          >
-            {isError ? "Error" : vote.decision ? "Yes" : "No"}
-          </Badge>
+          <AnswerBadge answer={voteAnswer(vote)} />
           {!isError && (
             <span className="text-xs text-muted-foreground">
               {(vote.confidence * 100).toFixed(0)}% confident
@@ -290,6 +300,7 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
         ) : (
           <p className="text-sm text-muted-foreground italic">No reasoning provided</p>
         )}
+        <EvidenceQuote quote={vote.quote} found={vote.quoteFound} />
       </div>
     </div>
   );
@@ -368,7 +379,7 @@ const CriterionCard = ({
           </p>
           {undecided && (
             <p className={cn("text-xs mt-1", styles.muted)}>
-              Undecided: too few valid votes, or the votes were tied
+              Undecided: the text leaves it open, no answer has a majority, or votes failed
             </p>
           )}
 
@@ -432,6 +443,7 @@ const CriterionCard = ({
                 <p className={cn("leading-relaxed", styles.text)}>
                   {criterion.reasoning || "No reasoning provided."}
                 </p>
+                <EvidenceQuote quote={criterion.quote} found={criterion.quoteFound} />
               </div>
             )}
           </div>
@@ -499,6 +511,8 @@ const VotingSummaryBanner = ({ summary }: { summary: VotingSummary }) => {
           {!!summary.undecidedCriteria && ` · ${summary.undecidedCriteria} undecided`}
           {!!summary.failedVotes &&
             ` · ${summary.failedVotes} failed ${summary.failedVotes === 1 ? "vote" : "votes"}`}
+          {!!summary.quotesNotFound &&
+            ` · ${summary.quotesNotFound} ${summary.quotesNotFound === 1 ? "quote" : "quotes"} not found in the text`}
         </span>
       </div>
     </div>
@@ -565,6 +579,7 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
       undecidedCriteria:
         votingSummary.undecidedCriteria ?? (votingSummary as any).undecided_criteria ?? 0,
       failedVotes: votingSummary.failedVotes ?? (votingSummary as any).failed_votes ?? 0,
+      quotesNotFound: votingSummary.quotesNotFound ?? (votingSummary as any).quotes_not_found ?? 0,
     };
   }, [votingSummary]);
 

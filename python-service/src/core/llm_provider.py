@@ -154,12 +154,19 @@ def resolve_provider_name(prefer_small_model: bool = False) -> tuple[str, str]:
     raise ValueError(f"Unknown LLM provider: {provider_name}")
 
 
+def _test_mode_providers() -> list[LLMProvider]:
+    """The three fake models of the test mode (E2E_TEST_MODE)."""
+    from src.core.fake_provider import FakeProvider, VariedFakeProvider
+
+    if settings.e2e_test_answers.strip().lower() == "varied":
+        return [VariedFakeProvider(voice) for voice in ("a", "b", "c")]
+    return [FakeProvider(), FakeProvider(), FakeProvider()]
+
+
 def get_llm_provider(prefer_small_model: bool = False) -> LLMProvider:
     """Factory function to get the configured LLM provider instance."""
     if settings.e2e_test_mode:
-        from src.core.fake_provider import FakeProvider
-
-        return FakeProvider()
+        return _test_mode_providers()[0]
 
     provider_name, model_name = resolve_provider_name(prefer_small_model)
 
@@ -182,9 +189,7 @@ def get_voting_providers(prefer_small_model: bool = True) -> list[LLMProvider]:
     For voting to work properly, at least 2 providers must be configured.
     """
     if settings.e2e_test_mode:
-        from src.core.fake_provider import FakeProvider
-
-        return [FakeProvider(), FakeProvider(), FakeProvider()]
+        return _test_mode_providers()
 
     providers = []
 

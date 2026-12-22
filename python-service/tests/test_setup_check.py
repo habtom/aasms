@@ -7,6 +7,7 @@ from src.core import rate_limiter
 from src.core.usage import record_usage
 from src.main import app
 from src.services import setup_check
+from src.services.screening_answers import ANSWER_SCHEMA
 
 client = TestClient(app)
 
@@ -42,11 +43,25 @@ def test_the_report_names_keys_but_never_shows_them(monkeypatch):
     assert report["models"][0]["limits"]["tokens"]["source"] in ("default", "setting")
 
 
+GOOD = {
+    "quote": "We present a planner that breaks a task into steps",
+    "reasoning": "It presents a planner for household robots.",
+    "answer": "yes",
+    "confidence": 0.98,
+}
+
+
 @pytest.mark.asyncio
 async def test_a_model_that_answers_is_ok(monkeypatch):
+    """The test asks what the screening asks: same prompt, same form of reply."""
+
     async def fake_generate(provider, model, prompt, **kwargs):
+        assert "A planner for household robots" in prompt
+        assert "Reply with this JSON and nothing else" in prompt
+        assert kwargs["response_schema"] == ANSWER_SCHEMA
+        assert kwargs["max_tokens"] == 4000
         record_usage(provider, model, 30, 12, served=f"{model}-2025")
-        return {"ok": True}
+        return GOOD
 
     monkeypatch.setattr(setup_check, "generate_json", fake_generate)
 
@@ -54,6 +69,9 @@ async def test_a_model_that_answers_is_ok(monkeypatch):
 
     assert result["ok"] is True
     assert result["error"] is None
+    assert result["note"] is None
+    assert result["answer"] == "yes"
+    assert result["quote"].startswith("We present a planner")
     assert result["served"] == ["gpt-5-mini-2025"]
     assert (result["input_tokens"], result["output_tokens"]) == (30, 12)
 
@@ -72,12 +90,33 @@ async def test_a_failing_model_says_why(monkeypatch):
     assert "model not found" in result["error"]
 
     monkeypatch.setattr(setup_check, "generate_json", odd)
-    assert (await setup_check.test_model("gemini", "x"))["error"].startswith("Unexpected reply")
+    result = await setup_check.test_model("gemini", "x")
+    assert result["ok"] is False
+    assert result["error"].startswith("malformed answer")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply, note",
+    [
+        ({**GOOD, "answer": "unclear"}, 'It answered "unclear"'),
+        ({**GOOD, "quote": "The robot was sold to 40 homes"}, "no quote that is in the test paper"),
+        ({**GOOD, "quote": ""}, "no quote that is in the test paper"),
+    ],
+)
+async def test_an_odd_answer_is_usable_but_noted(monkeypatch, reply, note):
+    async def fake_generate(provider, model, prompt, **kwargs):
+        return reply
+
+    monkeypatch.setattr(setup_check, "generate_json", fake_generate)
+    result = await setup_check.test_model("gemini", "x")
+    assert result["ok"] is True
+    assert note in result["note"]
 
 
 def test_the_endpoints(monkeypatch):
     async def fake_generate(provider, model, prompt, **kwargs):
-        return {"ok": True}
+        return GOOD
 
     monkeypatch.setattr(setup_check, "generate_json", fake_generate)
 

@@ -337,47 +337,6 @@ export interface RQSummaryData {
   saveFailed?: boolean;
 }
 
-// ============ Multi-LLM Voting Types ============
-
-export interface VoteDetail {
-  provider: string;
-  decision: boolean;
-  confidence: number;
-  reasoning?: string | null;
-  error?: string | null;
-}
-
-export interface VotingDetails {
-  votes: VoteDetail[];
-  agreementRatio: number;
-  voteCount: number;
-  totalVoters: number;
-}
-
-export interface VotingSummary {
-  totalProviders: number;
-  providersUsed: string[];
-  overallAgreementRatio: number;
-  totalCriteriaEvaluated: number;
-  unanimousDecisions: number;
-  splitDecisions: number;
-}
-
-export interface CriterionEvalWithVoting {
-  criterion: string;
-  decision: boolean;
-  reasoning: string;
-  confidence: number;
-  votingDetails?: VotingDetails | null;
-}
-
-export interface AnalysisWithVoting {
-  votingEnabled: boolean;
-  votingSummary?: VotingSummary | null;
-  inclusionCriteria?: CriterionEvalWithVoting[];
-  exclusionCriteria?: CriterionEvalWithVoting[];
-}
-
 // ============ API Response Types ============
 
 export interface AnalysisApiResponse<T> {

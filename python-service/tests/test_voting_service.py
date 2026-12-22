@@ -39,7 +39,6 @@ async def test_unanimous_positive(fake_provider_factory):
     result = await service.vote_on_criterion(
         prompt="test prompt",
         criterion="test criterion",
-        response_schema={"decision": "boolean"},
     )
 
     assert result.final_decision is True
@@ -56,7 +55,6 @@ async def test_unanimous_negative(fake_provider_factory):
     result = await service.vote_on_criterion(
         prompt="test prompt",
         criterion="test criterion",
-        response_schema={"decision": "boolean"},
     )
 
     assert result.final_decision is False
@@ -73,9 +71,7 @@ async def test_majority_two_to_one(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is True
     assert result.vote_count == 2
@@ -92,9 +88,7 @@ async def test_majority_one_to_two(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is False
     assert result.vote_count == 2
@@ -109,14 +103,12 @@ async def test_tie_is_undecided_not_a_negative_vote(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.undecided is True
     assert result.final_decision is False  # placeholder only
     assert result.aggregated_confidence == 0.0
-    assert "tied" in result.aggregated_reasoning
+    assert "decide nothing (1 yes, 1 no)" in result.aggregated_reasoning
     assert "fits" in result.aggregated_reasoning and "does not fit" in result.aggregated_reasoning
 
 
@@ -132,9 +124,7 @@ async def test_failed_vote_next_to_a_split_is_undecided(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.undecided is True
     assert result.failed_votes == 1
@@ -149,12 +139,79 @@ async def test_majority_is_decided(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.undecided is False
     assert result.failed_votes == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answers, undecided, met",
+    [
+        # More than half of the valid votes decide
+        ([True, True, None], False, True),
+        ([False, False, None], False, False),
+        ([True, True, False], False, True),
+        # "Unclear" is a vote for neither side
+        ([True, None, None], True, False),
+        ([False, None, None], True, False),
+        ([True, False, None], True, False),
+        ([None, None, None], True, False),
+        ([True, None], True, False),
+    ],
+)
+async def test_unclear_counts_for_neither_side(fake_provider_factory, answers, undecided, met):
+    service = MultiLLMVotingService([fake_provider_factory(decision=a) for a in answers])
+
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
+
+    assert result.undecided is undecided
+    assert result.final_decision is met
+    assert result.unclear_votes == answers.count(None)
+    assert result.failed_votes == 0
+
+
+@pytest.mark.asyncio
+async def test_the_reason_of_an_open_criterion_counts_the_answers(fake_provider_factory):
+    service = MultiLLMVotingService(
+        [
+            fake_provider_factory(decision=True, reasoning="a planner is named"),
+            fake_provider_factory(decision=None, reasoning="no word on the horizon"),
+            fake_provider_factory(decision=None, reasoning="the abstract is short"),
+        ]
+    )
+
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
+
+    assert result.aggregated_reasoning.startswith("The votes decide nothing (1 yes, 2 unclear).")
+    assert "no word on the horizon" in result.aggregated_reasoning
+    summary = service.compute_voting_summary([result])
+    assert summary.undecided_criteria == 1
+    assert summary.unclear_votes == 2
+    assert summary.failed_votes == 0
+
+
+@pytest.mark.asyncio
+async def test_quotes_are_checked_against_the_paper(fake_provider_factory):
+    """A quote that is not in the title or abstract is flagged; the vote still counts."""
+    right, wrong, none = (fake_provider_factory() for _ in range(3))
+    base = {"reasoning": "r", "answer": "yes", "confidence": 0.9}
+    right.set_responses([{**base, "quote": "We present a hybrid planner"}])
+    wrong.set_responses([{**base, "quote": "The planner was used in a factory"}])
+    none.set_responses([{**base, "quote": ""}])
+    service = MultiLLMVotingService([right, wrong, none])
+
+    result = await service.vote_on_criterion(
+        prompt="test",
+        criterion="C1",
+        source_content={"title": "T", "abstract": "We present a hybrid planner for robots."},
+    )
+
+    assert [v.quote_found for v in result.individual_votes] == [True, False, None]
+    assert result.vote_count == 3
+    assert service.compute_voting_summary([result]).quotes_not_found == 1
+    assert result.individual_votes[0].to_dict()["quote"] == "We present a hybrid planner"
 
 
 # --- Confidence Aggregation ---
@@ -169,9 +226,7 @@ async def test_confidence_from_agreeing_voters_only(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is True
     # Confidence from agreeing voters (0.9, 0.7), not the dissenter (0.95)
@@ -190,9 +245,7 @@ async def test_reasoning_from_agreeing_voters(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert "good paper" in result.aggregated_reasoning
     assert "relevant topic" in result.aggregated_reasoning
@@ -215,9 +268,7 @@ async def test_one_provider_fails_still_votes(fake_provider_factory):
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is True
     assert result.vote_count == 2
@@ -228,11 +279,10 @@ async def test_one_provider_fails_still_votes(fake_provider_factory):
 
 @pytest.mark.asyncio
 async def test_empty_reply_is_a_failed_vote_not_a_negative_one(fake_provider_factory):
-    """An unparseable reply arrives as {} and must not become a silent decision=False vote.
+    """A reply that does not match the form must not become a silent "no".
 
-    llm_client returns {} instead of raising when a response is empty or does not match
-    the schema. Counting that as a valid "criterion not satisfied" vote would push every
-    affected paper toward exclusion with no error visible anywhere.
+    Counting it as a valid "criterion not met" vote would push every affected paper toward
+    exclusion with no error visible anywhere.
     """
     malformed = fake_provider_factory(decision=True)
     malformed.set_responses([{}])
@@ -240,12 +290,10 @@ async def test_empty_reply_is_a_failed_vote_not_a_negative_one(fake_provider_fac
     providers = [fake_provider_factory(decision=True), malformed]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     phantom = next(v for v in result.individual_votes if v.provider == "fake" and v.error)
-    assert "decision" in phantom.error
+    assert "'answer'" in phantom.error
     assert sum(1 for v in result.individual_votes if v.error is None) == 1
 
 
@@ -266,9 +314,7 @@ async def test_empty_reply_does_not_fake_a_conflicted_vote(fake_provider_factory
     ]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is True
     assert result.vote_count == 2
@@ -277,20 +323,17 @@ async def test_empty_reply_does_not_fake_a_conflicted_vote(fake_provider_factory
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("decision", ["false", "true", None, 1])
-async def test_non_boolean_decision_is_a_failed_vote(fake_provider_factory, decision):
-    """bool("false") is True and bool(None) is False: neither may count as a vote."""
+@pytest.mark.parametrize("answer", ["false", "maybe", None, 1, ""])
+async def test_another_answer_is_a_failed_vote(fake_provider_factory, answer):
     odd = fake_provider_factory()
-    odd.set_responses([{"decision": decision, "confidence": 0.9, "reasoning": "x"}])
+    odd.set_responses([{"answer": answer, "confidence": 0.9, "reasoning": "x"}])
     service = MultiLLMVotingService([fake_provider_factory(), fake_provider_factory(), odd])
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     failed = [v for v in result.individual_votes if v.error]
     assert len(failed) == 1
-    assert "boolean 'decision'" in failed[0].error
+    assert "yes, no or unclear" in failed[0].error
     assert result.vote_count == 2
 
 
@@ -305,9 +348,7 @@ async def test_insufficient_valid_votes(fake_provider_factory):
     providers = [fake_provider_factory(decision=True), failing1, failing2]
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is False
     assert result.vote_count == 0
@@ -327,9 +368,7 @@ async def test_all_providers_fail(fake_provider_factory):
 
     service = MultiLLMVotingService([failing1, failing2])
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     assert result.final_decision is False
     assert result.agreement_ratio == 0.0
@@ -341,11 +380,12 @@ async def test_all_providers_fail(fake_provider_factory):
 SOURCE = {"title": "A study", "abstract": "Something relevant"}
 
 
-def _evaluation(criterion_id: str, decision: bool, reasoning: str = "because") -> dict:
-    return {"id": criterion_id, "reasoning": reasoning, "decision": decision, "confidence": 0.8}
+def _evaluation(criterion_id: str, met: bool | None, reasoning: str = "because") -> dict:
+    answer = "unclear" if met is None else "yes" if met else "no"
+    return {"id": criterion_id, "reasoning": reasoning, "answer": answer, "confidence": 0.8}
 
 
-def _batch_reply(**decisions: bool) -> dict:
+def _batch_reply(**decisions: bool | None) -> dict:
     return {"evaluations": [_evaluation(cid, d) for cid, d in decisions.items()]}
 
 
@@ -398,7 +438,7 @@ async def test_batch_entry_without_id_is_not_matched_to_any_criterion(fake_provi
     """A reply entry that names no criterion must not be read as the answer to every one."""
     unlabeled = fake_provider_factory()
     unlabeled.set_responses(
-        [{"evaluations": [{"reasoning": "?", "decision": True, "confidence": 0.9}]}]
+        [{"evaluations": [{"reasoning": "?", "answer": "yes", "confidence": 0.9}]}]
     )
     providers = [fake_provider_factory(decision=False), fake_provider_factory(decision=False)]
     service = MultiLLMVotingService([*providers, unlabeled])
@@ -417,17 +457,17 @@ async def test_batch_entry_without_id_is_not_matched_to_any_criterion(fake_provi
 @pytest.mark.parametrize(
     "broken_i1, expected_error",
     [
-        ({"id": "I1", "reasoning": "cut off"}, "decision"),
-        ({"id": "I1", "decision": "true", "confidence": 0.9}, "decision"),
-        ({"id": "I1", "decision": None, "confidence": 0.9}, "decision"),
-        ({"id": "I1", "decision": True, "confidence": "high"}, "confidence"),
+        ({"id": "I1", "reasoning": "cut off"}, "answer"),
+        ({"id": "I1", "answer": "true", "confidence": 0.9}, "answer"),
+        ({"id": "I1", "answer": None, "confidence": 0.9}, "answer"),
+        ({"id": "I1", "answer": "yes", "confidence": "high"}, "confidence"),
     ],
 )
 async def test_batch_malformed_evaluation_is_a_failed_vote(
     fake_provider_factory, broken_i1, expected_error
 ):
-    """Same rules as the per-criterion path: a non-boolean decision or a non-numeric
-    confidence is a failed vote, not a silent decision=False (or True)."""
+    """Same rules as the per-criterion path: another answer than yes, no or unclear, or a
+    confidence that is not a number, is a failed vote, not a silent "no" (or "yes")."""
     malformed = fake_provider_factory()
     malformed.set_responses([{"evaluations": [broken_i1, _evaluation("I2", True)]}])
     providers = [fake_provider_factory(decision=True), fake_provider_factory(decision=True)]
@@ -480,8 +520,8 @@ async def test_batch_reply_without_ids_is_not_read_by_position(fake_provider_fac
         [
             {
                 "evaluations": [
-                    {"criterion": "E1", "reasoning": "a", "decision": True, "confidence": 0.9},
-                    {"criterion": "I1", "reasoning": "b", "decision": False, "confidence": 0.9},
+                    {"criterion": "E1", "reasoning": "a", "answer": "yes", "confidence": 0.9},
+                    {"criterion": "I1", "reasoning": "b", "answer": "no", "confidence": 0.9},
                 ]
             }
         ]
@@ -658,9 +698,7 @@ async def test_each_vote_records_the_model_that_cast_it(fake_provider_factory):
     )
     service = MultiLLMVotingService(providers)
 
-    result = await service.vote_on_criterion(
-        prompt="test", criterion="C1", response_schema={"decision": "boolean"}
-    )
+    result = await service.vote_on_criterion(prompt="test", criterion="C1")
 
     # A failed vote keeps its model too, so failures can be traced to a model
     assert [v.model for v in result.individual_votes] == [
@@ -732,3 +770,20 @@ def test_voting_summary_to_dict():
     assert d["providers_used"] == ["claude", "openai", "gemini"]
     assert d["undecided_criteria"] == 0
     assert d["failed_votes"] == 0
+
+
+@pytest.mark.asyncio
+async def test_batch_reads_unclear_answers_and_quotes(fake_provider_factory):
+    providers = [fake_provider_factory() for _ in range(3)]
+    for p in providers:
+        reply = _batch_reply(I1=None, I2=True, E1=False)
+        reply["evaluations"][1]["quote"] = "Something relevant"
+        p.set_responses([reply])
+    service = MultiLLMVotingService(providers)
+
+    inclusion, exclusion = await _vote_all(service)
+
+    assert [v.undecided for v in inclusion] == [True, False]
+    assert inclusion[1].final_decision is True
+    assert all(v.quote_found is True for v in inclusion[1].individual_votes)
+    assert exclusion[0].undecided is False

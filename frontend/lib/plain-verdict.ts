@@ -5,6 +5,7 @@
  * the study, or by the label their text starts with ("IC3: ...").
  */
 import { analysisVerdict } from "./screening-outcome";
+import { tallyText, tallyVotes, type VoteTally } from "./votes";
 
 export interface PlainVote {
   decision?: boolean | null;
@@ -16,6 +17,8 @@ export interface PlainCriterion {
   decision?: boolean;
   fulfilled?: boolean;
   undecided?: boolean;
+  reasoning?: string | null;
+  error?: string | null;
   votingDetails?: { votes?: PlainVote[] } | null;
   voting_details?: { votes?: PlainVote[] } | null;
 }
@@ -54,20 +57,11 @@ function joinAnd(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-interface Tally {
-  yes: number;
-  no: number;
-  failed: number;
-  total: number;
-}
-
 /** The votes on one criterion, or null when one model decided it alone. */
-function tally(c: PlainCriterion): Tally | null {
+function tally(c: PlainCriterion): VoteTally | null {
   const votes = (c.votingDetails ?? c.voting_details)?.votes;
   if (!votes || votes.length < 2) return null;
-  const failed = votes.filter((v) => v.error).length;
-  const yes = votes.filter((v) => !v.error && v.decision === true).length;
-  return { yes, no: votes.length - failed - yes, failed, total: votes.length };
+  return tallyVotes(votes);
 }
 
 const met = (c: PlainCriterion) => Boolean(c.decision ?? c.fulfilled);
@@ -82,7 +76,7 @@ function joinSemicolons(items: string[]): string {
 }
 
 /** How the models decided a criterion: "unanimously" or "by 2 of 3 votes". */
-function decidedBy(t: Tally, decision: boolean): { text: string; unanimous: boolean } {
+function decidedBy(t: VoteTally, decision: boolean): { text: string; unanimous: boolean } {
   const majority = decision ? t.yes : t.no;
   const unanimous = t.failed === 0 && majority === t.total;
   return {
@@ -94,11 +88,15 @@ function decidedBy(t: Tally, decision: boolean): { text: string; unanimous: bool
 /** Why a criterion stayed undecided. */
 function undecidedBecause(c: PlainCriterion): string {
   const t = tally(c);
-  if (!t) return "the model gave no usable answer";
-  const valid = t.yes + t.no;
+  if (!t) {
+    return c.error || c.reasoning?.startsWith("LLM error")
+      ? "the model gave no usable answer"
+      : "the model finds that the text leaves it open";
+  }
+  const valid = t.total - t.failed;
   if (valid < 2) return `only ${valid} of ${t.total} votes came back`;
-  const failed = t.failed === 0 ? "" : ` and ${t.failed} failed`;
-  return `the votes were tied ${t.yes} to ${t.no}${failed}`;
+  if (t.unclear === t.total) return "all models find that the text leaves it open";
+  return `no answer has a majority (${tallyText(t)})`;
 }
 
 interface Named {

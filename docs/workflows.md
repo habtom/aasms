@@ -54,7 +54,8 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
 | Cost and time before each run | Estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, "Screen All Pending" |
 | AI screening (inclusion/exclusion) | LLM evaluates per criterion with confidence | ✅ | Source detail → Analysis panel |
-| Multi-LLM voting | Majority vote across Claude/OpenAI/Gemini; a failed or tied vote that settles the outcome sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
+| Multi-LLM voting | Yes, no or unclear from Claude, OpenAI and Gemini on every criterion; more than half decide, and a criterion left open sends the paper to Needs review, never out | ✅ | Automatic when 2+ providers configured |
+| Evidence for every vote | The words of the paper each vote rests on, looked up in the title and abstract, marked there, and flagged when they are not in the text | ✅ | Source detail → Abstract, Analysis panel |
 | The verdict in plain words | Which criteria excluded a paper or stayed undecided, and how the models voted on them | ✅ | Source detail → Analysis panel |
 | Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening | ✅ | Sources page banner |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
@@ -65,7 +66,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Stability of the screening | A seeded sample (half passed on, half excluded) screened once more; agreement, weighted kappa, changes by criterion and by model | ✅ | Screening page → Stability check |
 | Inter-rater agreement between two people | Only the tool against one person so far | ⚠️ Partial | Screening page |
 | PRISMA flow diagram | Counts per stage, the excluded papers by their first exclusion reason, PNG export | ✅ | Analysis → Overview |
-| Every vote as data | One row per vote with model, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
+| Every vote as data | One row per vote with model, quote, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
 
 ### Phase 4: Data Extraction & Classification
 
@@ -130,10 +131,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 ### 4. Accounts and Roles
 **Priority: Low.** On a team server, every ORCID iD on the list can do everything. Roles (who may screen, who may change the criteria) would need accounts inside the app.
 
-### 5. Evidence for Each Criterion
-**Priority: Medium, planned.** Each vote has its reasoning, but not the sentence of the title or abstract it rests on. A short quote per criterion would make a verdict quicker to check. It changes the prompts, so it goes in before a calibration or after the screening of a population, not in between.
-
-### 6. Local Models
+### 5. Local Models
 **Priority: Low, planned.** Open models served on the team's own hardware (for example at the LRZ) as a fourth voter or in place of a provider. Also a prompt and model change, with the same timing rule.
 
 ---

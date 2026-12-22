@@ -7,7 +7,7 @@ export function statusLabel(status: string): string {
 const VERDICT_TEXT: Record<string, string> = {
   INCLUDE: "kept by the tool",
   EXCLUDE: "excluded by the tool",
-  REVIEW: "left for review by the tool (a vote failed or the votes were tied)",
+  REVIEW: "left for review by the tool (at least one criterion stayed open)",
 };
 
 /**

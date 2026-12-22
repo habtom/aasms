@@ -323,8 +323,8 @@ export function BatchProgressModal({
                 )}
                 {!!summary.needsReview && (
                   <div className="text-sm">
-                    <span className="font-medium">{summary.needsReview}</span> need review (a vote
-                    failed or the votes were tied)
+                    <span className="font-medium">{summary.needsReview}</span> need review (a
+                    criterion stayed open)
                   </div>
                 )}
                 {summary.skipped !== undefined && summary.skipped > 0 && (

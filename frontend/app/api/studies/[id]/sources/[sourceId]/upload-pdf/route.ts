@@ -20,7 +20,7 @@ import { addUsage } from "@/lib/services/screening/usage";
 
 const REVIEW_NOTE =
   "Needs review: the full-text analysis reached no decision on at least one criterion " +
-  "(a vote failed or the votes were tied).";
+  "(the models found it unclear, had no majority, or failed).";
 
 export async function POST(
   request: NextRequest,

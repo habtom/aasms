@@ -5,8 +5,8 @@ export interface ScreeningResult {
   is_relevant: boolean;
   /**
    * True when the screening reached no decision on a criterion that settles the
-   * outcome (a vote failed, or the votes were tied). is_relevant is false then, but
-   * the paper must go to human review, not be excluded.
+   * outcome (the models found it unclear, had no majority, or failed). is_relevant is
+   * false then, but the paper must go to human review, not be excluded.
    */
   needs_review?: boolean;
   confidence: number;
@@ -32,7 +32,7 @@ export function screeningOutcome(result: ScreeningResult): ScreeningOutcome {
 export interface CriterionOutcome {
   decision?: boolean;
   fulfilled?: boolean;
-  /** True when the votes settled nothing: too few valid votes, or a tie. */
+  /** True when the votes settled nothing: unclear, no majority, or too few valid votes. */
   undecided?: boolean;
 }
 

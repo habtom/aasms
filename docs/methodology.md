@@ -136,7 +136,7 @@ The SMS Assistant platform implements the above methodology as follows:
 | Search strategy documentation | Parameters → Search Protocol tab |
 | Source import | Bulk import (IEEE, ACM, SCOPUS), PDF upload, URL import, Chrome extension |
 | Screening | AI-powered inclusion/exclusion with per-criterion analysis |
-| Multi-reviewer agreement | Multi-LLM voting (Claude + OpenAI + Gemini majority vote) |
+| Multi-reviewer agreement | Multi-LLM voting (Claude, OpenAI and Gemini answer yes, no or unclear on every criterion, each with a quote; more than half decide) |
 | Classification scheme | Parameters → Classification tab (CLOSED, OPEN, OPEN_CODED facets) |
 | Keywording / open coding | Coding Wizard for emergent categories |
 | Frequency analysis | Analysis → Distributions tab |

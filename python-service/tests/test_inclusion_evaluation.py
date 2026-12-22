@@ -184,9 +184,9 @@ async def test_single_llm_provider_error_returns_failed_criterion(fake_provider_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reply", [{}, {"decision": "false"}, {"decision": None}])
+@pytest.mark.parametrize("reply", [{}, {"decision": True}, {"answer": "maybe"}, {"answer": None}])
 async def test_single_llm_malformed_reply_is_undecided_not_a_negative(fake_provider, reply):
-    """llm_client returns {} for an unusable reply; bool() of it must not mean "not met"."""
+    """A reply without a usable answer must not mean "not met"."""
     fake_provider.set_responses([reply])
     service = InclusionEvaluationService(llm_provider=fake_provider, use_voting=False)
 

@@ -424,8 +424,10 @@ model AnalysisVote {
   criterionText   String         // The criterion text being evaluated
   provider        String         // "openai", "claude", "gemini"
   model           String?        // Model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
-  decision        Boolean        // The LLM's decision
+  decision        Boolean?       // true: yes; false: no; null: unclear, or the vote failed
   confidence      Float          // Confidence score (0-1)
+  quote           String?        // The words of the paper the answer rests on
+  quoteFound      Boolean?       // Whether those words are in the text the model was given
   reasoning       String?        // Reasoning for the decision
   error           String?        // Error message if the vote failed
   stage           AnalysisStage  @default(FULL_TEXT)

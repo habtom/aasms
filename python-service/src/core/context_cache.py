@@ -7,12 +7,14 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# A paper's text is sent once and referred to from then on only when it is long. A title
+# and abstract go into every prompt: that costs little and leaves nothing to memory.
+MIN_CACHED_CHARS = 8000
+
 
 def is_openai_provider(llm_provider: Any) -> bool:
     """Check if the provider is an OpenAI provider that supports context caching."""
-    return hasattr(llm_provider, "model") and "gpt" in getattr(
-        llm_provider, "model", ""
-    )
+    return hasattr(llm_provider, "model") and "gpt" in getattr(llm_provider, "model", "")
 
 
 async def initialize_context(
@@ -29,7 +31,8 @@ async def initialize_context(
     context_id = previous_response_id
     reuse_context = False
 
-    if not context_id and is_openai_provider(llm_provider):
+    excerpt = source_content.get("content_excerpt") or ""
+    if not context_id and len(excerpt) >= MIN_CACHED_CHARS and is_openai_provider(llm_provider):
         try:
             logger.info("context_cache: initializing context with OpenAI Responses API")
             init_prompt = (
@@ -38,7 +41,7 @@ async def initialize_context(
                 "Source Content:\n"
                 f"Title: {source_content.get('title', 'Unknown')}\n"
                 f"Abstract: {source_content.get('abstract', '')}\n"
-                f"Full Text: {source_content.get('content_excerpt', '')[:50000]}\n"
+                f"Full Text: {excerpt}\n"
             )
             init_result = await llm_provider.generate_structured_output(
                 prompt=init_prompt,
@@ -72,6 +75,5 @@ async def initialize_context(
 def normalize_criteria(criteria: list[Any]) -> list[str]:
     """Normalize criteria from mixed dict/string format to plain strings."""
     return [
-        c["criterion"] if isinstance(c, dict) and "criterion" in c else str(c)
-        for c in criteria
+        c["criterion"] if isinstance(c, dict) and "criterion" in c else str(c) for c in criteria
     ]

@@ -14,6 +14,13 @@ from typing import Any
 
 from src.core.llm_provider import LLMProvider
 from src.core.prompts import build_all_criteria_prompt
+from src.services.screening_answers import (
+    ALL_ANSWERS_SCHEMA,
+    ANSWER_SCHEMA,
+    Answer,
+    answer_word,
+    read_answer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,17 +31,47 @@ def _model_of(provider: LLMProvider) -> str | None:
     return model if isinstance(model, str) and model else None
 
 
+def _name_of(provider: LLMProvider) -> str:
+    """ "claude" for a ClaudeProvider; a provider may also carry its own vote_name."""
+    name = getattr(provider, "vote_name", None)
+    if isinstance(name, str) and name:
+        return name
+    return type(provider).__name__.replace("Provider", "").lower()
+
+
 @dataclass
 class VoteResult:
     """Result from a single LLM's vote on a criterion."""
 
     provider: str
-    decision: bool
+    # True: yes; False: no; None: unclear, or the vote failed (then error says why)
+    decision: bool | None
     confidence: float
     reasoning: str
     error: str | None = None
     # The model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
     model: str | None = None
+    # The words of the paper the answer rests on, and whether they are in its text
+    quote: str = ""
+    quote_found: bool | None = None
+
+    @classmethod
+    def from_answer(cls, provider: str, model: str | None, answer: Answer) -> "VoteResult":
+        return cls(
+            provider=provider,
+            decision=answer.decision,
+            confidence=answer.confidence,
+            reasoning=answer.reasoning,
+            error=answer.error,
+            model=model,
+            quote=answer.quote,
+            quote_found=answer.quote_found,
+        )
+
+    @property
+    def unclear(self) -> bool:
+        """True when the model answered that the text leaves the question open."""
+        return self.error is None and self.decision is None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -45,6 +82,8 @@ class VoteResult:
             "confidence": self.confidence,
             "reasoning": self.reasoning,
             "error": self.error,
+            "quote": self.quote,
+            "quote_found": self.quote_found,
         }
 
 
@@ -60,15 +99,21 @@ class AggregatedVote:
     individual_votes: list[VoteResult] = field(default_factory=list)
     aggregated_confidence: float = 0.5
     aggregated_reasoning: str = ""
-    # True when the votes settle nothing: fewer than two valid votes, or the valid
-    # votes are tied. final_decision is then False only as a placeholder; the paper
-    # must go to human review rather than count this criterion as not met.
+    # True when the votes settle nothing: fewer than two valid votes, or neither "yes"
+    # nor "no" from more than half of them. final_decision is then False only as a
+    # placeholder; the paper must go to human review rather than count this criterion
+    # as not met.
     undecided: bool = False
 
     @property
     def failed_votes(self) -> int:
         """Number of providers whose vote failed (an error or an unusable reply)."""
         return sum(1 for v in self.individual_votes if v.error is not None)
+
+    @property
+    def unclear_votes(self) -> int:
+        """Number of models that found the text leaves the question open."""
+        return sum(1 for v in self.individual_votes if v.unclear)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -83,6 +128,7 @@ class AggregatedVote:
             "aggregated_reasoning": self.aggregated_reasoning,
             "undecided": self.undecided,
             "failed_votes": self.failed_votes,
+            "unclear_votes": self.unclear_votes,
         }
 
 
@@ -96,8 +142,10 @@ class VotingSummary:
     total_criteria_evaluated: int
     unanimous_decisions: int  # every provider voted and all agree
     split_decisions: int  # the valid votes disagree, but a majority decides
-    undecided_criteria: int = 0  # no majority: too few valid votes, or a tie
+    undecided_criteria: int = 0  # no majority for "yes" or "no", or too few valid votes
     failed_votes: int = 0  # single votes that failed, summed over all criteria
+    unclear_votes: int = 0  # single votes that answered "unclear"
+    quotes_not_found: int = 0  # single votes whose quote is not in the paper's text
     models_used: list[str] = field(default_factory=list)  # in the order of providers_used
 
     def to_dict(self) -> dict[str, Any]:
@@ -111,6 +159,8 @@ class VotingSummary:
             "split_decisions": self.split_decisions,
             "undecided_criteria": self.undecided_criteria,
             "failed_votes": self.failed_votes,
+            "unclear_votes": self.unclear_votes,
+            "quotes_not_found": self.quotes_not_found,
             "models_used": self.models_used,
         }
 
@@ -119,8 +169,9 @@ class MultiLLMVotingService:
     """Service for multi-LLM consensus voting.
 
     Implements the multi-researcher paradigm from systematic mapping study methodology:
-    - Each LLM independently evaluates each criterion
-    - Pure majority voting determines the final decision (no confidence weighting)
+    - Each LLM independently answers each criterion with yes, no or unclear
+    - More than half of the valid votes decide (no confidence weighting); without such a
+      majority the criterion stays undecided and the paper goes to a person
     - Falls back to fewer providers if one fails (minimum 2 required for valid vote)
     - Stores individual votes for audit trail
     """
@@ -137,7 +188,7 @@ class MultiLLMVotingService:
                 f"MultiLLMVotingService requires at least 2 providers. Got {len(providers)}."
             )
         self.providers = providers
-        self.provider_names = [type(p).__name__.replace("Provider", "").lower() for p in providers]
+        self.provider_names = [_name_of(p) for p in providers]
         # The exact model of each provider, recorded with every vote
         self.provider_models = [_model_of(p) for p in providers]
 
@@ -145,7 +196,7 @@ class MultiLLMVotingService:
         self,
         prompt: str,
         criterion: str,
-        response_schema: dict[str, Any],
+        source_content: dict[str, Any] | None = None,
     ) -> AggregatedVote:
         """
         Have all providers vote on a single criterion.
@@ -154,14 +205,14 @@ class MultiLLMVotingService:
         Args:
             prompt: The prompt to send to each LLM
             criterion: The criterion text being evaluated
-            response_schema: Expected response schema for structured output
+            source_content: The paper as sent, to look the quotes up in
 
         Returns:
             AggregatedVote with final decision and individual votes
         """
         # Run all providers in parallel
         tasks = [
-            self._get_single_vote(provider, name, prompt, response_schema)
+            self._get_single_vote(provider, name, prompt, source_content)
             for provider, name in zip(self.providers, self.provider_names, strict=True)
         ]
 
@@ -200,18 +251,6 @@ class MultiLLMVotingService:
             source_content=source_content,
             research_questions=research_questions,
         )
-        # Reasoning precedes decision, as in the per-criterion schema, so the model
-        # writes its analysis before it commits to the boolean.
-        response_schema = {
-            "evaluations": [
-                {
-                    "id": "string",
-                    "reasoning": "string",
-                    "decision": "boolean",
-                    "confidence": "number",
-                }
-            ]
-        }
         # Generous on purpose: OpenAI reasoning tokens and Gemini thinking tokens count
         # against this cap, and a reply cut off by it fails this provider on every
         # criterion at once. (Each per-criterion call gets the provider default, 4000.)
@@ -220,7 +259,7 @@ class MultiLLMVotingService:
         replies = await asyncio.gather(
             *[
                 self._get_batch_reply(
-                    provider, name, prompt, response_schema, max_tokens, criterion_ids
+                    provider, name, prompt, ALL_ANSWERS_SCHEMA, max_tokens, criterion_ids
                 )
                 for provider, name in zip(self.providers, self.provider_names, strict=True)
             ]
@@ -229,7 +268,9 @@ class MultiLLMVotingService:
         aggregated = []
         for criterion_id, criterion in zip(criterion_ids, criteria, strict=True):
             votes = [
-                self._vote_from_evaluation(name, evaluations.get(criterion_id), error, model)
+                self._vote_from_evaluation(
+                    name, evaluations.get(criterion_id), error, model, source_content
+                )
                 for name, model, (evaluations, error) in zip(
                     self.provider_names, self.provider_models, replies, strict=True
                 )
@@ -302,41 +343,21 @@ class MultiLLMVotingService:
         evaluation: dict[str, Any] | None,
         error: str | None,
         model: str | None = None,
+        source_content: dict[str, Any] | None = None,
     ) -> VoteResult:
         """Turn one provider's evaluation of one criterion into a vote.
 
-        Same rules as _get_single_vote: an evaluation without a boolean decision, or with
-        a confidence that is not a number, is a failed vote, never a silent decision=False.
+        Same rules as _get_single_vote: an evaluation without a usable answer is a failed
+        vote, never a silent "no".
         """
-        confidence = 0.0
         if error is None and evaluation is None:
             error = "no evaluation for this criterion in the reply"
-        elif error is None and not isinstance(evaluation.get("decision"), bool):
-            error = f"malformed evaluation, no boolean 'decision': {str(evaluation)[:200]}"
-        elif error is None:
-            try:
-                confidence = float(evaluation.get("confidence", 0.5))
-            except (TypeError, ValueError):
-                error = f"malformed evaluation, non-numeric 'confidence': {str(evaluation)[:200]}"
-
-        if error is not None:
-            return VoteResult(
-                provider=provider_name,
-                decision=False,
-                confidence=0.0,
-                reasoning="",
-                error=error,
-                model=model,
-            )
-
-        return VoteResult(
-            provider=provider_name,
-            decision=evaluation["decision"],
-            confidence=confidence,
-            reasoning=str(evaluation.get("reasoning") or ""),
-            error=None,
-            model=model,
+        answer = (
+            Answer(None, error=error)
+            if error is not None
+            else read_answer(evaluation, source_content)
         )
+        return VoteResult.from_answer(provider_name, model, answer)
 
     def _aggregate(self, criterion: str, votes: list[VoteResult]) -> AggregatedVote:
         """Majority vote over one criterion's votes; failed votes do not count."""
@@ -363,41 +384,43 @@ class MultiLLMVotingService:
                 undecided=True,
             )
 
-        # Pure majority voting (each LLM gets 1 vote regardless of confidence)
-        positive_votes = sum(1 for v in valid_votes if v.decision)
-        negative_votes = len(valid_votes) - positive_votes
-        majority_threshold = len(valid_votes) / 2
+        # Majority voting: each model has one vote, whatever its confidence, and an answer
+        # needs more than half of the valid votes. "Unclear" is a vote for neither side:
+        # reading it, or a tie, as "not met" would exclude a paper nobody found unfit.
+        yes = sum(1 for v in valid_votes if v.decision is True)
+        no = sum(1 for v in valid_votes if v.decision is False)
+        unclear = len(valid_votes) - yes - no
+        majority = len(valid_votes) / 2
+        final_decision = yes > majority
+        undecided = not final_decision and not no > majority
 
-        final_decision = positive_votes > majority_threshold
-        vote_count = positive_votes if final_decision else negative_votes
-        # A tie (1:1 after a failed vote, or with two providers) has no majority.
-        # Reading it as "not met" would exclude the paper on half the votes.
-        tied = positive_votes == negative_votes
-
-        # Calculate agreement ratio
+        # The largest group of equal answers, and its share of the valid votes
+        vote_count = max(yes, no, unclear) if undecided else (yes if final_decision else no)
         agreement_ratio = vote_count / len(valid_votes)
 
-        # Aggregate confidence from agreeing voters only
-        agreeing_votes = [v for v in valid_votes if v.decision == final_decision]
-        aggregated_confidence = (
-            mean([v.confidence for v in agreeing_votes]) if agreeing_votes else 0.5
+        agreeing_votes = (
+            valid_votes if undecided else [v for v in valid_votes if v.decision is final_decision]
         )
-        if tied:
-            aggregated_confidence = 0.0
+        aggregated_confidence = 0.0 if undecided else mean([v.confidence for v in agreeing_votes])
 
-        # Combine reasoning from agreeing voters (from both sides of a tie)
-        reasoning_parts = []
-        for v in valid_votes if tied else agreeing_votes:
-            if v.reasoning:
-                reasoning_parts.append(f"[{v.provider}] {v.reasoning}")
-        aggregated_reasoning = " | ".join(reasoning_parts) if reasoning_parts else ""
-        if tied:
-            aggregated_reasoning = "The valid votes are tied. " + aggregated_reasoning
+        # The reasons of the models that agree (of all of them when nothing is decided)
+        aggregated_reasoning = " | ".join(
+            f"[{v.provider}] {v.reasoning}" for v in agreeing_votes if v.reasoning
+        )
+        if undecided:
+            parts = [
+                f"{count} {word}"
+                for count, word in ((yes, "yes"), (no, "no"), (unclear, "unclear"))
+                if count
+            ]
+            aggregated_reasoning = (
+                f"The votes decide nothing ({', '.join(parts)}). {aggregated_reasoning}".strip()
+            )
 
         logger.info(
             f"Voting complete for criterion '{criterion[:50]}...': "
-            f"decision={final_decision}, votes={positive_votes}/{len(valid_votes)}, "
-            f"agreement={agreement_ratio:.2f}"
+            f"{'undecided' if undecided else answer_word(final_decision)} "
+            f"({yes} yes, {no} no, {unclear} unclear, {len(failed_votes)} failed)"
         )
 
         return AggregatedVote(
@@ -409,7 +432,7 @@ class MultiLLMVotingService:
             individual_votes=votes,
             aggregated_confidence=aggregated_confidence,
             aggregated_reasoning=aggregated_reasoning,
-            undecided=tied,
+            undecided=undecided,
         )
 
     async def _get_single_vote(
@@ -417,55 +440,23 @@ class MultiLLMVotingService:
         provider: LLMProvider,
         provider_name: str,
         prompt: str,
-        response_schema: dict[str, Any],
+        source_content: dict[str, Any] | None = None,
     ) -> VoteResult:
         """Get a single provider's vote.
 
-        Args:
-            provider: The LLM provider to use
-            provider_name: Name of the provider (for logging/tracking)
-            prompt: The prompt to send
-            response_schema: Expected response schema
-
-        Returns:
-            VoteResult with the provider's decision
+        An error of the provider, or a reply without a usable answer, is a failed vote: it
+        counts for neither side and is excluded from the majority.
         """
         try:
-            result = await provider.generate_structured_output(
-                prompt=prompt,
-                response_schema=response_schema,
+            reply = await provider.generate_structured_output(
+                prompt=prompt, response_schema=ANSWER_SCHEMA
             )
-
-            # An empty or schema-mismatched reply arrives here as {} rather than as an
-            # exception (llm_client returns {} on unparseable output). Without this guard
-            # it would silently become a valid decision=False vote — a phantom "criterion
-            # not satisfied" that counts toward the majority and is invisible to any
-            # error-based check. Treat it as a failed vote instead. The same goes for a
-            # decision that is not a JSON boolean: bool("false") is True, and None is False.
-            if not isinstance(result, dict) or not isinstance(result.get("decision"), bool):
-                raise ValueError(
-                    f"malformed structured output, no boolean 'decision' field: {str(result)[:200]}"
-                )
-
-            return VoteResult(
-                provider=provider_name,
-                decision=result["decision"],
-                confidence=float(result.get("confidence", 0.5)),
-                reasoning=result.get("reasoning", ""),
-                error=None,
-                model=_model_of(provider),
-            )
+            answer = read_answer(reply, source_content)
         except Exception as e:
-            logger.error(f"Vote failed for {provider_name}: {e}")
-            # Return a vote with error flag (will be excluded from majority calculation)
-            return VoteResult(
-                provider=provider_name,
-                decision=False,
-                confidence=0.0,
-                reasoning="",
-                error=str(e),
-                model=_model_of(provider),
-            )
+            answer = Answer(None, error=str(e) or type(e).__name__)
+        if answer.error is not None:
+            logger.error(f"Vote failed for {provider_name}: {answer.error}")
+        return VoteResult.from_answer(provider_name, _model_of(provider), answer)
 
     def compute_voting_summary(self, aggregated_votes: list[AggregatedVote]) -> VotingSummary:
         """Compute summary statistics across all voting results.
@@ -508,5 +499,12 @@ class MultiLLMVotingService:
             split_decisions=split,
             undecided_criteria=len(aggregated_votes) - len(decided),
             failed_votes=sum(v.failed_votes for v in aggregated_votes),
+            unclear_votes=sum(v.unclear_votes for v in aggregated_votes),
+            quotes_not_found=sum(
+                1
+                for aggregated in aggregated_votes
+                for v in aggregated.individual_votes
+                if v.quote_found is False
+            ),
             models_used=models_used,
         )

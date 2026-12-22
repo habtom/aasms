@@ -17,6 +17,10 @@ interface ModelTest {
   model: string;
   ok: boolean;
   error: string | null;
+  /** The answer was usable, but not what a careful reader gives */
+  note?: string | null;
+  answer?: string | null;
+  quote?: string | null;
   seconds: number;
   served: string[];
   input_tokens: number;
@@ -108,10 +112,11 @@ export default function SetupPage() {
           <CardHeader>
             <CardTitle className="text-base">Test the models</CardTitle>
             <CardDescription>
-              One small call to each model of the screening, the way the screening calls it: does
-              it answer, how fast, and which model version answered. OpenAI and Anthropic also
-              report your account&apos;s rate limits with the answer, which the screening then
-              keeps to. Costs a fraction of a cent.
+              One screening question about a made-up paper to each model, exactly as the screening
+              asks it: does the model answer in the right form, with a quote from the paper, how
+              fast, and which model version answered. OpenAI and Anthropic also report your
+              account&apos;s rate limits with the answer, which the screening then keeps to. Costs
+              a fraction of a cent.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -124,7 +129,7 @@ export default function SetupPage() {
               const rerouted = t.served.filter((s) => !s.startsWith(t.model));
               return (
                 <div key={`${t.provider}-${t.model}`} className="flex gap-3 text-sm">
-                  {ICON[t.ok ? (rerouted.length ? "warn" : "ok") : "error"]}
+                  {ICON[t.ok ? (rerouted.length || t.note ? "warn" : "ok") : "error"]}
                   <div>
                     <p className="font-medium font-mono">{t.model}</p>
                     {t.ok ? (
@@ -136,6 +141,13 @@ export default function SetupPage() {
                     ) : (
                       <p className="text-red-700">{t.error}</p>
                     )}
+                    {t.ok && t.answer && (
+                      <p className="text-muted-foreground">
+                        &quot;{t.answer}&quot;
+                        {t.quote && <>, because of the words &quot;{t.quote}&quot;</>}
+                      </p>
+                    )}
+                    {t.note && <p className="text-amber-800 dark:text-amber-300">{t.note}</p>}
                     {rerouted.length > 0 && (
                       <p className="text-amber-800 dark:text-amber-300">
                         Another model answered than the one asked for: the provider routes this id

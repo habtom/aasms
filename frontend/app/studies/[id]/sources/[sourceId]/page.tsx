@@ -19,6 +19,7 @@ import {
 import { StudyLayout } from "@/components/layout/study-layout";
 import { SourceAnalysisPanel } from "@/components/source/analysis/source-analysis-panel";
 import { AnalysisData } from "@/components/source/analysis/types";
+import { quoteMarks } from "@/components/source/analysis/evidence";
 import { SourceMetadataView } from "@/components/source/common/source-metadata-display";
 import { SourceWebsiteViewer } from "@/components/source/website/website-viewer";
 import { SourceMetadataEditor } from "@/components/source/common/source-metadata-editor";
@@ -201,8 +202,9 @@ export default function SourceDetailPage() {
 
           {source.status === "NEEDS_REVIEW" && (
             <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              The tool reached no decision on this paper: an analysis or a vote failed, or the votes
-              were tied. Please decide yourself, or check the metadata and try again.
+              The tool reached no decision on this paper: at least one criterion stayed open
+              (unclear, no majority, or failed). Please decide yourself, or check the metadata and
+              try again.
             </div>
           )}
 
@@ -275,7 +277,7 @@ export default function SourceDetailPage() {
                 <div className="border-b" />
 
                 {/* Content - Uses new Metadata component */}
-                <SourceMetadataView source={source} />
+                <SourceMetadataView source={source} marks={quoteMarks(analysisData?.data)} />
 
                 {/* Content Viewer for Websites */}
                 {(source.type === "WEBPAGE" || source.type === "BLOG_POST") &&

@@ -50,6 +50,17 @@ describe("compactResult", () => {
       ],
       exclusion: [{ met: null, votes: [] }],
     });
+    // "Unclear" is an answer, a failed vote is not
+    const unclear = { provider: "gemini", model: "g", decision: null };
+    expect(
+      compactResult(
+        [{ criterion: "I1", undecided: true, voting_details: { votes: [unclear] } }],
+        [],
+      ),
+    ).toEqual({
+      inclusion: [{ met: null, votes: [{ ...unclear, unclear: true }] }],
+      exclusion: [],
+    });
     expect(compactResult(null, [])).toBeNull();
     expect(compactResult([], [])).toBeNull();
   });
@@ -171,6 +182,29 @@ describe("compareStability", () => {
       { provider: "claude", model: "claude-1", compared: 4, flipped: 2, failed: 0 },
       { provider: "openai", model: "openai-1", compared: 2, flipped: 0, failed: 1 },
       { provider: "openai", model: "openai-1 -> openai-2", compared: 1, flipped: 0, failed: 0 },
+    ]);
+  });
+
+  it("counts a change to or from unclear as a changed vote", () => {
+    const votes = (decision: boolean | null) => [
+      { provider: "claude", model: "c", decision, ...(decision === null ? { unclear: true } : {}) },
+    ];
+    const result = (decision: boolean | null): CompactResult => ({
+      inclusion: [{ met: decision, votes: votes(decision) }],
+      exclusion: [],
+    });
+    const entry = (id: string, before: boolean | null, after: boolean | null) => ({
+      ...paper(id, "REVIEW", "REVIEW"),
+      firstResult: result(before),
+      secondResult: result(after),
+    });
+    const report = compareStability(
+      [entry("a", null, null), entry("b", null, true), entry("c", false, null)],
+      { passedOn: 3, excluded: 0 },
+      { inclusion: ["A"], exclusion: [] },
+    );
+    expect(report.models).toEqual([
+      { provider: "claude", model: "c", compared: 3, flipped: 2, failed: 0 },
     ]);
   });
 

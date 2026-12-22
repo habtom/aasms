@@ -27,10 +27,14 @@ class VoteDetail(BaseModel):
     provider: str
     # The model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
     model: str | None = None
-    decision: bool
+    # True: yes; False: no; None: unclear, or the vote failed (then error says why)
+    decision: bool | None = None
     confidence: float
     reasoning: str | None = None
     error: str | None = None
+    # The words of the paper the answer rests on, and whether they are in its text
+    quote: str | None = None
+    quote_found: bool | None = Field(default=None, alias="quoteFound")
 
 
 class VotingDetails(BaseModel):
@@ -57,6 +61,8 @@ class VotingSummary(BaseModel):
     split_decisions: int = Field(alias="splitDecisions")
     undecided_criteria: int = Field(default=0, alias="undecidedCriteria")
     failed_votes: int = Field(default=0, alias="failedVotes")
+    unclear_votes: int = Field(default=0, alias="unclearVotes")
+    quotes_not_found: int = Field(default=0, alias="quotesNotFound")
     models_used: list[str] = Field(default_factory=list, alias="modelsUsed")
 
 
@@ -70,9 +76,12 @@ class CriterionEvaluation(BaseModel):
     reasoning: str
     confidence: float
     voting_details: VotingDetails | None = Field(default=None, alias="votingDetails")
-    # True when the votes settled nothing (too few valid votes, or a tie); then
-    # decision says nothing either
+    # True when nothing is settled: the models found it unclear, had no majority, or too
+    # few of them answered. Then decision says nothing either.
     undecided: bool = False
+    # With one model, its quote (with several, each vote has its own)
+    quote: str | None = None
+    quote_found: bool | None = Field(default=None, alias="quoteFound")
 
 
 class ClassificationResponse(BaseModel):

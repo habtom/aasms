@@ -13,15 +13,30 @@ from typing import Any
 from src.core.config import settings
 from src.core.llm_provider import available_providers
 from src.core.pricing import PRICES_AS_OF
+from src.core.prompts import build_per_criterion_prompt
 from src.core.rate_limiter import limits_with_sources
 from src.core.usage import measure_usage
 from src.core.version import code_version, screening_config
 from src.services.llm_client import generate_json
+from src.services.screening_answers import ANSWER_SCHEMA, answer_word, read_answer
 
 # The rate limiter's name for each provider
 LIMITER_KEYS = {"claude": "anthropic", "openai": "openai", "gemini": "gemini"}
 
-TEST_PROMPT = 'This is a connection test. Reply with this JSON and nothing else: {"ok": true}'
+# A made-up paper and a question it answers plainly, asked exactly as the screening asks:
+# the same prompt, reply form and token limit
+TEST_PAPER = {
+    "title": "A planner for household robots",
+    "abstract": (
+        "Household robots must carry out long tasks. We present a planner that breaks a task "
+        "into steps and repairs the plan when a step fails. In 40 kitchen tasks it completed "
+        "31, against 18 for the best earlier planner."
+    ),
+    "venue": "Made-up Journal of Robotics",
+    "publication_date": "2025",
+}
+TEST_CRITERION = "The paper presents a planner for robots."
+TEST_QUESTIONS = ["Which planners for robots have been proposed?"]
 
 
 def model_limits(provider: str, model: str) -> dict[str, Any] | None:
@@ -74,24 +89,34 @@ def setup_report() -> dict[str, Any]:
 
 
 async def test_model(provider: str, model: str) -> dict[str, Any]:
-    """One small call to a model the way the screening calls it, with what came back."""
+    """One real screening question to a model, with what came back.
+
+    ok: the model answered in the form the screening needs. note: the answer was usable,
+    but not what a careful reader gives.
+    """
     start = time.perf_counter()
     error: str | None = None
+    note: str | None = None
+    answer = None
     with measure_usage() as meter:
         try:
             reply = await generate_json(
                 provider,
                 model,
-                TEST_PROMPT,
+                build_per_criterion_prompt(TEST_CRITERION, TEST_PAPER, TEST_QUESTIONS),
                 temperature=0.1,
-                # Room for the hidden reasoning of GPT-5 models before the reply
-                max_tokens=1000,
-                response_schema={"ok": "boolean"},
+                max_tokens=4000,
+                response_schema=ANSWER_SCHEMA,
             )
-            if not (isinstance(reply, dict) and reply.get("ok") is True):
-                error = f"Unexpected reply: {str(reply)[:200]}"
+            answer = read_answer(reply, TEST_PAPER)
+            error = answer.error
         except Exception as e:
             error = f"{type(e).__name__}: {str(e)[:300]}"
+    if answer and not error:
+        if answer.decision is not True:
+            note = f'It answered "{answer_word(answer.decision)}" where the test paper says yes.'
+        elif answer.quote_found is not True:
+            note = "It gave no quote that is in the test paper."
     usage = meter.as_list()
     entry = usage[0] if usage else {}
     return {
@@ -99,6 +124,9 @@ async def test_model(provider: str, model: str) -> dict[str, Any]:
         "model": model,
         "ok": error is None,
         "error": error,
+        "note": note,
+        "answer": answer_word(answer.decision) if answer and not error else None,
+        "quote": answer.quote if answer and not error else None,
         "seconds": round(time.perf_counter() - start, 2),
         "served": entry.get("served", []),
         "input_tokens": entry.get("input_tokens", 0),
@@ -120,6 +148,9 @@ async def test_models() -> dict[str, Any]:
                     "model": "fake",
                     "ok": True,
                     "error": None,
+                    "note": None,
+                    "answer": None,
+                    "quote": None,
                     "seconds": 0.0,
                     "served": ["fake"],
                     "input_tokens": 0,

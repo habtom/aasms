@@ -2,133 +2,12 @@
 
 from src.core.schemas.metadata import METADATA_SCHEMA_NAME
 
-INCLUSION_EXCLUSION_PROMPT = """You are analyzing a research document for a systematic mapping study in software engineering.
-
-Study Context:
-Research Questions:
-{research_questions}
-
-Inclusion Criteria:
-{inclusion_criteria}
-
-Exclusion Criteria:
-{exclusion_criteria}
-
-Document to Analyze:
-Title: {title}
-Authors: {authors}
-Abstract: {abstract}
-Content Excerpt: {content_excerpt}
-
-Task:
-Analyze this document and determine whether it should be INCLUDED or EXCLUDED from the systematic mapping study based on the criteria above.
-
-Provide your analysis as a JSON object with the following structure:
-{{
-  "recommendation": "include" or "exclude",
-  "inclusion_reasoning": "Detailed explanation of how the document meets or fails inclusion criteria",
-  "exclusion_reasoning": "Detailed explanation of how the document relates to exclusion criteria",
-  "confidence": 0.0-1.0 (your confidence in this recommendation),
-  "relevant_criteria_met": ["list of specific criteria that apply"],
-  "key_findings": "Brief summary of key relevant findings in the document"
-}}
-
-Respond ONLY with the JSON object, no additional text.
-"""
-
-CLASSIFICATION_PROMPT = """You are classifying a research document according to a predefined classification schema for a systematic mapping study.
-
-Document Information:
-Title: {title}
-Authors: {authors}
-Abstract: {abstract}
-Content Excerpt: {content_excerpt}
-
-Classification Schema:
-{classification_schema}
-
-Task:
-Classify this document according to each facet in the classification schema above.
-
-Provide your classification as a JSON object with the following structure:
-{{
-  "classifications": [
-    {{
-      "facet_name": "name of the facet",
-      "category": "selected category from the facet",
-      "confidence": 0.0-1.0,
-      "reasoning": "brief explanation for this classification"
-    }},
-    ...
-  ]
-}}
-
-Respond ONLY with the JSON object, no additional text.
-"""
-
-COMBINED_ANALYSIS_PROMPT = """You are analyzing a research document for a systematic mapping study in software engineering.
-
-Study Context:
-Research Questions:
-{research_questions}
-
-Inclusion Criteria:
-{inclusion_criteria}
-
-Exclusion Criteria:
-{exclusion_criteria}
-
-Classification Schema:
-{classification_schema}
-
-Document to Analyze:
-Title: {title}
-Authors: {authors}
-Publication Date: {publication_date}
-Venue: {venue}
-Abstract: {abstract}
-Full Text Excerpt: {content_excerpt}
-
-Task:
-1. Determine whether this document should be INCLUDED or EXCLUDED from the study
-2. Classify the document according to the classification schema
-3. Assess the overall relevance and quality
-
-Provide your complete analysis as a JSON object with the following structure:
-{{
-  "recommendation": "include" or "exclude",
-  "inclusion_reasoning": "Detailed explanation of how the document meets or fails inclusion criteria",
-  "exclusion_reasoning": "Detailed explanation of how the document relates to exclusion criteria",
-  "confidence": 0.0-1.0,
-  "relevant_criteria_met": ["list of specific criteria that apply"],
-  "classifications": [
-    {{
-      "facet_name": "name of the facet",
-      "category": "selected category",
-      "confidence": 0.0-1.0,
-      "reasoning": "brief explanation"
-    }}
-  ],
-  "relevance_score": 0.0-1.0,
-  "quality_notes": "Assessment of the document's quality and relevance"
-}}
-
-Respond ONLY with the JSON object, no additional text.
-"""
-
 
 def format_research_questions(questions: list) -> str:
     """Format research questions as a numbered list."""
     if not questions:
         return "No research questions specified"
     return "\n".join([f"{i + 1}. {q}" for i, q in enumerate(questions)])
-
-
-def format_criteria(criteria: list) -> str:
-    """Format criteria as a numbered list."""
-    if not criteria:
-        return "No criteria specified"
-    return "\n".join([f"{i + 1}. {c}" for i, c in enumerate(criteria)])
 
 
 def _get_category_name(cat) -> str:
@@ -252,23 +131,28 @@ def format_classification_schema(schema: dict) -> str:
 
 
 def format_document_context(source_content: dict) -> str:
-    """Format core document fields for prompting."""
+    """The paper as the models read it.
+
+    Without its authors: a name says nothing about a criterion or a category, but may
+    remind a model of the authors' other work. Fields that are empty are left out, and a
+    missing abstract is named, so that no model takes the gap for a finding.
+    """
     title = source_content.get("title") or "Unknown title"
-    authors = source_content.get("authors") or "Unknown authors"
-    abstract = source_content.get("abstract") or ""
+    abstract = (source_content.get("abstract") or "").strip()
     publication_date = (
         source_content.get("publication_date") or source_content.get("published_at") or ""
     )
     venue = source_content.get("venue") or source_content.get("publication") or ""
     excerpt = source_content.get("content_excerpt") or source_content.get("content") or ""
-    return (
-        f"Title: {title}\n"
-        f"Authors: {authors}\n"
-        f"Publication Date: {publication_date}\n"
-        f"Venue: {venue}\n"
-        f"Abstract: {abstract}\n"
-        f"Content Excerpt: {excerpt}\n"
-    )
+    lines = [f"Title: {title}"]
+    if publication_date:
+        lines.append(f"Publication date: {publication_date}")
+    if venue:
+        lines.append(f"Venue: {venue}")
+    lines.append(f"Abstract: {abstract or '(not available)'}")
+    if excerpt:
+        lines.append(f"Text of the paper: {excerpt}")
+    return "\n".join(lines) + "\n"
 
 
 def build_metadata_extraction_prompt(
@@ -315,6 +199,20 @@ Do not include any text outside the JSON. The response must be valid JSON.
 """
 
 
+# How a model answers a screening question, the same for one criterion and for all at once.
+# The answers are those of a screening sheet for people: "unclear" sends the paper to a
+# person instead of making the model guess.
+HOW_TO_ANSWER = """How to answer:
+- Judge only from the text of the paper above, not from anything else you know about it.
+- "yes": the text shows that the paper meets the criterion.
+- "no": the text shows that it does not meet it, or that the paper is about something else.
+- "unclear": the text leaves it open, for example because the abstract does not say it or is missing. Do not guess: a person then looks at the paper.
+- If the criterion itself says what to answer when the text leaves it open, do that ("true" means yes, "false" means no).
+- quote: the words of the paper your answer rests on, copied exactly, from one place, at most 40 words. Leave it empty when no words settle the question.
+- reasoning: one or two sentences on why these words meet the criterion or not.
+- confidence: how sure you are of your answer, from 0.0 to 1.0."""
+
+
 def build_per_criterion_prompt(
     criterion: str,
     source_content: dict,
@@ -322,30 +220,31 @@ def build_per_criterion_prompt(
     inclusion: bool = True,
 ) -> str:
     """Create a focused prompt for a single inclusion/exclusion criterion."""
-    criterion_type = "Inclusion" if inclusion else "Exclusion"
     rq_text = format_research_questions(research_questions)
     doc_context = format_document_context(source_content)
+    if inclusion:
+        question = "Does the paper meet this inclusion criterion?"
+    else:
+        question = "Does the paper meet this exclusion criterion? (A paper that meets it is left out of the study.)"
     return f"""
-You are assessing a research document for a systematic mapping study.
+You are screening papers for a systematic mapping study.
 
-Research Questions:
+Research questions of the study:
 {rq_text}
 
-{criterion_type} Criterion:
-- {criterion}
-
-Document:
+Paper:
 {doc_context}
+{question}
+{criterion}
 
-Task:
-Decide whether the document satisfies this {criterion_type.lower()} criterion.
-Write the reasoning first and give the decision after it.
-Respond ONLY with JSON:
+{HOW_TO_ANSWER}
+
+Reply with this JSON and nothing else:
 {{
-  "criterion": "{criterion}",
-  "reasoning": "brief justification grounded in the text",
-  "decision": true or false,
-  "confidence": 0.0-1.0
+  "quote": "the exact words, or empty",
+  "reasoning": "one or two sentences",
+  "answer": "yes", "no" or "unclear",
+  "confidence": 0.0 to 1.0
 }}
 """
 
@@ -368,40 +267,39 @@ def build_all_criteria_prompt(
     sections = []
     if inclusion_criteria:
         lines = "\n".join(f"I{i}. {c}" for i, c in enumerate(inclusion_criteria, start=1))
-        sections.append(
-            "Inclusion criteria (decision=true: the document satisfies the criterion):\n" + lines
-        )
+        sections.append("Inclusion criteria. Does the paper meet each of them?\n" + lines)
     if exclusion_criteria:
         lines = "\n".join(f"E{i}. {c}" for i, c in enumerate(exclusion_criteria, start=1))
         sections.append(
-            "Exclusion criteria (decision=true: the document meets the criterion, "
-            "which excludes it):\n" + lines
+            "Exclusion criteria. Does the paper meet any of them? (A paper that meets one is "
+            "left out of the study.)\n" + lines
         )
     criteria_block = "\n\n".join(sections)
     total = len(inclusion_criteria) + len(exclusion_criteria)
 
     return f"""
-You are assessing a research document for a systematic mapping study.
+You are screening papers for a systematic mapping study.
 
-Research Questions:
+Research questions of the study:
 {rq_text}
 
-Document:
+Paper:
 {doc_context}
-
 {criteria_block}
 
-Task:
-Evaluate each of the {total} criteria on its own. For each one, write the reasoning
-first and give the decision after it.
-Respond ONLY with JSON containing exactly {total} evaluations, one per criterion id:
+Answer for each of the {total} criteria on its own, whatever you answered for the others.
+
+{HOW_TO_ANSWER}
+
+Reply with JSON and nothing else, with exactly {total} evaluations, one per criterion id:
 {{
   "evaluations": [
     {{
       "id": "I1",
-      "reasoning": "brief justification grounded in the text",
-      "decision": true or false,
-      "confidence": 0.0-1.0
+      "quote": "the exact words, or empty",
+      "reasoning": "one or two sentences",
+      "answer": "yes", "no" or "unclear",
+      "confidence": 0.0 to 1.0
     }}
   ]
 }}

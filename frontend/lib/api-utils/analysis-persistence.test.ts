@@ -61,6 +61,37 @@ describe("persistVotingData", () => {
     });
   });
 
+  it("keeps unclear votes, failed votes and the quotes, in either spelling", async () => {
+    const votes = [
+      { provider: "a", decision: null, confidence: 0.4, quote: "", quote_found: null },
+      { provider: "b", decision: false, confidence: 0, error: "timeout" },
+      { provider: "c", decision: true, confidence: 0.9, quote: "a planner", quote_found: true },
+      { provider: "d", decision: true, confidence: 0.9, quote: "a robot", quoteFound: false },
+    ];
+    await persistVotingData("analysis-1", [{ criterion: "IC1", voting_details: { votes } }], []);
+
+    const rows = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
+    expect(rows.map((r: { decision: boolean | null }) => r.decision)).toEqual([
+      null,
+      // A failed vote decides nothing
+      null,
+      true,
+      true,
+    ]);
+    expect(rows.map((r: { quote: string | null }) => r.quote)).toEqual([
+      null,
+      null,
+      "a planner",
+      "a robot",
+    ]);
+    expect(rows.map((r: { quoteFound: boolean | null }) => r.quoteFound)).toEqual([
+      null,
+      null,
+      true,
+      false,
+    ]);
+  });
+
   it("keeps the model of each vote", async () => {
     const withoutModel = [{ criterion: "IC1", votingDetails: { votes: [{ provider: "gemini" }] } }];
 
