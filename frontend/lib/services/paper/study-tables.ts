@@ -555,5 +555,14 @@ export async function studyTables(studyId: string): Promise<StudyTableEntry[]> {
     },
     ...end,
   ];
-  return all.filter((entry) => entry.table.rows.length > 0);
+  // A facet may be called like another table, and LaTeX wants every label once
+  const taken = new Set<string>();
+  return all
+    .filter((entry) => entry.table.rows.length > 0)
+    .map((entry) => {
+      let label = entry.table.label;
+      for (let n = 2; taken.has(label); n++) label = `${entry.table.label}-${n}`;
+      taken.add(label);
+      return { ...entry, table: { ...entry.table, label } };
+    });
 }

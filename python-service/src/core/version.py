@@ -4,8 +4,6 @@ The frontend stores both with every screening run, so a run can be traced back t
 the exact code, models and prompt wording that produced its votes.
 """
 
-import hashlib
-import json
 import os
 import subprocess
 from functools import lru_cache
@@ -19,14 +17,7 @@ from src.core.model_params import (
     gemini_thinking_level,
 )
 from src.core.pricing import PRICES_AS_OF, model_price
-from src.core.prompts import (
-    build_all_criteria_prompt,
-    build_classification_prompt,
-    build_per_criterion_prompt,
-)
-from src.services.classification_answers import CLASSIFICATION_SCHEMA
-from src.services.research_type import CONDITIONS, RULES
-from src.services.screening_answers import ALL_ANSWERS_SCHEMA
+from src.core.prompt_texts import classification_prompts, fingerprint, screening_prompts
 
 SERVICE_ROOT = Path(__file__).resolve().parents[2]
 
@@ -86,56 +77,18 @@ def code_version() -> dict:
 
 
 def prompt_fingerprint() -> str:
-    """A short hash of the screening prompts, rendered for a fixed made-up paper.
+    """The fingerprint of the screening prompts.
 
     It changes only when the wording the models receive or the form of their answers
     changes, so two runs with the same fingerprint asked the same questions.
     """
-    paper = {
-        "title": "<title>",
-        "abstract": "<abstract>",
-        "venue": "<venue>",
-        "publication_date": "<date>",
-        "content_excerpt": "<text>",
-    }
-    questions = ["<research question>"]
-    rendered = [
-        build_per_criterion_prompt("<criterion>", paper, questions, inclusion=True),
-        build_per_criterion_prompt("<criterion>", paper, questions, inclusion=False),
-        build_all_criteria_prompt(["<inclusion>"], ["<exclusion>"], paper, questions),
-        # A paper without an abstract is described differently
-        build_per_criterion_prompt("<criterion>", {"title": "<title>"}, questions),
-        json.dumps(ALL_ANSWERS_SCHEMA),
-    ]
-    return hashlib.sha256("\n\x1e\n".join(rendered).encode()).hexdigest()[:12]
+    return fingerprint(screening_prompts())
 
 
 def classification_fingerprint() -> str:
     """The same for the classification: its prompt, the form of its answers and the rules
-    of the research type. It does not depend on the study's facets."""
-    paper = {
-        "title": "<title>",
-        "abstract": "<abstract>",
-        "keywords": ["<keyword>"],
-        "content_excerpt": "<text>",
-    }
-    category = {"id": "1", "name": "<category>", "description": "<definition>"}
-    facet = {"name": "<facet>", "description": "<what it captures>", "categories": [category]}
-    questions = [
-        ("F1", {**facet, "kind": "categories", "multiple": False}),
-        ("F2", {**facet, "kind": "categories", "multiple": True}),
-        ("F3", {**facet, "kind": "keywords"}),
-        *(
-            (f"Q{i}", {"kind": "condition", "question": c.question})
-            for i, c in enumerate(CONDITIONS)
-        ),
-    ]
-    rendered = [
-        build_classification_prompt(paper, questions, ["<research question>"]),
-        json.dumps(CLASSIFICATION_SCHEMA),
-        json.dumps(RULES),
-    ]
-    return hashlib.sha256("\n\x1e\n".join(rendered).encode()).hexdigest()[:12]
+    of the research type."""
+    return fingerprint(classification_prompts())
 
 
 def _model_entry(provider: str, model: str) -> dict:

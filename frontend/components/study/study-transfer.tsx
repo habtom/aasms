@@ -32,7 +32,8 @@ export function ExportStudyCard({ studyId }: { studyId: string }) {
           people&apos;s decisions, the exclusion check, classifications and analyses. Another
           installation of AASMS imports it with the same ids, for example to move the study from
           your computer to the team server. Export when no screening is running, so that every run
-          in the file is complete.
+          in the file is complete. It holds abstracts and PDFs, so it is not for publishing: for
+          that, save the replication package under Analysis, For the Paper.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4">

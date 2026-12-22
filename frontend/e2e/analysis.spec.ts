@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Download, type Page } from "@playwright/test";
+import JSZip from "jszip";
 import {
   addKeptPaperWithPdf,
   addSourceViaAPI,
@@ -136,6 +137,21 @@ test.describe("Analysis", () => {
     );
     expect(bib).toContain("@article{a2024,");
     expect(bib).toContain("@article{a2024b,");
+  });
+
+  test("everything behind the numbers comes in one package", async ({ page, request }) => {
+    const study = await studyWithIncludedPapers(request, "Package Test", 2);
+    await page.goto(`/studies/${study.id}/analysis`);
+    await page.getByRole("tab", { name: "For the Paper" }).click();
+    const [download] = await saved(page, () =>
+      page.getByRole("button", { name: "Save the package" }).click(),
+    );
+    expect(download.suggestedFilename()).toMatch(/^replication-package-package-test-.+\.zip$/);
+    const zip = await JSZip.loadAsync(await readFile(await download.path()));
+    expect(Object.keys(zip.files)).toEqual(
+      expect.arrayContaining(["README.md", "papers.csv", "references.bib", "tables/tables.tex"]),
+    );
+    expect(await zip.file("README.md")!.async("string")).toContain("| included | 2 |");
   });
 
   test("the method checklist takes what the data show and what people say", async ({

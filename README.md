@@ -62,6 +62,7 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Distributions, trends and gaps**: Papers per category, per year, and where the map is empty. Each figure says how many papers it rests on and how many are included
 - **Method checklist** after Petersen et al. (2015): their 26 actions and five scores, filled in from the study's data and by you, with the threats to validity
 - **Tables for the paper**: Everything a mapping study reports, from the search strings to the included and the excluded borderline papers, as LaTeX, Markdown or CSV, with citations that match the BibTeX export
+- **Replication package**: One ZIP file to publish beside the paper, with every paper, decision, vote, category, run and prompt, and a README that explains each file and column. Without abstracts and PDFs, and without the names of people unless you want them
 - **Exports**: Figures as SVG or PNG, the full dataset as Excel, BibTeX and RIS, and every vote as CSV
 
 ### 🔌 Chrome Extension
@@ -584,7 +585,7 @@ The first page of a study shows how far it is on this way, step by step, and lea
 11. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
 12. **Classify a Sample Again**: A second person, or you some weeks later, for the agreement on each facet
 13. **Analyze Results**: The Analysis page has the flow diagram, the systematic map, distributions, trends and gaps, and drafts of answers to the research questions
-14. **Report**: Go through the method checklist, write about the threats to validity, and take the tables and figures into the paper; export the whole study as one ZIP file for the replication package
+14. **Report**: Go through the method checklist, write about the threats to validity, and take the tables and figures into the paper; publish the replication package beside it
 
 ## How Screening Works
 
@@ -682,7 +683,21 @@ OpenAlex needs a free key (`OPENALEX_API_KEY`); Semantic Scholar works without o
 
 **The method checklist** has the 26 actions and the five rubrics of Petersen et al. (2015, Tables 8 to 13). The app ticks what it finds in the study's data and says what it found: known papers found by the search, rounds of snowballing, agreement between reviewers, decision rules, a second classification. You tick what happened elsewhere, such as talking to an expert, and can take a tick off. The share of the actions stands next to that of the 52 studies they looked at (median 33%, a quarter above 40%). For the threats to validity, the page lists the study's figures above each field.
 
-**Tables for the paper.** "For the Paper" on the Analysis page lists the tables a mapping study reports: the questions, searches, criteria, known papers, snowballing, flow, reasons, agreement, scheme (the codebook: every category with its definition and, as an example, the words of an included paper that is in it), model runs and checklist; years, venues and every facet; and the appendix with the included papers, their classification, and the excluded papers that a person or the tool had let pass at first. The LaTeX needs `booktabs`, `tabularx` and `xltabular`; its citations have the keys of the BibTeX export of all papers. Two papers that would share a key get a letter each.
+**Tables for the paper.** "For the Paper" on the Analysis page lists the tables a mapping study reports: the questions, searches, criteria, known papers, snowballing, flow, reasons, agreement, scheme (the codebook: every category with its definition and, as an example, the words of an included paper that is in it), model runs and checklist; years, venues and every facet; and the appendix with the included papers, their classification, and the excluded papers that a person or the tool had let pass at first. The LaTeX needs `booktabs`, `tabularx` and `xltabular`; its citations have the keys of the BibTeX export of all papers. Of papers that would share a key, the first in the study keeps it and the others get a letter (`he2024`, `he2024b`), so a key that you cite stays the same when papers are added.
+
+**The replication package.** "Save the package" at the bottom of that tab makes one ZIP file to publish beside the paper, for example on [Zenodo](https://zenodo.org), which gives it a DOI to cite:
+
+| In the package | What it holds |
+|---|---|
+| `README.md` | What each file and column holds, how the numbers of the paper follow from them, and three lines for you to fill in: authors, paper, license |
+| `papers.csv` | Every paper with where it was found, the step it came to and the criteria that excluded it |
+| `decisions.csv` | Every decision of a person: readings on their own, decisions in the study, checks of the tool's exclusions |
+| `votes.csv`, `classification.csv`, `concepts.csv` | Every vote of a model on a criterion, every answer on a facet, and every concept of the open coding with its category, each with the words of the paper it rests on |
+| `samples.csv`, `snowballing.csv`, `scheme-changes.csv`, `classification-readings.csv` | What was drawn at random and with which seed, what each round of snowballing found, how the scheme came about, and the second classification |
+| `runs.json`, `prompts/` | Which models worked with which settings and criteria, and the wording of the prompts |
+| `references.bib`, `tables/` | The references and all tables for the paper |
+
+A paper has the same key in every file. PDFs, their texts and the abstracts are left out, because they belong to the publishers; the "whole study" export (see [Moving a Study](#moving-a-study-export-and-import)) has them and is therefore not for publishing. People are called Reviewer 1, Reviewer 2 and so on, also in the notes, unless you tick "Name the people". Read the notes before you publish them.
 
 ## Documentation
 

@@ -66,7 +66,9 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **Flow diagram** (`lib/study-flow.ts`): `stepOf` puts every paper at exactly one step; tests check that the numbers add up.
 
-**Tables for the paper** (`lib/latex.ts`, `lib/services/paper/`): a table is a `PaperTable`, written as LaTeX, Markdown or CSV. A new table goes into `study-tables.ts`. Figures are SVG inside an element with `data-figure`, which `ExportMenu` saves.
+**Tables for the paper** (`lib/latex.ts`, `lib/services/paper/`): a table is a `PaperTable`, written as LaTeX, Markdown or CSV. A new table goes into `study-tables.ts`. A paper is cited by its key from `studyCiteKeys`, which are those of the whole study, never by keys worked out for some of its papers. Figures are SVG inside an element with `data-figure`, which `ExportMenu` saves.
+
+**Replication package** (`lib/services/replication/`): CSV files that name what each column holds; the README of the package is written from that. It is published: no abstracts, no texts of papers, and people's names only through `people.who` and `people.inWords`. A new table of the database that holds decisions or answers gets a file in `records.ts`.
 
 **Metadata Binding**: Facets can bind to source metadata fields (publicationDate, venue, venueType), which places papers without LLM calls.
 

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { citeKeys, generateBibTeXEntry, generateBibTeXFile } from "./bibtex-generator";
+import {
+  citeKeys,
+  generateBibTeXEntry,
+  generateBibTeXFile,
+  withoutFields,
+} from "./bibtex-generator";
 
 // Minimal Source-like object for testing
 function makeSource(overrides: Record<string, unknown> = {}) {
@@ -138,5 +143,26 @@ describe("generateBibTeXFile", () => {
     const result = generateBibTeXFile(sources, citeKeys(sources));
     expect(result).toContain("\n\n");
     expect(result.split("@article{").length).toBe(3); // 2 entries + 1 from split
+  });
+});
+
+describe("withoutFields", () => {
+  const leave = (bibtex: string) => withoutFields(bibtex, ["abstract", "file"]);
+
+  it("takes fields out of a stored entry, whatever they hold", () => {
+    expect(
+      leave(
+        "@article{k,\n title = {A {B}},\n abstract = {We {plan}, a lot. abstract = x},\n year = 2024\n}",
+      ),
+    ).toBe("@article{k,\n title = {A {B}},\n year = 2024\n}");
+    expect(
+      leave('@article{k, Abstract="We say {"}plan{"}, here", year="2024", file = {/a.pdf}}'),
+    ).toBe('@article{k, year="2024"}');
+    expect(leave("@article{k, year = 2024, abstract = short\n}")).toBe("@article{k, year = 2024}");
+  });
+
+  it("leaves the other entries as they are", () => {
+    const entry = "@article{k,\n title = {The abstract = of it},\n year = {2024}\n}";
+    expect(leave(entry)).toBe(entry);
   });
 });

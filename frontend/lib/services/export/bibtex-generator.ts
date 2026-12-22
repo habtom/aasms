@@ -102,6 +102,29 @@ export function generateBibTeXEntry(source: Source, key = ownKey(source)): strin
     .join(",\n")}\n}`;
 }
 
+/** A stored entry without some of its fields. The braces within a value are always balanced. */
+export function withoutFields(bibtex: string, fields: string[]): string {
+  const next = new RegExp(`,\\s*(?:${fields.join("|")})\\s*=\\s*`, "i");
+  let entry = bibtex;
+  for (let found = next.exec(entry); found; found = next.exec(entry)) {
+    let end = found.index + found[0].length;
+    const quoted = entry[end] === '"';
+    if (quoted) end++;
+    for (let depth = 0; end < entry.length; end++) {
+      if (quoted && depth === 0 && entry[end] === '"') {
+        end++;
+        break;
+      }
+      if (entry[end] === "{") depth++;
+      // The comma before the next field, or the brace that ends the entry
+      if (!quoted && depth === 0 && /[,}]/.test(entry[end])) break;
+      if (entry[end] === "}") depth--;
+    }
+    entry = entry.slice(0, found.index) + entry.slice(end);
+  }
+  return entry;
+}
+
 /** Papers as a file of references, under the keys of their study. */
 export function generateBibTeXFile(sources: Source[], keys: Map<string, string>): string {
   return sources.map((source) => generateBibTeXEntry(source, keys.get(source.id))).join("\n\n");

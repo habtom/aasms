@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from src.core.llm_provider import available_providers, get_llm_provider, resolve_provider_name
+from src.core.prompt_texts import prompt_texts
 from src.core.version import classification_config, code_version, screening_config
 from src.services.classification_estimate import estimate_classification
 from src.services.screening_estimate import estimate_screening
@@ -53,6 +54,12 @@ async def version():
 async def get_screening_config():
     """The code version, models, mode and prompt fingerprint a screening would use now."""
     return {"version": code_version(), **screening_config()}
+
+
+@router.get("/prompts")
+async def get_prompts():
+    """The wording of every prompt, as the models get it for a made-up paper."""
+    return {"version": code_version(), "steps": prompt_texts()}
 
 
 @router.post("/screening-estimate")

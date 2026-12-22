@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from src.core import llm_provider
+from src.core import llm_provider, prompt_texts
 from src.core import version as version_module
 from src.main import app
 
@@ -76,7 +76,7 @@ def test_prompt_fingerprint_follows_the_wording(monkeypatch):
     assert version_module.prompt_fingerprint() == first
 
     monkeypatch.setattr(
-        version_module,
+        prompt_texts,
         "build_per_criterion_prompt",
         lambda criterion, paper, questions, inclusion=True: f"changed {criterion} {inclusion}",
     )
@@ -159,3 +159,17 @@ def test_endpoints_report_version_and_config(monkeypatch):
     assert body["version"]["commit"] == "abc1234"
     assert [m["provider"] for m in body["models"]] == ["openai", "claude"]
     assert len(body["prompt_fingerprint"]) == 12
+
+
+def test_the_wording_of_every_prompt_can_be_published():
+    steps = {s["step"]: s for s in client.get("/api/prompts").json()["steps"]}
+
+    assert set(steps) == {"screening", "classification", "coding"}
+    assert steps["screening"]["fingerprint"] == version_module.prompt_fingerprint()
+    assert steps["classification"]["fingerprint"] == version_module.classification_fingerprint()
+    screening = {p["name"]: p["text"] for p in steps["screening"]["prompts"]}
+    assert "Does the paper meet this inclusion criterion?" in screening["One inclusion criterion"]
+    # Every prompt of a study's work is there, with the made-up paper in place of a real one
+    texts = "\n".join(p["text"] for s in steps.values() for p in s["prompts"])
+    for said in ("<abstract>", "open coding", "Say for every concept", "results section"):
+        assert said in texts

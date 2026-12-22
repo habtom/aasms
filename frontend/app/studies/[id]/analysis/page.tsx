@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SourceDrilldown } from "@/components/analysis/drilldown";
+import { ReplicationCard } from "@/components/analysis/replication-card";
 import {
   DataTableTab,
   FrequencyTab,
@@ -155,8 +156,9 @@ export default function AnalysisPage() {
           <TabsContent value="answers">
             <RqAnswersTab studyId={studyId} />
           </TabsContent>
-          <TabsContent value="paper">
+          <TabsContent value="paper" className="space-y-6">
             <PaperTab studyId={studyId} />
+            <ReplicationCard studyId={studyId} />
           </TabsContent>
         </Tabs>
       </div>

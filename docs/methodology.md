@@ -154,6 +154,7 @@ The SMS Assistant platform implements the above methodology as follows:
 | Flow of the papers | PRISMA 2020 diagram on the Analysis page |
 | Checklist, rubrics and validity | Method checklist page, filled in from the study's data where possible |
 | Reporting | Tables as LaTeX, Markdown or CSV, figures as SVG or PNG, BibTeX/RIS and Excel export |
+| Replication | A package to publish beside the paper: every paper, decision, vote and category, the runs and prompts, with a README |
 | Grey literature | URL source import with metadata extraction |
 
 See [docs/workflows.md](workflows.md) for the detailed workflow mapping and gap analysis.

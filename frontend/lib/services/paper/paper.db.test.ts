@@ -5,8 +5,18 @@
  * TEST_DATABASE_URL is set (the CI's database job); otherwise skipped.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import JSZip from "jszip";
 import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { parseCsv } from "@/lib/csv";
+
+const PROMPTS = [
+  {
+    step: "screening",
+    fingerprint: "new222",
+    prompts: [{ name: "One criterion", text: "Does the paper plan?" }],
+  },
+];
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -202,7 +212,7 @@ describe.skipIf(!url)("what a study reports", () => {
     });
     // One record of the search was not taken into the study: 9 - 2 duplicates - 6 papers
     const round = await prisma.snowballRound.create({
-      data: { studyId, number: 1, backward: true, forward: false },
+      data: { studyId, number: 1, backward: true, forward: false, importBatchId: snowball.id },
     });
     await prisma.snowballSeed.create({
       data: { roundId: round.id, sourceId: ids.Alpha, lookedUpAt: new Date() },
@@ -362,6 +372,17 @@ describe.skipIf(!url)("what a study reports", () => {
     expect(facet.table.note).toContain("more than one category");
   });
 
+  it("gives every table a label of its own, also a facet that is called like one of them", async () => {
+    const { id } = await prisma.facet.create({
+      data: { studyId, name: "Venue type", categories: { create: [{ name: "Journal" }] } },
+    });
+    const labels = (await tables.studyTables(studyId)).map((t) => t.table.label);
+    await prisma.facet.delete({ where: { id } });
+    expect(labels).toContain("venue-type");
+    expect(labels).toContain("venue-type-2");
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
   it("cites every paper by its key in the file of references, whichever papers that holds", async () => {
     const { GET } = await import("@/app/api/studies/[id]/sources/export/route");
     const references = async (filter: string) => {
@@ -387,6 +408,126 @@ describe.skipIf(!url)("what a study reports", () => {
     for (const [citation, title] of cited) {
       expect((citation as { tex: string }).tex).toContain(`\\cite{${all[String(title)]}}`);
     }
+  });
+
+  it("goes into a package that others can check, without abstracts and names", async () => {
+    const { GET } = await import("@/app/api/studies/[id]/replication-package/route");
+    const ask = (query = "") =>
+      GET(new NextRequest(`http://localhost/package${query}`), {
+        params: Promise.resolve({ id: studyId }),
+      });
+    const unpacked = async (query?: string) => {
+      const response = await ask(query);
+      expect(response.headers.get("content-disposition")).toMatch(
+        /replication-package-reporting-\d{4}-\d\d-\d\d\.zip/,
+      );
+      const zip = await JSZip.loadAsync(await response.arrayBuffer());
+      const paths = Object.keys(zip.files).filter((path) => !zip.files[path].dir);
+      return Object.fromEntries(
+        await Promise.all(paths.map(async (p) => [p, await zip.file(p)!.async("string")] as const)),
+      );
+    };
+    const rowsOf = (csv: string) => {
+      const [head, ...rows] = parseCsv(csv);
+      return rows.map((row) => Object.fromEntries(row.map((cell, i) => [head[i], cell])));
+    };
+
+    await prisma.source.update({
+      where: { id: ids.Beta },
+      data: {
+        abstract: "Words of the publisher",
+        bibtex: "@article{he2024,\n title = {Beta},\n abstract = {Words of the publisher}\n}",
+      },
+    });
+    await prisma.referenceDecision.updateMany({
+      where: { studyId, rater: "Ben", sourceId: ids["Out on its text"] },
+      data: { note: "Ada sees this otherwise" },
+    });
+    await prisma.screeningRun.create({
+      data: {
+        studyId,
+        stage: "SCREENING",
+        trigger: "import",
+        startedBy: "Ada",
+        paperCount: 7,
+        criteria: {},
+        config: { promptFingerprint: "old111" },
+      },
+    });
+    vi.stubGlobal("fetch", async () => Response.json({ steps: PROMPTS }));
+    const files = await unpacked();
+
+    // The README lists every file, with names one can read, and the columns of the records
+    expect(files["tables/topic.csv"]).toContain("Planning");
+    const readme = files["README.md"];
+    for (const path of Object.keys(files)) if (path !== "README.md") expect(readme).toContain(path);
+    expect(readme).toContain("### decisions.csv");
+    expect(readme).toContain("| included | 2 |");
+    expect(readme).toContain("(old111) used an earlier wording");
+    expect(files["prompts/screening.md"]).toContain("Does the paper plan?");
+
+    // The steps and reasons are those of the flow diagram
+    const papers = rowsOf(files["papers.csv"]);
+    const flow = await getStudyFlow(studyId);
+    const at = (step: string) => papers.filter((p) => p.step === step);
+    expect(papers).toHaveLength(8 - 1);
+    expect(at("included")).toHaveLength(flow.included);
+    expect(at("excluded on title and abstract")).toHaveLength(flow.main.outOnAbstract.papers);
+    expect(
+      at("excluded on the full text")
+        .map((p) => [p.title, p.reasons])
+        .sort(),
+    ).toEqual([
+      ["Out by a person", "I1"],
+      ["Out on its text", "E1"],
+    ]);
+    expect(papers.find((p) => p.title === "Beta")).toMatchObject({
+      paper: "he2024",
+      number: "P2",
+      found_by: "snowballing, round 1",
+      last_word: "tool",
+    });
+    expect(rowsOf(files["classification.csv"])[0]).toMatchObject({
+      paper: "grosvenor2025",
+      facet: "Topic",
+      categories: "Planning; R&D_100%",
+      quote: "we plan long tasks",
+      quote_found: "yes",
+    });
+    // One key for a paper, in every file
+    const known = new Set(
+      [...files["references.bib"].matchAll(/@\w+\{([^,]+),/g)].map((m) => m[1]),
+    );
+    expect(known.size).toBe(papers.length);
+    for (const [path, content] of Object.entries(files)) {
+      if (!path.endsWith(".csv")) continue;
+      for (const row of rowsOf(content)) if (row.paper) expect(known).toContain(row.paper);
+    }
+
+    // The same person is called the same everywhere, and nobody by name
+    const everything = Object.values(files).join("\n");
+    expect(everything).not.toContain("Words of the publisher");
+    expect(everything).not.toMatch(/\b(Ada|Ben)\b/);
+    const readings = rowsOf(files["decisions.csv"]).filter((d) => d.kind === "reading");
+    expect(readings).toHaveLength(6);
+    expect(readings.find((d) => d.note)).toMatchObject({
+      person: "Reviewer 2",
+      decision: "exclude",
+      note: "Reviewer 1 sees this otherwise",
+    });
+    expect(files["tables/agreement.csv"]).toContain("Reviewer 1, Reviewer 2");
+    expect(JSON.parse(files["runs.json"])[0]).toMatchObject({ startedBy: "Reviewer 1" });
+
+    const named = await unpacked("?names=1");
+    expect(named["decisions.csv"]).toContain("Ada sees this otherwise");
+    expect(named["tables/agreement.csv"]).toContain("Ada, Ben");
+
+    vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    const without = await ask();
+    expect(without.status).toBe(502);
+    expect((await without.json()).error).toContain("would lack the prompts");
+    await prisma.screeningRun.deleteMany({ where: { studyId } });
   });
 
   it("drafts the answers from the counts, and says when they are outdated", async () => {

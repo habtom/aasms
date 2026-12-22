@@ -106,6 +106,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 |------|-----------------|--------|----------|
 | Export sources (BibTeX) | Filtered export (included or all) | ✅ | Source list → Export |
 | Export sources (RIS) | Filtered export (included or all) | ✅ | Source list → Export |
+| Replication package | One ZIP file to publish: papers, decisions, votes, classification, runs, prompts, references and tables, with a README | ✅ | Analysis → For the Paper |
 | Full dataset export (Excel) | Multi-sheet workbook (protocol, sources, classifications) | ✅ | Study export |
 | Figures | SVG for the paper, PNG for slides | ✅ | Analysis tabs → Export |
 | Tables | LaTeX, Markdown and CSV, one by one or all in one file, with the included and the borderline papers for the appendix | ✅ | Analysis → For the Paper |
