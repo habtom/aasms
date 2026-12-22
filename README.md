@@ -116,6 +116,7 @@ aasms/
 ## Prerequisites
 
 - **Docker** with Docker Compose 2.24 or later, and git
+- On **Windows**: a WSL 2 terminal, for example Ubuntu, for all commands below, including `git clone`; `scripts/up.sh` does not run in PowerShell or Command Prompt. In Docker Desktop, turn on the integration for that WSL distribution (Settings > Resources > WSL Integration)
 - **API Keys**: Anthropic Claude, OpenAI, and/or Google Gemini API keys. With two or more, screening uses multi-LLM voting
 - Only to develop without containers: **Node.js** 20.9 or later (Next.js 16 needs it) and npm, **Python** 3.11+, and **uv** ([install uv](https://github.com/astral-sh/uv))
 
