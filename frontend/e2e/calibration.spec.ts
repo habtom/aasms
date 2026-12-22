@@ -84,6 +84,7 @@ test.describe.serial("Calibration", () => {
       .last()
       .fill("The document is an editorial.");
     await saveCriteria(page);
+    await expect(page.getByText(/they keep those verdicts/)).toBeVisible();
 
     await page.goto(`${study}/screening`);
     await expect(page.getByText(/criteria have changed since/)).toBeVisible();

@@ -6,6 +6,9 @@ const counts = (over: Partial<ProgressCounts> = {}): ProgressCounts => ({
   criteria: 6,
   facets: 4,
   papers: 0,
+  readers: [],
+  rounds: 0,
+  roundOpen: false,
   notScreened: 0,
   abstractReview: 0,
   textReady: 0,
@@ -27,6 +30,31 @@ describe("studySteps", () => {
       next: { href: "parameters" },
     });
     expect(step("collect", {})).toMatchObject({ state: "waiting", next: { href: "sources/add" } });
+  });
+
+  it("offers a pilot and snowballing, which nothing waits for", () => {
+    expect(step("pilot", { papers: 50 })).toMatchObject({
+      optional: true,
+      state: "waiting",
+      next: { text: "Draw a sample to read", href: "read" },
+    });
+    const readers = [
+      { name: "Ada", papers: 50 },
+      { name: "Ben", papers: 48 },
+    ];
+    expect(step("pilot", { papers: 50, readers })).toMatchObject({
+      state: "done",
+      detail: "Ada and Ben decided on up to 50 papers on their own",
+    });
+    expect(step("snowball", { included: 4 }).next?.text).toBe("Start from 4 papers");
+    expect(step("snowball", { included: 4, rounds: 2, roundOpen: true })).toMatchObject({
+      state: "active",
+      next: { text: "Go on with round 2" },
+    });
+    expect(step("snowball", { included: 4, rounds: 2 })).toMatchObject({
+      state: "done",
+      next: null,
+    });
   });
 
   it("is done with title and abstract when every paper is decided", () => {

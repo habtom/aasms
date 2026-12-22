@@ -15,6 +15,7 @@ describe.skipIf(!url)("what a study reports", () => {
   let method: typeof import("@/lib/services/method/checklist");
   let tables: typeof import("./study-tables");
   let answers: typeof import("./rq-answers");
+  let studyProgress: (typeof import("@/lib/services/study/progress-service"))["studyProgress"];
   let studyId: string;
   let questionId: string;
   const ids: Record<string, string> = {};
@@ -26,6 +27,7 @@ describe.skipIf(!url)("what a study reports", () => {
     method = await import("@/lib/services/method/checklist");
     tables = await import("./study-tables");
     answers = await import("./rq-answers");
+    ({ studyProgress } = await import("@/lib/services/study/progress-service"));
 
     const study = await prisma.study.create({
       data: {
@@ -256,6 +258,20 @@ describe.skipIf(!url)("what a study reports", () => {
       ["I1", 1, 1],
       ["E1", 0, 1],
     ]);
+  });
+
+  it("shows the same counts among the steps on the overview", async () => {
+    const steps = (await studyProgress(studyId))!;
+    expect(Object.fromEntries(steps.map((s) => [s.key, [s.state, s.detail]]))).toMatchObject({
+      collect: ["done", "7 papers without duplicates"],
+      pilot: ["done", "Ada and Ben decided on up to 3 papers on their own"],
+      abstract: ["active", "6 of 7 papers decided"],
+      fullText: ["active", "4 of 5 papers decided, 2 included, 1 without a PDF"],
+      snowball: ["active", "1 round, the last one still open"],
+      classify: ["done", "2 of 2 papers classified"],
+      results: ["done", "The map of 2 papers"],
+    });
+    expect(await studyProgress("nowhere")).toBeNull();
   });
 
   it("ticks what the data show, and lets a person correct it", async () => {

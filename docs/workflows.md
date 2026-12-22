@@ -21,6 +21,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Step | Platform Feature | Status | Location |
 |------|-----------------|--------|----------|
 | Create study | Study creation form | ✅ | `/studies/new` |
+| See what comes next | Every step from the plan to the report, how many papers it has dealt with, and a link to what is missing | ✅ | `/studies/[id]` |
 | Define motivation | Overview tab editor | ✅ | `/studies/[id]/parameters` → Overview |
 | Define research questions | Research Questions editor (reorderable) | ✅ | `/studies/[id]/parameters` → Research Questions |
 | Define inclusion criteria | Criteria editor (ordered list) | ✅ | `/studies/[id]/parameters` → Criteria |

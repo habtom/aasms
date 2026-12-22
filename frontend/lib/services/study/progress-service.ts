@@ -1,11 +1,24 @@
 import { prisma } from "@/lib/db";
+import { CONSENSUS } from "@/lib/agreement";
 import { needsCheck } from "@/lib/classification";
-import { isExcluded, isIncluded, needsReview, readyForFullText } from "@/lib/source-groups";
+import { needsReview } from "@/lib/source-groups";
+import { stepOf } from "@/lib/study-flow";
 
 /** How far a study is, step by step after the mapping process, and what comes next. */
 export interface StudyStep {
-  key: "plan" | "collect" | "abstract" | "fullText" | "classify" | "results";
+  key:
+    | "plan"
+    | "collect"
+    | "pilot"
+    | "abstract"
+    | "fullText"
+    | "snowball"
+    | "classify"
+    | "results"
+    | "report";
   label: string;
+  /** Makes the study more reliable, but nothing waits for it */
+  optional?: boolean;
   state: "waiting" | "active" | "done";
   detail: string;
   /** Papers dealt with, and all there are for this step; null where papers do not count */
@@ -19,6 +32,11 @@ export interface ProgressCounts {
   criteria: number;
   facets: number;
   papers: number;
+  /** People who decided on papers on their own, and on how many: the pilot of the criteria */
+  readers: { name: string; papers: number }[];
+  /** Rounds of snowballing, and whether the last one is closed */
+  rounds: number;
+  roundOpen: boolean;
   /** Still to be screened on title and abstract, by the tool or because metadata are open */
   notScreened: number;
   /** Left open by the title and abstract screening, for a person */
@@ -36,7 +54,8 @@ export interface ProgressCounts {
   toCheck: number;
 }
 
-const papers = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "paper" : "papers"}`;
+const count = (n: number) => n.toLocaleString("en-US");
+const papers = (n: number) => `${count(n)} ${n === 1 ? "paper" : "papers"}`;
 
 export function studySteps(c: ProgressCounts): StudyStep[] {
   const steps: StudyStep[] = [];
@@ -60,12 +79,33 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
     next: c.papers > 0 || !planned ? null : { text: "Import papers", href: "sources/add" },
   });
 
+  const read = Math.max(0, ...c.readers.map((r) => r.papers));
+  steps.push({
+    key: "pilot",
+    label: "Pilot of the criteria",
+    optional: true,
+    state: c.readers.length > 0 ? "done" : "waiting",
+    detail:
+      c.readers.length > 0
+        ? `${c.readers.map((r) => r.name).join(" and ")} decided on up to ${papers(read)} on their own`
+        : "One or two people decide on a sample, and are compared with each other and the tool",
+    done: null,
+    total: null,
+    next:
+      c.papers === 0
+        ? null
+        : c.readers.length > 0
+          ? { text: "See the comparison", href: "screening#person" }
+          : { text: "Draw a sample to read", href: "read" },
+  });
+
   const abstractOpen = c.notScreened + c.abstractReview;
   steps.push({
     key: "abstract",
     label: "Title and abstract",
     state: c.papers === 0 ? "waiting" : abstractOpen > 0 ? "active" : "done",
-    detail: c.papers === 0 ? "" : `${c.papers - abstractOpen} of ${papers(c.papers)} decided`,
+    detail:
+      c.papers === 0 ? "" : `${count(c.papers - abstractOpen)} of ${papers(c.papers)} decided`,
     done: c.papers - abstractOpen,
     total: c.papers,
     next:
@@ -88,8 +128,8 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
     detail:
       textTotal === 0
         ? "No paper has passed title and abstract yet"
-        : `${textDone} of ${papers(textTotal)} decided, ${c.included} included` +
-          (c.textMissing > 0 ? `, ${c.textMissing} without a PDF` : ""),
+        : `${count(textDone)} of ${papers(textTotal)} decided, ${count(c.included)} included` +
+          (c.textMissing > 0 ? `, ${count(c.textMissing)} without a PDF` : ""),
     done: textDone,
     total: textTotal,
     next:
@@ -108,6 +148,28 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
             : null,
   });
 
+  steps.push({
+    key: "snowball",
+    label: "Snowballing",
+    optional: true,
+    state: c.rounds === 0 ? "waiting" : c.roundOpen ? "active" : "done",
+    detail:
+      c.rounds === 0
+        ? "What the included papers cite, and what cites them"
+        : `${c.rounds} ${c.rounds === 1 ? "round" : "rounds"}` +
+          (c.roundOpen ? ", the last one still open" : ""),
+    done: null,
+    total: null,
+    next:
+      c.included === 0
+        ? null
+        : c.rounds === 0
+          ? { text: `Start from ${papers(c.included)}`, href: "snowballing" }
+          : c.roundOpen
+            ? { text: `Go on with round ${c.rounds}`, href: "snowballing" }
+            : null,
+  });
+
   const unclassified = c.included - c.classified;
   steps.push({
     key: "classify",
@@ -121,8 +183,10 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
     detail:
       c.included === 0
         ? "No included paper yet"
-        : `${c.classified} of ${papers(c.included)} classified` +
-          (c.toCheck > 0 ? `, ${c.toCheck} answers to check` : ""),
+        : `${count(c.classified)} of ${papers(c.included)} classified` +
+          (c.toCheck > 0
+            ? `, ${count(c.toCheck)} ${c.toCheck === 1 ? "answer" : "answers"} to check`
+            : ""),
     done: c.classified,
     total: c.included,
     next:
@@ -133,7 +197,10 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
           : unclassified > 0
             ? { text: `Classify ${papers(unclassified)}`, href: "classification" }
             : c.toCheck > 0
-              ? { text: `Check ${c.toCheck} answers`, href: "classification/check" }
+              ? {
+                  text: `Check ${count(c.toCheck)} ${c.toCheck === 1 ? "answer" : "answers"}`,
+                  href: "classification/check",
+                }
               : null,
   });
   steps.push({
@@ -150,19 +217,20 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
     total: null,
     next: c.classified > 0 ? { text: "See the map", href: "analysis" } : null,
   });
+  steps.push({
+    key: "report",
+    label: "Report",
+    state: "waiting",
+    detail: "The method checklist, the threats to validity, and the tables for the paper",
+    done: null,
+    total: null,
+    next: c.papers > 0 ? { text: "Go through the checklist", href: "method" } : null,
+  });
   return steps;
 }
 
-const NOT_SCREENED = [
-  "ANALYZING_INCLUSION",
-  "ANALYZING",
-  "READY_FOR_ANALYSIS",
-  "PENDING_METADATA",
-  "EXTRACTING_METADATA",
-];
-
 export async function studyProgress(studyId: string): Promise<StudyStep[] | null> {
-  const [study, sources] = await Promise.all([
+  const [study, sources, readers, rounds] = await Promise.all([
     prisma.study.findUnique({
       where: { id: studyId },
       select: {
@@ -182,9 +250,32 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
         screeningVerdict: true,
         fullTextVerdict: true,
         storagePath: true,
+        personDecisions: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { fromStatus: true, toStatus: true, stage: true },
+        },
         analysis: {
           select: {
             facetResults: { select: { review: true, isManual: true, checkedAt: true } },
+          },
+        },
+      },
+    }),
+    prisma.referenceDecision.groupBy({
+      by: ["rater"],
+      where: { studyId, rater: { not: CONSENSUS } },
+      _count: { rater: true },
+      orderBy: { rater: "asc" },
+    }),
+    prisma.snowballRound.findMany({
+      where: { studyId },
+      orderBy: { number: "asc" },
+      select: {
+        _count: {
+          select: {
+            candidates: { where: { state: "OPEN" } },
+            seeds: { where: { lookedUpAt: null } },
           },
         },
       },
@@ -197,6 +288,9 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
     criteria: (criteria?.inclusionCriteria ?? 0) + (criteria?.exclusionCriteria ?? 0),
     facets: study._count.facets,
     papers: sources.length,
+    readers: readers.map((r) => ({ name: r.rater, papers: r._count.rater })),
+    rounds: rounds.length,
+    roundOpen: (rounds.at(-1)?._count.candidates ?? 0) + (rounds.at(-1)?._count.seeds ?? 0) > 0,
     notScreened: 0,
     abstractReview: 0,
     textReady: 0,
@@ -207,23 +301,29 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
     classified: 0,
     toCheck: 0,
   };
+  // The same step for a paper here as in the flow diagram
   for (const s of sources) {
-    if (isExcluded(s)) {
-      if (s.fullTextVerdict !== null) c.textExcluded++;
-    } else if (isIncluded(s)) {
-      c.included++;
-      const results = s.analysis?.facetResults ?? [];
-      if (results.length > 0) c.classified++;
-      c.toCheck += results.filter(needsCheck).length;
-    } else if (needsReview(s)) {
-      if (s.fullTextVerdict !== null) c.textReview++;
-      else c.abstractReview++;
-    } else if (NOT_SCREENED.includes(s.status)) {
-      c.notScreened++;
-    } else if (readyForFullText(s)) {
-      c.textReady++;
-    } else {
-      c.textMissing++;
+    switch (stepOf({ ...s, id: "", person: s.personDecisions[0] ?? null })) {
+      case "waiting":
+        if (needsReview(s)) c.abstractReview++;
+        else c.notScreened++;
+        break;
+      case "textMissing":
+        c.textMissing++;
+        break;
+      case "textOpen":
+        if (needsReview(s)) c.textReview++;
+        else c.textReady++;
+        break;
+      case "outOnText":
+        c.textExcluded++;
+        break;
+      case "included": {
+        c.included++;
+        const results = s.analysis?.facetResults ?? [];
+        if (results.length > 0) c.classified++;
+        c.toCheck += results.filter(needsCheck).length;
+      }
     }
   }
   return studySteps(c);

@@ -75,5 +75,10 @@ test.describe("Study Lifecycle", () => {
     await expect(
       page.getByText("RQ2: How are they evaluated?"),
     ).toBeVisible();
+
+    // The steps say what is missing, and lead there
+    await expect(page.getByTestId("step-plan")).toContainText("2 research questions, 0 criteria");
+    await page.getByRole("link", { name: "Write the questions and criteria" }).click();
+    await expect(page).toHaveURL(new RegExp(`/studies/${study.id}/parameters`));
   });
 });

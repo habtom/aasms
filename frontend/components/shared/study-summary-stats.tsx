@@ -21,13 +21,13 @@ interface StudySummaryStatsProps {
 }
 
 export function StudySummaryStats({ stats, isLoading, variant = "full" }: StudySummaryStatsProps) {
+  // Written out in full: Tailwind only finds whole class names
+  const gridCols =
+    variant === "full" ? "grid-cols-2 md:grid-cols-3 xl:grid-cols-6" : "grid-cols-2 md:grid-cols-4";
   if (isLoading) {
-    const skeletonCount = variant === "full" ? 6 : 4;
     return (
-      <div
-        className={`grid grid-cols-2 md:grid-cols-${variant === "full" ? 3 : 4} lg:grid-cols-${skeletonCount} gap-4`}
-      >
-        {Array.from({ length: skeletonCount }).map((_, i) => (
+      <div className={`grid ${gridCols} gap-4`}>
+        {Array.from({ length: variant === "full" ? 6 : 4 }).map((_, i) => (
           <Card key={i}>
             <CardHeader className="pb-2">
               <Skeleton className="h-4 w-20" />
@@ -115,21 +115,18 @@ export function StudySummaryStats({ stats, isLoading, variant = "full" }: StudyS
     );
   }
 
-  const gridCols =
-    variant === "full" ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-6" : "grid-cols-2 md:grid-cols-4";
-
   return (
     <div className={`grid ${gridCols} gap-4`}>
       {statItems.map((item) => {
         const Icon = item.icon;
         return (
           <Card key={item.label} className={`${item.bgColor} border-0`}>
-            <CardHeader className="pb-2">
+            <CardHeader className="px-4 pb-2">
               <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 {item.label}
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="px-4">
               <div className="flex items-center gap-2">
                 <Icon className={`h-5 w-5 shrink-0 ${item.color}`} />
                 <p
@@ -137,7 +134,7 @@ export function StudySummaryStats({ stats, isLoading, variant = "full" }: StudyS
                     typeof item.value === "string" ? "text-lg" : "text-2xl"
                   }`}
                 >
-                  {item.value}
+                  {typeof item.value === "number" ? item.value.toLocaleString("en-US") : item.value}
                 </p>
               </div>
             </CardContent>

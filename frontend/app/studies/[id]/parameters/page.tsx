@@ -214,6 +214,7 @@ export default function ParametersPage() {
           {/* Criteria Tab */}
           <TabsContent value="criteria" className="mt-0">
             <CriteriaTab
+              studyId={studyId}
               inclusionCriteria={inclusionCriteria}
               exclusionCriteria={exclusionCriteria}
               onInclusionChange={setInclusionCriteria}

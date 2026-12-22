@@ -103,6 +103,8 @@ export function useParametersMutations({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["parameters", studyId] });
+      // Whether the criteria differ from those the papers were screened with
+      queryClient.invalidateQueries({ queryKey: ["screening-runs", studyId] });
       onCriteriaSaved(inclusionCriteria, exclusionCriteria);
       onSaveSuccess("criteria");
     },

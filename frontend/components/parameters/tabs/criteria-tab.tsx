@@ -1,12 +1,16 @@
 "use client";
 
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle } from "lucide-react";
 import { CriteriaEditor, Criterion } from "@/components/parameters/criteria-editor";
+import { getJson } from "@/lib/client";
 import { SaveButton } from "./save-button";
 
 interface CriteriaTabProps {
+  studyId: string;
   inclusionCriteria: Criterion[];
   exclusionCriteria: Criterion[];
   onInclusionChange: (value: Criterion[]) => void;
@@ -22,6 +26,7 @@ interface CriteriaTabProps {
  * Selection Criteria tab content - displays inclusion and exclusion criteria
  */
 export function CriteriaTab({
+  studyId,
   inclusionCriteria,
   exclusionCriteria,
   onInclusionChange,
@@ -32,8 +37,26 @@ export function CriteriaTab({
   hasError,
   onSave,
 }: CriteriaTabProps) {
+  // Whether papers were screened with another wording than the stored one
+  const { data } = useQuery({
+    queryKey: ["screening-runs", studyId],
+    queryFn: () => getJson<{ criteriaChanged: boolean }>(`/api/studies/${studyId}/screening-runs`),
+  });
   return (
     <>
+      {data?.criteriaChanged && !hasChanges && (
+        <div className="mb-4 flex max-w-6xl items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            Papers were screened with an earlier wording of these criteria, and they keep those
+            verdicts. When the wording is settled, screen them again on the{" "}
+            <Link href={`/studies/${studyId}/screening`} className="font-medium underline">
+              Screening
+            </Link>{" "}
+            page.
+          </p>
+        </div>
+      )}
       <div className="flex justify-end mb-4 max-w-6xl">
         <SaveButton
           tab="criteria"

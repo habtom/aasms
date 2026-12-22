@@ -34,6 +34,9 @@ export function StudySteps({ studyId, steps }: { studyId: string; steps: StudySt
                 )}
               >
                 {step.label}
+                {step.optional && (
+                  <span className="ml-1.5 font-normal text-muted-foreground">(optional)</span>
+                )}
               </p>
               {step.detail && <p className="text-sm text-muted-foreground">{step.detail}</p>}
               {step.total !== null && step.total > 0 && step.state === "active" && (
