@@ -335,6 +335,7 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `OPENAI_RPM`, `OPENAI_TPM`, `ANTHROPIC_RPM`, `ANTHROPIC_TPM`, `GEMINI_RPM`, `GEMINI_TPM` | Rate limits the service keeps to, per minute: requests, and tokens, where every call counts its prompt and its reply cap (4,000 tokens; OpenAI counts it the same way). Unset: 90% of what OpenAI and Anthropic report for your account in their answers (with `RATE_LIMITS_AUTO`), else the defaults in `src/core/rate_limiter.py`. Only the speed depends on them: set too high, the provider refuses some calls, which are retried up to six times before the vote counts as failed | - |
 | `RATE_LIMITS_AUTO` | Read the account's limits from OpenAI's and Anthropic's answers and keep to 90% of them. Google reports none, so Gemini keeps its setting or default | `true` |
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
+| `LLM_TIMEOUT_SECONDS` | Seconds one call to a model may take before it is given up and tried again | `180` |
 | `OA_CONTACT_EMAIL` | Contact email for Unpaywall and the OpenAlex polite pool. Without it, open-access PDF retrieval skips Unpaywall | - |
 | `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per open-access API call and PDF download | `30` |
 | `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded | `50` |

@@ -150,7 +150,8 @@ async def test_generate_json_calls_leave_retries_to_tenacity(monkeypatch):
     import src.services.llm_client as llm_client
 
     openai_fake = await _call_openai(monkeypatch, effort="")
-    assert openai_fake.options == {"max_retries": 0}
+    limit = llm_client.settings.llm_timeout_seconds
+    assert openai_fake.options == {"max_retries": 0, "timeout": limit}
 
     anthropic_options = {}
 
@@ -174,7 +175,7 @@ async def test_generate_json_calls_leave_retries_to_tenacity(monkeypatch):
     result = await llm_client._generate_json_claude("claude-small", "prompt", 0.1, 100)
 
     assert result == {"ok": True}
-    assert anthropic_options == {"max_retries": 0}
+    assert anthropic_options == {"max_retries": 0, "timeout": limit}
 
 
 def test_shared_sdk_clients_keep_their_own_retries(monkeypatch):

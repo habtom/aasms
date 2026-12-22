@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 from src.core.llm_provider import LLMProvider
+from src.services.llm_client import UnusableReply
 
 logger = logging.getLogger(__name__)
 
@@ -105,11 +106,15 @@ Important: Include ALL values from the input in either a category or uncategoriz
             # rather than handing the wizard an empty board.
             result: dict[str, Any] = {}
             for attempt in range(1, _SUGGEST_ATTEMPTS + 1):
-                result = await self.llm_provider.generate_structured_output(
-                    prompt=prompt,
-                    response_schema=response_schema,
-                    max_tokens=max_tokens,
-                )
+                try:
+                    result = await self.llm_provider.generate_structured_output(
+                        prompt=prompt,
+                        response_schema=response_schema,
+                        max_tokens=max_tokens,
+                    )
+                except UnusableReply as e:
+                    logger.warning("Category suggestion: %s", e)
+                    result = {}
                 if result.get("categories"):
                     break
                 logger.warning(
@@ -199,7 +204,7 @@ Important: Include ALL values from the input in either a category or uncategoriz
         """
         by_name = {c["name"]: c for c in categories}
         listing = "\n".join(
-            f'- {c["name"]} ({len(c["values"])} values): {c.get("description", "")}'
+            f"- {c['name']} ({len(c['values'])} values): {c.get('description', '')}"
             for c in categories
         )
 
@@ -236,9 +241,7 @@ the current category names that belong to this group)"""
         for group in result.get("groups", []):
             if not isinstance(group, dict):
                 continue
-            members = [
-                m for m in group.get("members", []) if m in by_name and m not in claimed
-            ]
+            members = [m for m in group.get("members", []) if m in by_name and m not in claimed]
             if not members:
                 continue
             claimed.update(members)

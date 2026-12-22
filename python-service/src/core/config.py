@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     gemini_rpm: int | None = None
     gemini_tpm: int | None = None
     rate_limits_auto: bool = True
+    # Seconds one call to a model may take before it is given up and tried again
+    llm_timeout_seconds: float = Field(default=180.0, ge=10, le=1200)
     # Papers the import screening screens at the same time; each sends all its calls at once
     screening_concurrency: int = Field(default=5, ge=1, le=100)
 

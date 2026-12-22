@@ -17,6 +17,7 @@ from src.services.inclusion_evaluation_service import (
     InclusionEvaluationService,
     screening_result,
 )
+from src.services.llm_client import UnusableReply
 from src.services.multi_llm_voting_service import MultiLLMVotingService
 
 # --- The meter ---
@@ -215,8 +216,8 @@ async def test_an_unreadable_reply_still_counts_its_tokens(monkeypatch):
         },
     )
 
-    with measure_usage() as meter:
-        assert await llm_client._generate_json_openai("m", "p", 0.1, 100, None) == {}
+    with measure_usage() as meter, pytest.raises(UnusableReply, match="not valid JSON"):
+        await llm_client._generate_json_openai("m", "p", 0.1, 100, None)
 
     assert meter.as_list()[0]["output_tokens"] == 20
 

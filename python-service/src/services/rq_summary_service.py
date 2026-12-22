@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from src.core.llm_provider import LLMProvider
+from src.services.llm_client import UnusableReply
 
 logger = logging.getLogger(__name__)
 
@@ -49,16 +50,20 @@ class RQSummaryService:
         # indistinguishable from a real finding of limited evidence.
         result: dict[str, Any] = {}
         for attempt in range(1, _SUMMARY_ATTEMPTS + 1):
-            result = await self.llm_provider.generate_structured_output(
-                prompt=prompt,
-                system_prompt=(
-                    "You are an academic research assistant helping synthesize findings "
-                    "from a systematic mapping study. Provide evidence-based, concise answers "
-                    "to research questions based on the classification data and source evidence provided."
-                ),
-                response_schema=RESPONSE_SCHEMA,
-                max_tokens=8000,
-            )
+            try:
+                result = await self.llm_provider.generate_structured_output(
+                    prompt=prompt,
+                    system_prompt=(
+                        "You are an academic research assistant helping synthesize findings "
+                        "from a systematic mapping study. Provide evidence-based, concise answers "
+                        "to research questions based on the classification data and source evidence provided."
+                    ),
+                    response_schema=RESPONSE_SCHEMA,
+                    max_tokens=8000,
+                )
+            except UnusableReply as e:
+                logger.warning("rq-summary: %s", e)
+                result = {}
             if result.get("summary"):
                 break
             logger.warning(
@@ -181,9 +186,7 @@ class RQSummaryService:
             '3. "evidence_quality": One of "strong" (many sources, consistent data), '
             '"moderate" (some sources, partial data), or "limited" (few sources, sparse data)'
         )
-        sections.append(
-            '4. "gaps": Areas where more research is needed based on the data'
-        )
+        sections.append('4. "gaps": Areas where more research is needed based on the data')
         # The Claude path ignores response_schema and system_prompt, so the prompt is
         # the only place the JSON contract can be stated. Without it the model answers
         # in Markdown, the reply fails to parse, and every RQ falls back to the

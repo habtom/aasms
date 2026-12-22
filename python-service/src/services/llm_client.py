@@ -6,13 +6,15 @@ import asyncio
 import inspect
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import anthropic
+import httpx
 import openai
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_random_exponential,
 )
@@ -51,9 +53,42 @@ _RETRYABLE_EXCEPTIONS = (
 if hasattr(anthropic, "OverloadedError"):
     _RETRYABLE_EXCEPTIONS += (anthropic.OverloadedError,)
 
+# Google's SDK does not retry by itself and reports every refusal as an APIError with the
+# HTTP status: 429 is a rate limit, 503 an overloaded model, which is common and passes.
+_RETRYABLE_GEMINI_CODES = frozenset({408, 429, 500, 502, 503, 504})
+
+
+def _is_retryable(error: BaseException) -> bool:
+    """True for refusals that pass (rate limits, overload, time-outs, lost connections)."""
+    if isinstance(error, _RETRYABLE_EXCEPTIONS + (httpx.TransportError,)):
+        return True
+    if type(error).__module__.startswith("google.genai"):
+        return getattr(error, "code", None) in _RETRYABLE_GEMINI_CODES
+    return False
+
+
+# One rule for every provider: up to six attempts with growing pauses, then the last
+# error itself, so that a failed vote says what went wrong
+_with_retries = retry(
+    wait=wait_random_exponential(min=1, max=60),
+    stop=stop_after_attempt(6),
+    retry=retry_if_exception(_is_retryable),
+    reraise=True,
+)
+
+
+class UnusableReply(Exception):
+    """A model answered, but not with usable JSON: cut off, refused or malformed."""
+
+    def __init__(self, reason: str, cut_off: bool = False):
+        super().__init__(reason)
+        self.cut_off = cut_off
+
+
 _anthropic_client = None
 _openai_client = None
 _google_client = None
+_gemini_pool: ThreadPoolExecutor | None = None
 
 
 def _get_anthropic_client():
@@ -100,6 +135,14 @@ def _get_google_client():
     return _google_client
 
 
+def _gemini_threads() -> ThreadPoolExecutor:
+    """The threads for Google's synchronous SDK."""
+    global _gemini_pool
+    if _gemini_pool is None:
+        _gemini_pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix="gemini")
+    return _gemini_pool
+
+
 async def _create_with_headers(resource: Any, **kwargs: Any) -> tuple[Any, Any]:
     """Calls resource.create(**kwargs) and returns the reply with its HTTP headers.
 
@@ -125,6 +168,24 @@ def strip_json_fences(text: str) -> str:
     if cleaned.endswith("```"):
         cleaned = cleaned[:-3]
     return cleaned.strip()
+
+
+def parse_json_reply(text: str | None) -> dict[str, Any]:
+    """The JSON object of a reply, also when words or a code fence stand around it."""
+    cleaned = strip_json_fences(text or "")
+    if not cleaned:
+        raise UnusableReply("the reply was empty")
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        try:
+            data, _ = json.JSONDecoder().raw_decode(cleaned[start:]) if start >= 0 else (None, 0)
+        except json.JSONDecodeError:
+            data = None
+    if not isinstance(data, dict):
+        raise UnusableReply(f"the reply was not valid JSON: {cleaned[:200]}")
+    return data
 
 
 def _to_json_schema(response_schema: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -237,8 +298,47 @@ async def generate_json(
     response_schema: dict[str, Any] | None = None,
     previous_response_id: str | None = None,
 ) -> dict[str, Any]:
+    """One structured reply of a model.
+
+    A reply that was cut off at max_tokens (reasoning models spend part of it before they
+    answer), refused or malformed is asked for once more, after a cut with twice the
+    room. Raises UnusableReply when the second one cannot be used either, and the
+    provider's own error when the calls keep failing.
+    """
+    room = max_tokens
+    for attempt in (1, 2):
+        try:
+            return await _generate_json_once(
+                provider_name,
+                model_name,
+                prompt,
+                temperature,
+                room,
+                response_schema,
+                previous_response_id,
+            )
+        except UnusableReply as e:
+            logger.warning(f"{model_name}: {e} (attempt {attempt} of 2)")
+            if attempt == 2:
+                raise
+            if e.cut_off:
+                room = max_tokens * 2
+    raise AssertionError("unreachable")
+
+
+async def _generate_json_once(
+    provider_name: str,
+    model_name: str,
+    prompt: str,
+    temperature: float,
+    max_tokens: int,
+    response_schema: dict[str, Any] | None,
+    previous_response_id: str | None,
+) -> dict[str, Any]:
     if provider_name == "claude":
-        return await _generate_json_claude_with_retry(model_name, prompt, temperature, max_tokens)
+        return await _generate_json_claude_with_retry(
+            model_name, prompt, temperature, max_tokens, response_schema
+        )
 
     if provider_name == "openai":
         return await _generate_json_openai_with_retry(
@@ -262,30 +362,23 @@ async def generate_json(
     raise RuntimeError(f"Unsupported provider: {provider_name}")
 
 
-@retry(
-    wait=wait_random_exponential(min=1, max=60),
-    stop=stop_after_attempt(6),
-    retry=retry_if_exception_type(_RETRYABLE_EXCEPTIONS),
-)
+@_with_retries
 async def _generate_json_claude_with_retry(
     model_name: str,
     prompt: str,
     temperature: float,
     max_tokens: int,
+    response_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # 1. Proactive Rate Limiting (Anthropic-specific)
     # Estimate tokens: prompt + max_tokens (conservative)
     estimated = (len(prompt) // 4) + max_tokens
     await get_anthropic_limiter(model_name).acquire_permission(estimated)
 
-    return await _generate_json_claude(model_name, prompt, temperature, max_tokens)
+    return await _generate_json_claude(model_name, prompt, temperature, max_tokens, response_schema)
 
 
-@retry(
-    wait=wait_random_exponential(min=1, max=60),
-    stop=stop_after_attempt(6),
-    retry=retry_if_exception_type(_RETRYABLE_EXCEPTIONS),
-)
+@_with_retries
 async def _generate_json_openai_with_retry(
     model_name: str,
     prompt: str,
@@ -308,19 +401,56 @@ async def _generate_json_openai_with_retry(
     )
 
 
+# What a Claude model has refused with "400 Bad Request" since the service started, and is
+# not sent again: older models take no reply schema, some newer ones no temperature
+_claude_refuses: dict[str, set[str]] = {}
+
+
+async def _claude_message(client: Any, model_name: str, schema: dict | None, **kwargs: Any):
+    """One Messages call, with the reply schema and temperature where the model takes them."""
+    refused = _claude_refuses.setdefault(model_name, set())
+    while True:
+        options = dict(kwargs)
+        if "temperature" in refused:
+            options.pop("temperature", None)
+        if schema is not None and "schema" not in refused:
+            # The API then returns JSON of exactly this shape. The installed SDK knows no
+            # argument for it yet, so it goes into the request body as documented.
+            options["extra_body"] = {
+                "output_config": {"format": {"type": "json_schema", "schema": schema}}
+            }
+        try:
+            return await _create_with_headers(client.messages, model=model_name, **options)
+        except anthropic.BadRequestError as e:
+            message = str(e).lower()
+            if "temperature" in message and "temperature" in options:
+                refused.add("temperature")
+            elif "extra_body" in options and any(
+                word in message for word in ("output_config", "schema", "structured output")
+            ):
+                refused.add("schema")
+            else:
+                raise
+            logger.warning(f"{model_name} refused a request option, trying without it: {e}")
+
+
 async def _generate_json_claude(
     model_name: str,
     prompt: str,
     temperature: float,
     max_tokens: int,
+    response_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Tenacity (the wrapper above) is the only retry layer here: SDK retries inside its
     # six attempts allowed up to 36 requests for one call. The shared client keeps its
     # SDK retries for callers without tenacity, such as the PDF metadata extraction.
-    client = _get_anthropic_client().with_options(max_retries=0)
-    msg, headers = await _create_with_headers(
-        client.messages,
-        model=model_name,
+    client = _get_anthropic_client().with_options(
+        max_retries=0, timeout=settings.llm_timeout_seconds
+    )
+    msg, headers = await _claude_message(
+        client,
+        model_name,
+        _to_json_schema(response_schema) if response_schema else None,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_tokens,
         temperature=temperature,
@@ -334,13 +464,14 @@ async def _generate_json_claude(
         getattr(usage, "output_tokens", 0),
         served=getattr(msg, "model", None),
     )
-    content = msg.content[0].text if msg.content else "{}"
+    content = "".join(getattr(block, "text", None) or "" for block in msg.content or [])
     logger.info(f"raw_llm_response_preview: {content[:500]}...")
-    try:
-        return json.loads(strip_json_fences(content))
-    except json.JSONDecodeError:
-        logger.warning("generate_json claude parse failed; returning {}")
-        return {}
+    stop_reason = getattr(msg, "stop_reason", None)
+    if stop_reason == "max_tokens":
+        raise UnusableReply(f"the reply was cut off at {max_tokens} tokens", cut_off=True)
+    if stop_reason == "refusal":
+        raise UnusableReply("the model refused to answer")
+    return parse_json_reply(content)
 
 
 async def _generate_json_openai(
@@ -352,7 +483,7 @@ async def _generate_json_openai(
     previous_response_id: str | None = None,
 ) -> dict[str, Any]:
     # As for Claude: tenacity retries this call, so no SDK retries inside it.
-    client = _get_openai_client().with_options(max_retries=0)
+    client = _get_openai_client().with_options(max_retries=0, timeout=settings.llm_timeout_seconds)
     json_schema = _to_json_schema(response_schema)
     kwargs = {
         "model": model_name,
@@ -402,36 +533,22 @@ async def _generate_json_openai(
     )
 
     if getattr(resp, "error", None):
-        logger.error(f"OpenAI Response API returned error: {resp.error}")
-        return {}
+        raise UnusableReply(f"OpenAI reported an error: {resp.error}")
+    details = getattr(resp, "incomplete_details", None)
+    if getattr(resp, "status", None) == "incomplete":
+        reason = getattr(details, "reason", None) or "unknown reason"
+        if reason == "max_output_tokens":
+            raise UnusableReply(f"the reply was cut off at {max_tokens} tokens", cut_off=True)
+        raise UnusableReply(f"the reply is incomplete: {reason}")
 
-    text = getattr(resp, "output_text", "") or ""
-
-    if not text:
-        logger.error("OpenAI Response API returned EMPTY output_text.")
-        logger.error(f"Response dump: {resp}")
-        # Try to find refusal or status
-        logger.error(f"Status: {getattr(resp, 'status', 'unknown')}")
-        logger.error(f"Refusal: {getattr(resp, 'refusal', 'unknown')}")
-        logger.error(f"Usage: {getattr(resp, 'usage', 'unknown')}")
-
-    try:
-        data = json.loads(strip_json_fences(text) or "{}")
-        # Inject response_id for potential reuse
-        if hasattr(resp, "id"):
-            data["_response_id"] = resp.id
-        return data
-    except json.JSONDecodeError as e:
-        logger.warning(f"generate_json openai parse failed: {e}; returning {{}}")
-        logger.warning(f"Response text was: {text}")
-        return {}
+    data = parse_json_reply(getattr(resp, "output_text", ""))
+    # The id of the reply, for calls that go on from it
+    if getattr(resp, "id", None):
+        data["_response_id"] = resp.id
+    return data
 
 
-@retry(
-    wait=wait_random_exponential(min=1, max=60),
-    stop=stop_after_attempt(6),
-    retry=retry_if_exception_type(_RETRYABLE_EXCEPTIONS),
-)
+@_with_retries
 async def _generate_json_gemini_with_retry(
     model_name: str,
     prompt: str,
@@ -473,13 +590,18 @@ async def _generate_json_gemini(
     # Gemini 3 and later take a thinking level and ignore a temperature (see model_params).
     legacy = gemini_legacy(model_name)
     level = gemini_thinking_level(model_name)
+    timeout = settings.llm_timeout_seconds
 
-    # Gemini SDK is synchronous, so we run it in a thread pool
+    # Gemini SDK is synchronous, so we run it in a thread pool of its own: the default one
+    # has only a few threads, which would queue the calls of papers screened in parallel
     def _sync_generate():
         try:
             from google.genai import types
 
-            extra: dict[str, Any] = {}
+            extra: dict[str, Any] = {
+                # In milliseconds. Without it a request that hangs never ends.
+                "http_options": types.HttpOptions(timeout=int(timeout * 1000))
+            }
             if legacy:
                 extra["temperature"] = temperature
                 extra["thinking_config"] = types.ThinkingConfig(
@@ -508,42 +630,42 @@ async def _generate_json_gemini(
         )
         return response
 
-    try:
-        response = await asyncio.to_thread(_sync_generate)
-        text = response.text if hasattr(response, "text") else ""
-        usage = getattr(response, "usage_metadata", None)
-        # Thinking tokens are billed as output but reported apart from the reply
-        thoughts = getattr(usage, "thoughts_token_count", None) or 0
-        record_usage(
-            "gemini",
-            model_name,
-            getattr(usage, "prompt_token_count", 0),
-            (getattr(usage, "candidates_token_count", None) or 0) + thoughts,
-            thoughts,
-            served=getattr(response, "model_version", None),
+    # The request has its own time limit; this one is for a thread that hangs all the same
+    response = await asyncio.wait_for(
+        asyncio.get_running_loop().run_in_executor(_gemini_threads(), _sync_generate),
+        timeout * 1.1,
+    )
+    text = getattr(response, "text", None) or ""
+    usage = getattr(response, "usage_metadata", None)
+    # Thinking tokens are billed as output but reported apart from the reply
+    thoughts = getattr(usage, "thoughts_token_count", None) or 0
+    record_usage(
+        "gemini",
+        model_name,
+        getattr(usage, "prompt_token_count", 0),
+        (getattr(usage, "candidates_token_count", None) or 0) + thoughts,
+        thoughts,
+        served=getattr(response, "model_version", None),
+    )
+    if usage:
+        logger.info(
+            f"gemini usage: model={model_name} "
+            f"prompt={getattr(usage, 'prompt_token_count', None)} "
+            f"thoughts={getattr(usage, 'thoughts_token_count', None)} "
+            f"output={getattr(usage, 'candidates_token_count', None)}"
         )
-        if usage:
-            logger.info(
-                f"gemini usage: model={model_name} "
-                f"prompt={getattr(usage, 'prompt_token_count', None)} "
-                f"thoughts={getattr(usage, 'thoughts_token_count', None)} "
-                f"output={getattr(usage, 'candidates_token_count', None)}"
-            )
-        logger.info(f"raw_llm_response_preview (gemini): {text[:500]}...")
+    logger.info(f"raw_llm_response_preview (gemini): {text[:500]}...")
 
-        if not text:
-            logger.warning(f"Gemini returned empty response for model={model_name}")
-            # Try to get more diagnostic info
-            if hasattr(response, "prompt_feedback"):
-                logger.warning(f"Gemini prompt_feedback: {response.prompt_feedback}")
-            if hasattr(response, "candidates") and response.candidates:
-                for i, candidate in enumerate(response.candidates):
-                    logger.warning(
-                        f"Gemini candidate[{i}] finish_reason: {getattr(candidate, 'finish_reason', 'unknown')}"
-                    )
-            return {}
-
-        return json.loads(strip_json_fences(text))
-    except json.JSONDecodeError as e:
-        logger.error(f"generate_json gemini failed: {e}", exc_info=True)
-        return {}
+    candidates = getattr(response, "candidates", None) or []
+    finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+    finish_name = str(getattr(finish, "name", finish) or "")
+    if finish_name == "MAX_TOKENS":
+        raise UnusableReply(f"the reply was cut off at {max_tokens} tokens", cut_off=True)
+    if not text:
+        blocked = getattr(response, "prompt_feedback", None)
+        raise UnusableReply(
+            f"the reply was empty ({finish_name or 'no finish reason'}"
+            + (f", {blocked}" if blocked else "")
+            + ")"
+        )
+    return parse_json_reply(text)
