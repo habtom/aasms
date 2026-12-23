@@ -22,8 +22,7 @@ describe("the progress card", () => {
 
   const progress = {
     ...{ total: 9, processed: 4, included: 1, excluded: 2, needsReview: 0, errors: 1 },
-    ...{ pdfsTotal: 0, pdfsProcessed: 0, pdfsRetrieved: 0 },
-    ...{ costUsd: 0.5, expectedCostUsd: 1, postponed: 0 },
+    ...{ pdfsLookedFor: 0, costUsd: 0.5, expectedCostUsd: 1, postponed: 0 },
   };
 
   /** The card on a page, in a state of the import. */

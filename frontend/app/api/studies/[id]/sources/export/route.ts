@@ -3,7 +3,10 @@ import { prisma } from "@/lib/db";
 import { generateBibTeXFile, studyCiteKeys } from "@/lib/services/export/bibtex-generator";
 import { generateRISFile } from "@/lib/services/export/ris-generator";
 import type { Prisma } from "@prisma/client";
+import { pdfOverview } from "@/lib/services/pdfs/overview";
 import { EXCLUDED_WHERE, INCLUDED_WHERE } from "@/lib/source-groups";
+
+const FILTERS = ["all", "included", "excluded", "pending", "missing_pdf"];
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -12,7 +15,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     // Get query parameters
     const format = searchParams.get("format"); // "bibtex" | "ris"
-    const filter = searchParams.get("filter") || "included"; // "all" | "included" | "excluded" | "pending"
+    const filter = searchParams.get("filter") || "included"; // one of FILTERS
 
     // Validate format
     if (!format || !["bibtex", "ris"].includes(format)) {
@@ -23,9 +26,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     // Validate filter
-    if (!["all", "included", "excluded", "pending"].includes(filter)) {
+    if (!FILTERS.includes(filter)) {
       return NextResponse.json(
-        { error: 'filter parameter must be "all", "included", "excluded", or "pending"' },
+        { error: `filter parameter must be one of ${FILTERS.join(", ")}` },
         { status: 400 },
       );
     }
@@ -45,6 +48,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       excluded: EXCLUDED_WHERE,
       pending: { status: "PENDING" },
     };
+    if (filter === "missing_pdf") {
+      // For a reference manager, which may have access to them
+      const missing = (await pdfOverview(studyId))?.missing ?? [];
+      only.missing_pdf = {
+        id: { in: missing.filter((p) => p.stage !== "waiting").map((p) => p.id) },
+      };
+    }
     const whereClause: Prisma.SourceWhereInput = { studyId, ...only[filter] };
 
     // Fetch sources

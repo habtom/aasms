@@ -13,6 +13,7 @@ import { statusLabel } from "@/lib/screening-provenance";
 import { loadStudyMap } from "@/lib/services/analysis/dimension-utils";
 import { loadExclusionReasons } from "@/lib/services/analysis/exclusion-reasons";
 import { toCsv, type CsvCell } from "@/lib/services/export/csv";
+import { cameFrom } from "@/lib/services/pdfs/find";
 import { DATABASE_NAMES, stepOf, type FlowStep } from "@/lib/study-flow";
 import { VENUE_TYPE_WORDS } from "@/lib/venue-type";
 import { voteAnswer } from "@/lib/votes";
@@ -88,6 +89,7 @@ export async function papersFile({ id: studyId, keys }: PublishedStudy) {
         needsPdf: true,
         hasPdf: true,
         storagePath: true,
+        metadataExtension: true,
         screeningVerdict: true,
         fullTextVerdict: true,
         importBatch: {
@@ -161,6 +163,11 @@ export async function papersFile({ id: studyId, keys }: PublishedStudy) {
                 batch.databaseSource),
       },
       { name: "step", about: "The step it came to", value: (p) => STEP_WORDS[p.step] },
+      {
+        name: "text_from",
+        about: "Where its full text came from: the service that had a free copy, or uploaded",
+        value: (p) => cameFrom(p)?.toLowerCase(),
+      },
       {
         name: "reasons",
         about: "The criteria that excluded it. The flow diagram counts it under the first",

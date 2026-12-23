@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { publicationYear } from "@/lib/publication-year";
 import { newAuditSeed } from "@/lib/audit";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-import { readNdjsonLines } from "@/lib/sse-stream";
+import { readNdjsonLines } from "@/lib/ndjson";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 import {
   compactResult,

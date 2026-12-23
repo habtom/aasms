@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { CodingCode, CodingState, CodingStep } from "@/lib/services/classification/coding";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { ChangeList } from "./scheme-history";
 
 type Category = CodingState["categories"][number];
@@ -35,8 +35,6 @@ interface CodingDeskProps {
   onStep: (step: CodingStep) => Promise<boolean>;
   onSuggest: () => Promise<boolean>;
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Concepts on the left, categories on the right. Mark concepts, then put them into a

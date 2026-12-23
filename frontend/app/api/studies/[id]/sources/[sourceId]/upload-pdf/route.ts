@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { failure } from "@/lib/api-utils/failure";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { generateStoragePath, initializeBucket, uploadFile } from "@/lib/file-store";
+import { doubtAbout } from "@/lib/services/pdfs/match";
+import { storePdf } from "@/lib/services/pdfs/store";
 import { screenOneFullText } from "@/lib/services/screening/full-text";
 import { FULL_TEXT_SELECT } from "@/lib/services/screening/full-text-papers";
 
 /**
- * Stores a paper's PDF. A paper that waits for its full text is then screened on it;
- * for a paper that is already decided, by a person or on its text, the PDF is only kept.
+ * Stores a paper's PDF. A file with another paper on its first pages is not taken before
+ * somebody has said that it is right (?sure=1).
+ *
+ * A paper that waits for its full text is then screened on it, unless ?screen=0; for a paper
+ * that is already decided, by a person or on its text, the PDF is only kept.
  */
 export async function POST(
   request: NextRequest,
@@ -16,9 +20,10 @@ export async function POST(
 ) {
   try {
     const { id: studyId, sourceId } = await params;
+    const asked = request.nextUrl.searchParams;
     const found = await prisma.source.findFirst({
       where: { id: sourceId, studyId },
-      select: { id: true, status: true, finalDecision: true },
+      select: FULL_TEXT_SELECT,
     });
     if (!found) return NextResponse.json({ error: "Source not found" }, { status: 404 });
 
@@ -32,21 +37,18 @@ export async function POST(
     if (!buffer.subarray(0, 1024).includes("%PDF-")) {
       return NextResponse.json({ error: "This file is not a PDF." }, { status: 400 });
     }
-    await initializeBucket();
-    const path = generateStoragePath(studyId, sourceId, ".pdf");
-    await uploadFile(path, buffer, {
-      "Content-Type": "application/pdf",
-      "Original-Filename": (file as File).name || "source.pdf",
-    });
-    const source = await prisma.source.update({
-      where: { id: sourceId },
-      data: { storagePath: path, hasPdf: true, needsPdf: false },
-      select: FULL_TEXT_SELECT,
-    });
+    const name = (file as File).name || "source.pdf";
+    if (asked.get("sure") !== "1") {
+      const doubt = await doubtAbout(file, name, found);
+      if (doubt) return NextResponse.json({ error: doubt, doubt: true }, { status: 409 });
+    }
+    const storagePath = await storePdf(found, buffer, { status: "uploaded" }, name);
+    const source = { ...found, storagePath, hasPdf: true, needsPdf: false };
 
     const waits = found.status === "PENDING" && !found.finalDecision;
-    const screen = waits && request.nextUrl.searchParams.get("screen") !== "0";
-    if (!screen) return NextResponse.json({ stored: true, outcome: null });
+    if (!waits || asked.get("screen") === "0") {
+      return NextResponse.json({ stored: true, outcome: null });
+    }
     try {
       const outcome = await screenOneFullText(source, currentUser(request.headers)?.id ?? null);
       return NextResponse.json({ stored: true, outcome });

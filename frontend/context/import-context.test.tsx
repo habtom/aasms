@@ -314,14 +314,56 @@ describe("an import waits for the screening to be confirmed", () => {
     expect(context.progress).toMatchObject({ processed: 2, included: 1, excluded: 1 });
   });
 
-  it("leaves the papers unscreened when the screening is put off, but still fetches PDFs", async () => {
-    const pdfEvents =
-      `data: ${JSON.stringify({ type: "progress", status: "success" })}\n\n` +
-      `data: ${JSON.stringify({ type: "complete", summary: { total: 2, success: 1, errors: 1, skipped: 0 } })}\n\n`;
+  const screened = () =>
+    new Response(
+      [true, false]
+        .map((kept, index) => ({ type: "progress", index, total: 2, result: result(kept) }))
+        .map((event) => JSON.stringify(event))
+        .join("\n") + "\n",
+      { status: 200 },
+    );
+  const importAndScreen = async (fetchMock: ReturnType<typeof vi.fn>) => {
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => {
+      await context.startImport("study-1", new FormData(), { fetchPdfs: true });
+    });
+    await act(async () => {
+      await context.confirmScreening(null);
+    });
+  };
+
+  it("has the server look for the PDFs of the papers that passed, and does not wait for it", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(imported())
-      .mockResolvedValueOnce(new Response(pdfEvents, { status: 200 }));
+      .mockResolvedValueOnce(screened())
+      .mockResolvedValueOnce(Response.json({ papers: 1 }, { status: 202 }));
+    await importAndScreen(fetchMock);
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/studies/study-1/pdfs/search",
+      expect.objectContaining({ body: JSON.stringify({ sourceIds: ["a", "b"] }) }),
+    );
+    expect(context.status).toBe("complete");
+    expect(context.progress).toMatchObject({ included: 1, pdfsLookedFor: 1 });
+  });
+
+  it("keeps the import when the search for PDFs does not start", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(imported())
+      .mockResolvedValueOnce(screened())
+      .mockResolvedValueOnce(Response.json({ error: "Running already" }, { status: 409 }));
+    await importAndScreen(fetchMock);
+
+    expect(context.status).toBe("complete");
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/could not be started/), {
+      description: "Running already",
+    });
+  });
+
+  it("leaves the papers unscreened when the screening is put off, and needs no PDFs yet", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(imported());
     vi.stubGlobal("fetch", fetchMock);
 
     await act(async () => {
@@ -331,9 +373,8 @@ describe("an import waits for the screening to be confirmed", () => {
       await context.postponeScreening();
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/studies/study-1/sources/batch-fetch-pdfs");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(context.status).toBe("complete");
-    expect(context.progress).toMatchObject({ processed: 0, postponed: 2, pdfsRetrieved: 1 });
+    expect(context.progress).toMatchObject({ processed: 0, postponed: 2, pdfsLookedFor: 0 });
   });
 });

@@ -19,15 +19,20 @@ export interface SourceMetadata {
   [key: string]: unknown;
 }
 
-/** Outcome of the last open-access PDF lookup for a source. */
+/** What is known of a paper's PDF: where it came from, or why it is not there. */
 export interface PdfRetrievalRecord {
-  status: "retrieved" | "not_found" | "error";
+  status: "retrieved" | "uploaded" | "not_found";
   provider?: string;
+  /** Where it was downloaded from */
   url?: string;
   license?: string;
+  /** Why there is none, in words for a person */
   reason?: string;
   providersTried?: string[];
+  /** Free copies that only a person can get */
   openAccessUrls?: string[];
+  /** A service gave no answer, so that it is worth asking again */
+  later?: boolean;
   attemptedAt: string;
 }
 

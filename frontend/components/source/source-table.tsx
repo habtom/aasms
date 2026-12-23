@@ -48,7 +48,7 @@ import {
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { statusWords } from "@/lib/source-groups";
-import { needsPdfAction, openAccessUrl } from "@/lib/source-pdf-actions";
+import { needsPdfAction, pdfPlace } from "@/lib/source-pdf-actions";
 import type { Source } from "@/types/source";
 import {
   getSourceConfidence,
@@ -348,6 +348,7 @@ export function SourceTable({
         cell: ({ row }) => {
           const source = row.original;
           const isLoading = loadingMap[source.id];
+          const place = pdfPlace(source);
           return (
             <div className="flex items-center gap-1 justify-end">
               {tab === "pending" && !isEditMode && (
@@ -378,19 +379,19 @@ export function SourceTable({
               )}
               {!isEditMode && needsPdfAction(source) && (
                 <>
-                  {openAccessUrl(source) && (
-                    <IconAction label="Open the free copy - the publisher blocks automated downloads, so save it yourself">
-                      <a
-                        href={openAccessUrl(source)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="Open open-access copy"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </IconAction>
-                  )}
-                  <IconAction label="Search Unpaywall, OpenAlex, Semantic Scholar and arXiv for a free copy">
+                  <IconAction
+                    label={`Open its page: ${place.name}${place.free ? ", free to read" : ""}`}
+                  >
+                    <a
+                      href={place.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open its page"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </IconAction>
+                  <IconAction label="Look for a free copy of the PDF">
                     <button
                       type="button"
                       onClick={() => onFetchPdf(source.id)}

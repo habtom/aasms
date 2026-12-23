@@ -12,9 +12,9 @@ import { Label } from "@/components/ui/label";
 import { liveRunsKey } from "@/components/screening/live-run";
 import { sendJson } from "@/lib/client";
 import type { SnowballingOverview } from "@/lib/services/snowballing/overview";
+import { plural } from "@/lib/utils";
 import { snowballingKey } from "./keys";
 
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const yearOf = (text: string) => (/^\d{4}$/.test(text.trim()) ? Number(text) : null);
 
 /** The papers a round goes out from: the start set, or what the round before has added. */

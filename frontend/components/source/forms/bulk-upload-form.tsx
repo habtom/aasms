@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -129,14 +130,7 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
   const effectivelyConfirming = step === "importing" && status === "confirming";
 
   // Calculate stats for UI
-  const percent =
-    status === "fetching_pdfs"
-      ? progress.pdfsTotal > 0
-        ? (progress.pdfsProcessed / progress.pdfsTotal) * 100
-        : 0
-      : progress.total > 0
-        ? (progress.processed / progress.total) * 100
-        : 0;
+  const percent = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
   const remaining = progress.total - progress.processed;
   const issuesNote = screeningIssuesNote(progress);
 
@@ -227,9 +221,9 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                   Fetch PDFs automatically
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  After screening, look up each source on Unpaywall, OpenAlex, Semantic Scholar and
-                  arXiv and store any freely available PDF. Paywalled papers stay in &quot;Needs
-                  PDF&quot; for manual upload.
+                  After the screening, looks for free copies of the papers that passed on arXiv,
+                  Unpaywall, OpenAlex and Semantic Scholar, in the background. The others wait under
+                  &quot;Needs PDF&quot;.
                 </p>
               </div>
             </div>
@@ -283,13 +277,9 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
             </div>
 
             <div className="text-center space-y-2 w-full max-w-md">
-              <h3 className="text-lg font-medium">
-                {status === "fetching_pdfs" ? "Fetching PDFs..." : "Checking relevance..."}
-              </h3>
+              <h3 className="text-lg font-medium">Checking relevance...</h3>
               <p className="text-sm text-muted-foreground">
-                {status === "fetching_pdfs"
-                  ? `Retrieved ${progress.pdfsRetrieved} of ${progress.pdfsProcessed} checked (${progress.pdfsTotal} total).`
-                  : "AI is analyzing title and abstracts."}
+                AI is analyzing title and abstracts.
                 <br />
                 <span className="text-xs opacity-75">
                   You can leave this page, the process will continue in the background.
@@ -311,14 +301,13 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                 Total: {progress.processed} / {progress.total}
               </p>
               {issuesNote && <p className="text-xs text-orange-700">{issuesNote}</p>}
-              {status !== "fetching_pdfs" &&
-                (progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
-                  <p className="text-xs text-muted-foreground">
-                    Cost so far {formatUsd(progress.costUsd)}
-                    {progress.expectedCostUsd !== null &&
-                      `, expected about ${formatUsd(progress.expectedCostUsd)}`}
-                  </p>
-                )}
+              {(progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
+                <p className="text-xs text-muted-foreground">
+                  Cost so far {formatUsd(progress.costUsd)}
+                  {progress.expectedCostUsd !== null &&
+                    `, expected about ${formatUsd(progress.expectedCostUsd)}`}
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -389,9 +378,17 @@ export function BulkUploadForm({ studyId, onSuccess }: BulkUploadFormProps) {
                 </p>
               )}
 
-              {progress.pdfsTotal > 0 && (
+              {progress.included > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Retrieved {progress.pdfsRetrieved} of {progress.pdfsTotal} PDFs via open access.
+                  {progress.pdfsLookedFor > 0
+                    ? `Free PDFs of the ${progress.pdfsLookedFor} papers that passed are looked for in the background. `
+                    : "The papers that passed need their PDFs next. "}
+                  <Link
+                    href={`/studies/${studyId}/sources/pdfs`}
+                    className="underline underline-offset-2"
+                  >
+                    Get the PDFs
+                  </Link>
                 </p>
               )}
             </div>

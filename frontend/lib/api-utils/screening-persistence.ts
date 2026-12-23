@@ -91,8 +91,6 @@ export async function saveScreeningResult(
   source: { id: string; importBatchId: string | null },
   result: ScreeningResult,
   runId: string | null = null,
-  /** The paper's record links to its PDF, so none has to be found by hand */
-  { hasPdfLink = false }: { hasPdfLink?: boolean } = {},
 ) {
   const outcome = screeningOutcome(result);
   const analysis = screeningAnalysisFields(result);
@@ -108,7 +106,7 @@ export async function saveScreeningResult(
     },
   });
   const decidedByPerson = (before?._count.personDecisions ?? 0) > 0;
-  const needsPdf = outcome === "include" && !before?.hasPdf && !hasPdfLink;
+  const needsPdf = outcome === "include" && !before?.hasPdf;
 
   const updated = await prisma.source.update({
     where: { id: source.id },

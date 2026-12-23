@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
-import { readNdjsonLines } from "@/lib/sse-stream";
+import { readNdjsonLines } from "@/lib/ndjson";
 import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
 import {
   commonImportBatch,

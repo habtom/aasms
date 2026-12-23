@@ -10,7 +10,8 @@ import React, {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner"; // Using sonner as seen in providers.tsx (layout uses Toaster from sonner)
-import { readNdjsonLines, readSseEvents } from "@/lib/sse-stream";
+import { saidBy, sendJson } from "@/lib/client";
+import { readNdjsonLines } from "@/lib/ndjson";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 import { usageCost, type ModelPrice } from "@/lib/services/screening/usage";
@@ -23,10 +24,8 @@ interface ImportProgress {
   /** Screened, but a criterion stayed open: left to a person to decide. */
   needsReview: number;
   errors: number;
-  // Open-access PDF retrieval, run after screening when enabled
-  pdfsTotal: number;
-  pdfsProcessed: number;
-  pdfsRetrieved: number;
+  /** Papers that passed and whose free PDFs are looked for in the background */
+  pdfsLookedFor: number;
   /** What the screening has cost so far, at the prices of its estimate (US dollars) */
   costUsd: number;
   /** What the estimate expected it to cost; null without an estimate */
@@ -43,14 +42,8 @@ interface PendingScreening {
 }
 
 interface StartImportOptions {
-  /** Look up an open-access PDF for every newly imported source. */
+  /** Look for free PDFs of the papers that pass the screening */
   fetchPdfs?: boolean;
-}
-
-interface PdfBatchEvent {
-  type: "progress" | "complete";
-  status?: "success" | "error" | "skipped";
-  summary?: { total: number; success: number; errors: number; skipped: number };
 }
 
 /** "import" for a file being imported, "resume" for screening papers a stopped run left behind. */
@@ -73,9 +66,7 @@ const EMPTY_PROGRESS: ImportProgress = {
   excluded: 0,
   needsReview: 0,
   errors: 0,
-  pdfsTotal: 0,
-  pdfsProcessed: 0,
-  pdfsRetrieved: 0,
+  pdfsLookedFor: 0,
   costUsd: 0,
   expectedCostUsd: null,
   postponed: 0,
@@ -88,7 +79,6 @@ type ImportStatus =
   | "importing"
   // The import created the papers; their screening waits to be confirmed or put off
   | "confirming"
-  | "fetching_pdfs"
   | "complete"
   // The screening ended early; the papers it did not reach wait on the Sources page
   | "stopped"
@@ -189,47 +179,6 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const minimize = useCallback(() => {
     // This could be used to toggle a UI state if we had a maximized/minimized view,
     // but for now the global indicator handles the 'background' view.
-  }, []);
-
-  /** Stream the open-access PDF lookup for the sources of a finished import. */
-  const fetchPdfsForSources = useCallback(async (studyId: string, sourceIds: string[]) => {
-    setStatus("fetching_pdfs");
-    setProgress((prev) => ({
-      ...prev,
-      pdfsTotal: sourceIds.length,
-      pdfsProcessed: 0,
-      pdfsRetrieved: 0,
-    }));
-
-    const response = await fetch(`/api/studies/${studyId}/sources/batch-fetch-pdfs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceIds }),
-    });
-
-    if (!response.ok) throw new Error("PDF retrieval failed to start");
-
-    let retrieved = 0;
-    await readSseEvents<PdfBatchEvent>(response, (event) => {
-      if (event.type === "progress" && event.status) {
-        if (event.status === "success") retrieved += 1;
-        setProgress((prev) => ({
-          ...prev,
-          pdfsProcessed: prev.pdfsProcessed + 1,
-          pdfsRetrieved: event.status === "success" ? prev.pdfsRetrieved + 1 : prev.pdfsRetrieved,
-        }));
-      } else if (event.type === "complete" && event.summary) {
-        setProgress((prev) => ({
-          ...prev,
-          pdfsTotal: event.summary!.total,
-          pdfsProcessed: event.summary!.total,
-          pdfsRetrieved: event.summary!.success,
-        }));
-        retrieved = event.summary.success;
-      }
-    });
-
-    return retrieved;
   }, []);
 
   /**
@@ -381,25 +330,20 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     [refreshStudy, endWith],
   );
 
-  /** Open-access PDFs, if the import asked for them. A failure leaves the import as it is. */
-  const fetchPdfsIfAsked = useCallback(
-    async (pending: PendingScreening) => {
-      if (!pending.fetchPdfs) return;
-      try {
-        const retrieved = await fetchPdfsForSources(pending.studyId, pending.sourceIds);
-        toast.success("PDF retrieval complete", {
-          description: `Found ${retrieved} of ${pending.sourceIds.length} PDFs via open access.`,
-        });
-      } catch (pdfError) {
-        console.error("PDF retrieval failed:", pdfError);
-        toast.error("PDF Retrieval Failed", {
-          description:
-            pdfError instanceof Error ? pdfError.message : "Sources were imported without PDFs.",
-        });
-      }
-    },
-    [fetchPdfsForSources],
-  );
+  /** The search for free PDFs, if the import asked for it. It goes on in the server. */
+  const findPdfsIfAsked = useCallback(async (pending: PendingScreening) => {
+    if (!pending.fetchPdfs) return;
+    try {
+      const { papers } = await sendJson<{ papers: number }>(
+        "POST",
+        `/api/studies/${pending.studyId}/pdfs/search`,
+        { sourceIds: pending.sourceIds },
+      );
+      setProgress((prev) => ({ ...prev, pdfsLookedFor: papers }));
+    } catch (error) {
+      toast.error("The search for PDFs could not be started", { description: saidBy(error) });
+    }
+  }, []);
 
   const confirmScreening = useCallback(
     async (estimate: ScreeningEstimate | null) => {
@@ -416,7 +360,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
             description: `Processed ${pending.sourceIds.length} sources.`,
           });
         }
-        await fetchPdfsIfAsked(pending);
+        await findPdfsIfAsked(pending);
         if (stopped) endWith("stopped", "Screening stopped", stopped);
         else setStatus("complete");
       } catch (error) {
@@ -426,7 +370,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         refreshStudy(pending.studyId);
       }
     },
-    [pendingScreening, screenSources, fetchPdfsIfAsked, takeEstimate, refreshStudy, endWith],
+    [pendingScreening, screenSources, findPdfsIfAsked, takeEstimate, refreshStudy, endWith],
   );
 
   const postponeScreening = useCallback(async () => {
@@ -437,13 +381,13 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     toast.success("Imported without screening", {
       description: `${pending.sourceIds.length} papers wait on the Sources page, which offers to screen them.`,
     });
-    await fetchPdfsIfAsked(pending);
+    // No paper has passed yet, so no PDF is needed
     refreshStudy(pending.studyId);
     setStatus("complete");
-  }, [pendingScreening, fetchPdfsIfAsked, refreshStudy]);
+  }, [pendingScreening, refreshStudy]);
 
   const value = {
-    isImporting: status === "importing" || status === "fetching_pdfs",
+    isImporting: status === "importing",
     status,
     mode,
     progress,

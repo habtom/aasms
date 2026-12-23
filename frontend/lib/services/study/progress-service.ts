@@ -143,7 +143,7 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
           : c.textMissing > 0
             ? {
                 text: `Get the PDFs of ${papers(c.textMissing)}`,
-                href: "sources?filter=needs_pdf",
+                href: "sources/pdfs",
               }
             : null,
   });

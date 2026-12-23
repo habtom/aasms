@@ -6,6 +6,7 @@ import type { Prisma } from "@prisma/client";
  */
 
 export interface GroupedSource {
+  type?: string;
   status: string;
   finalDecision?: string | null;
   needsPdf?: boolean | null;
@@ -90,5 +91,6 @@ export const hasText = (s: { hasPdf?: boolean | null; storagePath?: string | nul
 export const readyForFullText = (s: GroupedSource & { storagePath?: string | null }) =>
   s.status === "PENDING" && !s.finalDecision && !s.needsPdf && hasText(s);
 
-/** Papers a PDF is worth looking for: excluded ones are skipped. */
-export const missesPdf = (s: GroupedSource) => !s.hasPdf && !isExcluded(s);
+/** Passed title and abstract, but there is no text to read: its PDF has to be found. */
+export const missesPdf = (s: GroupedSource & { storagePath?: string | null }) =>
+  (s.type ?? "PDF") === "PDF" && !hasText(s) && (needsPdf(s) || isIncluded(s));

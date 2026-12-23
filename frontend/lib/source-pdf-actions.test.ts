@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { needsPdfAction, openAccessUrl } from "./source-pdf-actions";
+import { needsPdfAction, pdfPlace } from "./source-pdf-actions";
 import type { Source } from "@/types/source";
 
 function makeSource(overrides: Partial<Source> = {}): Source {
@@ -47,39 +47,23 @@ describe("needsPdfAction", () => {
   });
 });
 
-describe("openAccessUrl", () => {
-  it("returns the first link from a failed lookup", () => {
-    const source = makeSource({
-      metadataExtension: {
-        pdfRetrieval: {
-          status: "not_found",
-          openAccessUrls: ["https://www.mdpi.com/1/pdf", "https://doi.org/10.3390/x"],
-          attemptedAt: "2026-08-27T00:00:00Z",
-        },
-      },
+describe("pdfPlace", () => {
+  it("is the page of the paper, or a free copy that the search found", () => {
+    const source = makeSource({ doi: "10.1109/X.1" });
+    expect(pdfPlace(source)).toEqual({
+      name: "IEEE Xplore",
+      url: "https://doi.org/10.1109/x.1",
+      free: false,
     });
-
-    expect(openAccessUrl(source)).toBe("https://www.mdpi.com/1/pdf");
-  });
-
-  it("returns nothing once the PDF was actually retrieved", () => {
-    const source = makeSource({
-      metadataExtension: {
-        pdfRetrieval: {
-          status: "retrieved",
-          url: "https://arxiv.org/pdf/1",
-          attemptedAt: "2026-08-27T00:00:00Z",
-        },
-      },
+    const openAccessUrls = ["https://repo.example.org/1.pdf"];
+    const attemptedAt = "2026-08-27T00:00:00Z";
+    source.metadataExtension = {
+      pdfRetrieval: { status: "not_found", openAccessUrls, attemptedAt },
+    };
+    expect(pdfPlace(source)).toEqual({
+      name: "repo.example.org",
+      url: "https://repo.example.org/1.pdf",
+      free: true,
     });
-
-    expect(openAccessUrl(source)).toBeUndefined();
-  });
-
-  it("returns nothing when no lookup has run", () => {
-    expect(openAccessUrl(makeSource())).toBeUndefined();
-    expect(
-      openAccessUrl(makeSource({ metadataExtension: { database_source: "SCOPUS" } })),
-    ).toBeUndefined();
   });
 });

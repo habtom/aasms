@@ -73,24 +73,11 @@ export function GlobalProgressIndicator() {
     else setIsMinimized(true);
   };
 
-  const isFetchingPdfs = status === "fetching_pdfs";
   const isResume = mode === "resume";
   const isConfirming = status === "confirming";
 
-  const percent = isFetchingPdfs
-    ? progress.pdfsTotal > 0
-      ? (progress.pdfsProcessed / progress.pdfsTotal) * 100
-      : 0
-    : progress.total > 0
-      ? (progress.processed / progress.total) * 100
-      : 0;
-
-  // Calculate remaining
-  const remaining = isFetchingPdfs
-    ? progress.pdfsTotal - progress.pdfsProcessed
-    : ended
-      ? unjudged(progress)
-      : progress.total - progress.processed;
+  const percent = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
+  const remaining = ended ? unjudged(progress) : progress.total - progress.processed;
   // One that ended early has its own words on the papers that are left
   const issuesNote = problem ? null : screeningIssuesNote(progress);
 
@@ -118,7 +105,7 @@ export function GlobalProgressIndicator() {
             )}
             <div className="flex flex-col">
               <span className="text-xs font-semibold">
-                {isFetchingPdfs ? "Fetching PDFs" : isResume ? "Screening" : "Bulk Import"}
+                {isResume ? "Screening" : "Bulk Import"}
               </span>
               <span className="text-[10px] text-muted-foreground">
                 {ended
@@ -133,7 +120,7 @@ export function GlobalProgressIndicator() {
           <div className="p-4 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold flex items-center gap-2">
-                {(status === "importing" || isFetchingPdfs) && (
+                {status === "importing" && (
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 )}
                 {status === "complete" && <CheckCircle2 className="h-4 w-4 text-green-500" />}
@@ -143,7 +130,6 @@ export function GlobalProgressIndicator() {
                 {status === "importing" &&
                   (isResume ? "Screening Sources..." : "Importing Sources...")}
                 {isConfirming && "Papers imported"}
-                {isFetchingPdfs && "Fetching PDFs..."}
                 {status === "complete" && (isResume ? "Screening Complete" : "Import Complete")}
                 {status === "stopped" && "Screening Stopped"}
                 {status === "error" &&
@@ -174,33 +160,24 @@ export function GlobalProgressIndicator() {
                   <div className="flex justify-between text-xs text-muted-foreground">
                     <span>Progress</span>
                     <span>
-                      {isFetchingPdfs
-                        ? `${progress.pdfsProcessed} / ${progress.pdfsTotal}`
-                        : `${progress.processed} / ${progress.total}`}
+                      {progress.processed} / {progress.total}
                     </span>
                   </div>
                   <Progress value={percent} className="h-2" />
                 </div>
 
                 <div className="py-2">
-                  {isFetchingPdfs ? (
-                    <p className="text-sm">
-                      <span className="font-bold text-green-600">{progress.pdfsRetrieved}</span>{" "}
-                      PDFs found, {remaining} to look for
-                    </p>
-                  ) : (
-                    <OutcomeTiles
-                      size="sm"
-                      kept={progress.included}
-                      toReview={progress.needsReview}
-                      excluded={progress.excluded}
-                      remaining={status === "complete" ? undefined : remaining}
-                    />
-                  )}
+                  <OutcomeTiles
+                    size="sm"
+                    kept={progress.included}
+                    toReview={progress.needsReview}
+                    excluded={progress.excluded}
+                    remaining={status === "complete" ? undefined : remaining}
+                  />
                 </div>
 
                 {issuesNote && <p className="text-xs text-orange-700 pb-2">{issuesNote}</p>}
-                {!isFetchingPdfs && (progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
+                {(progress.costUsd > 0 || progress.expectedCostUsd !== null) && (
                   <p className="text-xs text-muted-foreground">
                     Cost so far {formatUsd(progress.costUsd)}
                     {progress.expectedCostUsd !== null &&
@@ -211,6 +188,12 @@ export function GlobalProgressIndicator() {
                   <p className="text-xs text-muted-foreground">
                     The {offeredOn} page offers to screen the {remaining} that are left once this
                     is solved.
+                  </p>
+                )}
+                {progress.pdfsLookedFor > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Free PDFs of the {progress.pdfsLookedFor} papers that passed are looked for in
+                    the background.
                   </p>
                 )}
                 {progress.postponed > 0 && (

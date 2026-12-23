@@ -207,6 +207,39 @@ export async function addKeptPaperWithPdf(
   return paper;
 }
 
+/** The papers of a plain CSV file, as an import takes it. */
+export const csvOf = (papers: { title: string; doi?: string }[]) => ({
+  name: "papers.csv",
+  mimeType: "text/csv",
+  buffer: Buffer.from(
+    ["Title,DOI,Year", ...papers.map((p) => `${p.title},${p.doi ?? ""},2025`)].join("\n"),
+  ),
+});
+
+/** A study with papers that a person has kept on title and abstract, all without their PDF. */
+export async function studyWithKeptPapers(
+  request: APIRequestContext,
+  title: string,
+  papers: { title: string; doi?: string }[],
+) {
+  const study = await createStudyWithCriteria(request, title);
+  const imported = await request.post(`/api/studies/${study.id}/import`, {
+    multipart: { file: csvOf(papers), databaseSource: "CSV" },
+  });
+  expect(imported.ok()).toBeTruthy();
+  const { data } = await (await request.get(`/api/studies/${study.id}`)).json();
+  /** The id of each paper by its title */
+  const ids: Record<string, string> = {};
+  for (const source of data.sources) {
+    const kept = await request.put(`/api/studies/${study.id}/sources/${source.id}/decision`, {
+      data: { status: "PENDING" },
+    });
+    expect(kept.ok()).toBeTruthy();
+    ids[source.title] = source.id;
+  }
+  return { id: study.id as string, ids };
+}
+
 /** A study with two facets and papers that a person has included. */
 export async function studyWithIncludedPapers(
   request: APIRequestContext,

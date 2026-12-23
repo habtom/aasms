@@ -46,8 +46,6 @@ function report(overrides: Partial<ServiceReport> = {}): ServiceReport {
       openalex: true,
       semantic_scholar: false,
       elsevier: false,
-      ieee: false,
-      acm: false,
     },
     ...overrides,
   };
@@ -124,11 +122,16 @@ describe("checks from the python service", () => {
     expect(byId(checks, "pdf").status).toBe("note");
   });
 
-  it("says what snowballing needs, without a warning", () => {
+  it("says what snowballing and the search for PDFs need, without a warning", () => {
     const { pdf_retrieval } = report();
     const checks = serviceChecks(report({ pdf_retrieval: { ...pdf_retrieval, openalex: false } }));
     expect(byId(checks, "citations").status).toBe("note");
     expect(byId(checks, "citations").fix).toMatch(/OPENALEX_API_KEY/);
+    // Only what is missing is asked for
+    expect(byId(checks, "pdf").status).toBe("note");
+    expect(byId(checks, "pdf").fix).toMatch(/OPENALEX_API_KEY/);
+    expect(byId(checks, "pdf").fix).not.toMatch(/OA_CONTACT_EMAIL/);
+    expect(byId(serviceChecks(report()), "pdf").status).toBe("ok");
   });
 
   it("fails without keys or without the service, and flags test mode", () => {

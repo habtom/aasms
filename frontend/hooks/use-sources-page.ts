@@ -208,25 +208,20 @@ export function useSourcesPage() {
     }
   };
 
-  /** Retry the PDF lookup for one source. */
+  /** Looks for a free copy of one paper. */
   const handleFetchPdf = async (sourceId: string) => {
     setLoadingMap((m) => ({ ...m, [sourceId]: true }));
     try {
-      const payload = await sendJson<{ status: string; message?: string }>(
+      const { status, message } = await sendJson<{ status: "found" | "none"; message: string }>(
         "POST",
         `${api}/sources/${sourceId}/fetch-pdf`,
       );
-      if (payload.status === "success") {
-        queryClient.invalidateQueries({ queryKey: ["study", studyId] });
-        toast.success("PDF retrieved", { description: payload.message });
-      } else if (payload.status === "skipped") {
-        // Paywalled papers are the norm — say so without crying error.
-        toast.info("No open-access copy", { description: payload.message });
-      } else {
-        toast.error("PDF retrieval failed", { description: payload.message });
-      }
+      // Also without a copy: the paper now says why, and where a person can get it
+      queryClient.invalidateQueries({ queryKey: ["study", studyId] });
+      if (status === "found") toast.success("The PDF is stored", { description: message });
+      else toast.info("No PDF to download", { description: message });
     } catch (e) {
-      toast.error("PDF retrieval failed", { description: saidBy(e) });
+      toast.error("The search did not work", { description: saidBy(e) });
     } finally {
       setLoadingMap((m) => ({ ...m, [sourceId]: false }));
     }
@@ -303,7 +298,6 @@ export function useSourcesPage() {
             : 0,
           review: study.sources.filter(needsReview).length,
           needs_pdf: study.sources.filter(needsPdf).length,
-          // Matches what the batch actually runs on: excluded sources are skipped
           missing_pdf: study.sources.filter(missesPdf).length,
           pending: study.sources.filter(isPending).length,
           full_text: study.sources.filter(readyForFullText).length,

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,16 +46,28 @@ import {
   DeleteSourceDialog,
   BulkDeleteSourceDialog,
 } from "@/components/source/delete-source-dialogs";
-import { BatchProgressModal } from "@/components/source/batch-progress-modal";
 import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
 import { LiveRuns, liveRunsKey } from "@/components/screening/live-run";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { NotLoaded } from "@/components/shared/not-loaded";
 import { saidBy, saveFile, sendJson } from "@/lib/client";
+import { plural } from "@/lib/utils";
 import { toast } from "sonner";
 
 const ANY_YEAR = "__any__";
+
+/** What to do next with the papers of a tab. */
+function NextStep({ tone, says, children }: { tone: string; says: string; children: ReactNode }) {
+  return (
+    <div
+      className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${tone}`}
+    >
+      <span>{says}</span>
+      {children}
+    </div>
+  );
+}
 
 export default function SourcesPage() {
   const queryClient = useQueryClient();
@@ -100,7 +112,6 @@ export default function SourcesPage() {
     loadingMap,
   } = useSourcesPage();
 
-  const [fetchingPdfs, setFetchingPdfs] = useState(false);
   // The full-text screening asks first, with what it should cost
   const [confirmFullText, setConfirmFullText] = useState(false);
   const startFullText = async () => {
@@ -193,12 +204,11 @@ export default function SourcesPage() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onClick={() => setFetchingPdfs(true)}
-                      disabled={counts.missing_pdf === 0}
-                    >
-                      <FileDown className="h-4 w-4 mr-2" />
-                      Fetch PDFs ({counts.missing_pdf})
+                    <DropdownMenuItem asChild>
+                      <Link href={`/studies/${studyId}/sources/pdfs`}>
+                        <FileDown className="h-4 w-4 mr-2" />
+                        Get the PDFs ({counts.missing_pdf} missing)
+                      </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => setConfirmFullText(true)}
@@ -291,7 +301,7 @@ export default function SourcesPage() {
           </CardHeader>
           <CardContent>
             <ScreeningResumeBanner studyId={studyId} />
-            <LiveRuns studyId={studyId} kinds={["full_text", "classification"]} />
+            <LiveRuns studyId={studyId} kinds={["full_text", "classification", "pdfs"]} />
             <Tabs value={tab} onValueChange={handleTabChange}>
               <div className="flex justify-between items-center mb-4">
                 <TabsList className="flex flex-wrap h-auto gap-1">
@@ -378,16 +388,36 @@ export default function SourcesPage() {
               </div>
 
               {tab === "review" && counts.review > 0 && (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-                  <span>
-                    The tool left these papers to you: at least one criterion stayed open on each.
-                  </span>
+                <NextStep
+                  tone="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                  says="The tool left these papers to you: at least one criterion stayed open on each."
+                >
                   <Button asChild size="sm">
                     <Link href={`/studies/${studyId}/read/papers?open=1`}>
                       Read them one by one
                     </Link>
                   </Button>
-                </div>
+                </NextStep>
+              )}
+              {tab === "needs_pdf" && counts.needs_pdf > 0 && (
+                <NextStep
+                  tone="border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-200"
+                  says="The tool finds the free ones, and takes many PDFs at once that you have saved yourself."
+                >
+                  <Button asChild size="sm">
+                    <Link href={`/studies/${studyId}/sources/pdfs`}>Get the PDFs</Link>
+                  </Button>
+                </NextStep>
+              )}
+              {tab === "pending" && counts.full_text > 0 && (
+                <NextStep
+                  tone="border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200"
+                  says="These papers passed title and abstract, and their full text is there to be read."
+                >
+                  <Button size="sm" onClick={() => setConfirmFullText(true)}>
+                    Screen {plural(counts.full_text, "full text")}
+                  </Button>
+                </NextStep>
               )}
 
               {/* Search + year range and split-vote filters */}
@@ -546,16 +576,6 @@ export default function SourcesPage() {
           (counts.needs_pdf > 0 ? ` ${counts.needs_pdf} more wait for their PDF.` : "")
         }
         onConfirm={() => void startFullText()}
-      />
-      <BatchProgressModal
-        isOpen={fetchingPdfs}
-        onOpenChange={setFetchingPdfs}
-        title="Fetching PDFs"
-        apiUrl={fetchingPdfs ? `/api/studies/${studyId}/sources/batch-fetch-pdfs` : ""}
-        onComplete={() => {
-          // Leave the dialog open so the run's summary is actually readable
-          queryClient.invalidateQueries({ queryKey: ["study", studyId] });
-        }}
       />
     </StudyLayout>
   );

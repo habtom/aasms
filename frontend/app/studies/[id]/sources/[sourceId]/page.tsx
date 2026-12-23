@@ -33,7 +33,7 @@ import { SourceMetadataReviewSection } from "@/components/source/detail/source-m
 import { useMetadataReview } from "@/hooks/use-metadata-review";
 import { screeningProvenance } from "@/lib/screening-provenance";
 import { isIncluded } from "@/lib/source-groups";
-import { needsPdfAction } from "@/lib/source-pdf-actions";
+import { needsPdfAction, pdfPlace } from "@/lib/source-pdf-actions";
 import { AuditDecisionCard } from "@/components/source/audit/audit-decision-card";
 import { PaperClassification } from "@/components/classification/paper-classification";
 import { NotLoaded } from "@/components/shared/not-loaded";
@@ -297,6 +297,7 @@ export default function SourceDetailPage() {
               studyId={studyId}
               sourceId={sourceId}
               included={isIncluded(source)}
+              place={pdfPlace(source)}
               onDone={() => queryClient.invalidateQueries()}
             />
           )}

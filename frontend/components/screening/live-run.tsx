@@ -24,6 +24,7 @@ const WHAT: Record<RunKind, string> = {
   full_text: "Full-text screening",
   classification: "Classification",
   snowballing: "Looking up what the papers cite and what cites them",
+  pdfs: "Looking for free PDFs",
 };
 
 export const liveRunsKey = (studyId: string) => ["live-runs", studyId];

@@ -459,6 +459,9 @@ describe.skipIf(!url)("what a study reports", () => {
       where: { id: ids.Beta },
       data: {
         abstract: "Words of the publisher",
+        hasPdf: true,
+        storagePath: "studies/s/sources/beta.pdf",
+        metadataExtension: { pdfRetrieval: { status: "retrieved", provider: "openalex" } },
         bibtex: "@article{he2024,\n title = {Beta},\n abstract = {Words of the publisher}\n}",
       },
     });
@@ -508,6 +511,7 @@ describe.skipIf(!url)("what a study reports", () => {
       paper: "he2024",
       number: "P2",
       found_by: "snowballing, round 1",
+      text_from: "openalex",
       last_word: "tool",
     });
     expect(rowsOf(files["classification.csv"])[0]).toMatchObject({

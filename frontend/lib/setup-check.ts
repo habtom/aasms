@@ -67,8 +67,6 @@ export interface ServiceReport {
     openalex: boolean;
     semantic_scholar: boolean;
     elsevier: boolean;
-    ieee: boolean;
-    acm: boolean;
   };
 }
 
@@ -273,19 +271,31 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
       `, ${report.concurrency} papers at a time; prompts ${report.prompt_fingerprint}.`,
   });
 
+  const { contact_email, openalex, semantic_scholar } = report.pdf_retrieval;
   checks.push({
     id: "pdf",
-    title: "Open-access PDFs",
-    status: report.pdf_retrieval.contact_email ? "ok" : "note",
-    detail: report.pdf_retrieval.contact_email
-      ? "Contact email set for Unpaywall."
-      : "No contact email, so Unpaywall cannot be asked for open-access PDFs. Optional: the " +
-        "title and abstract screening does not need it.",
-    fix: report.pdf_retrieval.contact_email
-      ? undefined
-      : "To fetch PDFs later, set OA_CONTACT_EMAIL in python-service/.env.",
+    title: "Free PDFs",
+    status: contact_email && openalex ? "ok" : "note",
+    detail:
+      (contact_email
+        ? "Contact email set, so Unpaywall is asked for free copies."
+        : "No contact email, without which Unpaywall is not asked for free copies.") +
+      (openalex
+        ? " OpenAlex hands out copies of its own archive, 100 a day for free."
+        : " No OpenAlex key, without which it does not hand out the copies of its archive.") +
+      (contact_email && openalex ? "" : " The title and abstract screening needs neither."),
+    fix:
+      contact_email && openalex
+        ? undefined
+        : "To find more free PDFs, set " +
+          [
+            !contact_email && "OA_CONTACT_EMAIL (your email address)",
+            !openalex && "OPENALEX_API_KEY (free, from openalex.org/settings/api)",
+          ]
+            .filter(Boolean)
+            .join(" and ") +
+          " in python-service/.env.",
   });
-  const { openalex, semantic_scholar } = report.pdf_retrieval;
   checks.push({
     id: "citations",
     title: "References and citations",

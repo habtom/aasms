@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { FileText, Loader2 } from "lucide-react";
+import { ExternalLink, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { sendForm, sendJson } from "@/lib/client";
+import { RequestError, saidBy, sendForm, sendJson } from "@/lib/client";
+import type { PdfPlace } from "@/lib/pdf-places";
 
 const OUTCOME = {
   include: "Included on its full text",
@@ -22,35 +23,45 @@ export function PdfUploadCard({
   studyId,
   sourceId,
   included,
+  place,
   onDone,
 }: {
   studyId: string;
   sourceId: string;
   included: boolean;
+  /** Where to get it */
+  place: PdfPlace;
   onDone: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
+  /** Why the chosen file may be another paper */
+  const [doubt, setDoubt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const url = `/api/studies/${studyId}/sources/${sourceId}`;
 
   const run = async (work: () => Promise<string | null>) => {
     setBusy(true);
+    setDoubt(null);
     try {
       const said = await work();
       if (said) toast.success(said);
       onDone();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "This did not work");
+      if (e instanceof RequestError && e.details.doubt) setDoubt(e.message);
+      else toast.error(saidBy(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const upload = () =>
+  const upload = (sure = false) =>
     run(async () => {
       const form = new FormData();
       form.append("file", file!);
-      const body = await sendForm<{ error?: string; outcome?: string }>(`${url}/upload-pdf`, form);
+      const body = await sendForm<{ error?: string; outcome?: string }>(
+        `${url}/upload-pdf${sure ? "?sure=1" : ""}`,
+        form,
+      );
       if (body.error) {
         toast.warning(body.error);
         return null;
@@ -80,21 +91,45 @@ export function PdfUploadCard({
         <p className="text-sm text-muted-foreground">
           {included
             ? "The paper is included without it. With its PDF, the classification can read on where the abstract says too little."
-            : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}
+            : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}{" "}
+          <a
+            href={place.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="whitespace-nowrap text-foreground underline underline-offset-2"
+          >
+            Get it: {place.name}
+            {place.free && ", free to read"}
+            <ExternalLink className="ml-1 inline h-3.5 w-3.5" />
+          </a>
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Input
             type="file"
             accept="application/pdf,.pdf"
             aria-label="PDF of the paper"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              setDoubt(null);
+            }}
             className="max-w-sm"
           />
-          <Button onClick={upload} disabled={!file || busy}>
+          <Button onClick={() => upload()} disabled={!file || busy}>
             {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             {busy ? "Working" : included ? "Upload" : "Upload and screen"}
           </Button>
         </div>
+        {doubt && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+          >
+            <span className="min-w-0 flex-1 basis-72">{doubt}</span>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => upload(true)}>
+              It is the right one
+            </Button>
+          </div>
+        )}
         {!included && (
           <p className="text-sm text-muted-foreground">
             No way to get it?{" "}

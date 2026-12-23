@@ -48,10 +48,16 @@ describe("source groups", () => {
     expect(groupsOf({ status: "CLASSIFIED", finalDecision: "INCLUDE" })).toEqual(["isIncluded"]);
   });
 
-  it("looks for the PDFs of all papers but the excluded ones", () => {
-    expect(missesPdf({ status: "NEEDS_REVIEW", hasPdf: false })).toBe(true);
-    expect(missesPdf({ status: "PENDING", hasPdf: true })).toBe(false);
-    expect(missesPdf({ status: "EXCLUDED", hasPdf: false })).toBe(false);
+  it("misses the PDFs of papers that passed title and abstract, and of no others", () => {
+    expect(missesPdf({ status: "PENDING", needsPdf: true })).toBe(true);
+    expect(missesPdf({ status: "INCLUDED" })).toBe(true);
+    expect(missesPdf({ status: "NEEDS_REVIEW", needsPdf: false })).toBe(false);
+    expect(missesPdf({ status: "ANALYZING_INCLUSION", needsPdf: true })).toBe(false);
+    expect(missesPdf({ status: "EXCLUDED", needsPdf: true })).toBe(false);
+    // There is something to read already: the PDF, or the page of a website
+    const stored = { hasPdf: true, storagePath: "studies/s/sources/p.pdf" };
+    expect(missesPdf({ status: "INCLUDED", ...stored })).toBe(false);
+    expect(missesPdf({ status: "INCLUDED", type: "BLOG_POST" })).toBe(false);
   });
 });
 

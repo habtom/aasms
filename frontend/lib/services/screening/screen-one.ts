@@ -43,10 +43,7 @@ export async function screenTitleAndAbstract(
     setup,
     startedBy,
   });
-  const links = (source.metadataExtension as { pdf_link?: string } | null) ?? {};
-  const outcome = await saveScreeningResult(source, result, record.id, {
-    hasPdfLink: Boolean(links.pdf_link),
-  });
+  const outcome = await saveScreeningResult(source, result, record.id);
   await countRunOutcome(record.id, outcome, addUsage([], result.usage));
   await finishRunRecord(record.id, 1, 1);
   return outcome;
