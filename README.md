@@ -21,16 +21,16 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - Set up a classification scheme of facets and categories, with standard facets ready to use
 - **Search Protocol**: record each database search (query string, date, publication date range, number of hits, notes) and link it to its import
 - Track study progress and status
-- **Setup check** (header, and the foot of the sidebar): database, file store, python service, code versions, API keys, each model with its settings, price and rate limits, and open-access PDF settings, with what to do where something is off. "Test the models" asks each model one real screening question about a made-up paper, shows the answer with its quote and which model version answered, and reads your account's rate limits
+- **Setup check** (header, and the foot of the sidebar): database, file store, python service, code versions, API keys, each model with its settings, price and rate limits, and the settings for free PDFs, with what to do where something is off. "Test the models" asks each model one real screening question about a made-up paper, shows the answer with its quote and which model version answered, and reads your account's rate limits
 - **Export and import a whole study** as one ZIP file, for example to move it from your computer to a team server (see [Moving a Study](#moving-a-study-export-and-import))
 
 ### 📥 Source Management
 - **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX), Scopus (CSV), and any other CSV with a title column, such as a Semantic Scholar export ("Other source (plain CSV)"). Duplicates are detected by DOI, or by title and year for records without a DOI, also within the same file. Every new record is screened during the import
-- **Chrome Extension**: Add individual papers directly from academic databases with metadata extraction
+- **Getting the PDFs** of the papers that passed: the free ones by themselves (arXiv, Unpaywall, OpenAlex with its archive, Semantic Scholar), many saved PDFs uploaded at once and matched with their papers, and a list of what is still missing with links to the libraries (see [Getting the PDFs](#getting-the-pdfs))
+- **Chrome Extension**: Attach the PDF of the paper you have open in a library with one click, or add a paper with its metadata
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
 - **Web Sources**: Add web pages and grey literature (blogs, technical reports) by URL with the metadata entered by hand, or with the Chrome extension, which extracts it
 - **Snowballing** after Wohlin (2014): round by round, what the included papers cite and what cites them, from OpenAlex and Semantic Scholar together, with the sentences around a reference; what is found goes through the same screening, and the app counts the efficiency of each round, draws the citation matrix and says when it is done (see [How Snowballing Works](#how-snowballing-works))
-- **Open-Access PDFs**: Look up freely available PDFs (Unpaywall, OpenAlex, Semantic Scholar, arXiv, and publisher APIs if you have keys) after an import or with "Fetch PDFs"
 
 ### 🤖 AI-Powered Analysis
 - **Inclusion Evaluation**: LLMs judge each source against your inclusion/exclusion criteria, on title and abstract during the import and again on the full text later (see [How Screening Works](#how-screening-works))
@@ -66,10 +66,10 @@ A Systematic Mapping Study is a structured methodology for categorizing and synt
 - **Exports**: Figures as SVG or PNG, the full dataset as Excel, BibTeX and RIS, and every vote as CSV
 
 ### 🔌 Chrome Extension
-- Works with ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus, and other web pages (grey literature)
-- Automatic metadata extraction (title, authors, abstract, DOI, venue)
-- PDF download and upload when available
-- Quick study selection for one-click source addition
+- Says whether the paper you have open is in the study, and attaches its missing PDF with one click, with your own access to the library
+- Knows the paper of a PDF that is open in the browser
+- Adds papers and web pages (grey literature) with their title, authors, abstract, DOI and venue
+- Reads ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus and every library with the tags of Google Scholar, also through a library's proxy, and a page only when you click it
 
 ---
 
@@ -267,16 +267,13 @@ GOOGLE_API_KEY="your-google-key-here"
 # Model for one-model tasks such as the classification. With two or more keys,
 # screening always votes with all configured providers.
 LLM_PROVIDER="claude"
-# Required for Unpaywall lookups when fetching open-access PDFs
+# To find free PDFs: your email address for Unpaywall
 OA_CONTACT_EMAIL="you@example.org"
-# Needed for snowballing; free, from https://openalex.org/settings/api
+# For free PDFs and for snowballing; free, from https://openalex.org/settings/api
 OPENALEX_API_KEY=""
-# Optional publisher keys. Each one adds a database to the PDF search
-ELSEVIER_API_KEY=""   # Scopus lookup + Elsevier PDFs, from https://dev.elsevier.com
-ELSEVIER_INST_TOKEN="" # Institutional token from your library (paywalled Elsevier articles)
-IEEE_API_KEY=""       # IEEE Xplore, from https://developer.ieee.org
-ACM_DL_COOKIE=""      # Cookie header of a signed-in dl.acm.org session
-ACM_DL_USER_AGENT=""  # User-Agent header of that same browser session
+# Optional: Elsevier's articles, from https://dev.elsevier.com
+ELSEVIER_API_KEY=""
+ELSEVIER_INST_TOKEN="" # From your library, for the articles that are not free
 EOF
 
 # Start the service
@@ -294,7 +291,7 @@ Python service runs on **http://localhost:8000**
 
 ### Updating an Existing Installation
 
-With containers: `git pull`, then `./scripts/up.sh`.
+With containers: `git pull`, then `./scripts/up.sh`. If you use the Chrome extension, also click its refresh arrow on `chrome://extensions/`.
 
 **An installation from before December 2026** has a database made with `prisma db push`, without migration history, which the migrations cannot update. The start stops at the database step with Prisma's error P3005 ("The database schema is not empty"), and the script shows the way out: start with a new database. That deletes everything in the old one, so keep a copy first if anything in it matters:
 
@@ -374,16 +371,13 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
 | `FULL_TEXT_CONCURRENCY` | Papers the full-text screening and the classification work on at the same time | `3` |
 | `LLM_TIMEOUT_SECONDS` | Seconds one call to a model may take before it is given up and tried again | `180` |
-| `OA_CONTACT_EMAIL` | Contact email for Unpaywall. Without it, open-access PDF retrieval skips Unpaywall | - |
-| `OPENALEX_API_KEY` | Free key from https://openalex.org/settings/api. Since 2026, OpenAlex answers only a few calls a day without one: enough for some PDFs, not for snowballing | - |
-| `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per open-access API call and PDF download | `30` |
+| `OA_CONTACT_EMAIL` | Your email address, which Unpaywall wants to know. Without it, the search for free PDFs skips Unpaywall | - |
+| `OPENALEX_API_KEY` | Free key from https://openalex.org/settings/api, for snowballing and for free PDFs, also from OpenAlex's own archive. Without one, OpenAlex answers only a few calls a day | - |
+| `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per call and download of the search for free PDFs | `30` |
 | `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded | `50` |
 | `SEMANTIC_SCHOLAR_API_KEY` | Optional key from https://www.semanticscholar.org/product/api. Without it, Semantic Scholar throttles batch lookups with HTTP 429 | - |
-| `ELSEVIER_API_KEY` | Elsevier developer key (`SCOPUS_API_KEY` works too). Scopus title-to-DOI lookup and Elsevier PDFs; see [Publisher API keys](#publisher-api-keys-for-pdf-retrieval) | - |
+| `ELSEVIER_API_KEY` | Elsevier developer key (`SCOPUS_API_KEY` works too). Scopus title-to-DOI lookup and Elsevier PDFs; see [Getting the PDFs](#getting-the-pdfs) | - |
 | `ELSEVIER_INST_TOKEN` | Institutional token from your library, for paywalled Elsevier articles | - |
-| `IEEE_API_KEY` | IEEE Xplore developer key; the free tier allows 200 calls a day | - |
-| `ACM_DL_COOKIE` | `Cookie` header of a signed-in dl.acm.org session; capture steps below | - |
-| `ACM_DL_USER_AGENT` | `User-Agent` header from the same request as the cookie | - |
 | `APP_COMMIT`, `APP_COMMIT_DATE` | As for the frontend: only where the code runs without its git folder | - |
 | `E2E_TEST_MODE` | For the automatic tests, and for trying the app out without API keys. Replaces every model with a fake one that answers "yes" to everything, so screening results become meaningless. Never set it in the `.env` of a real study | `false` |
 | `E2E_TEST_ANSWERS` | With `E2E_TEST_MODE`: `varied` makes the three fake models give made-up answers that differ by paper, criterion and model, with quotes, unclear answers and a few failures | `yes` |
@@ -403,28 +397,6 @@ Every vote records the model it came from. Keep the same models for every screen
 **When a provider does not answer at all.** Overload, a limit by the minute or a lost connection passes: the call is repeated for some minutes, with growing pauses that are never shorter than the provider asks for. What lasts is not repeated: no credit, a spending limit, a daily quota, a wrong key, a model that is gone. Either way no paper is judged without one of the models, which would change the method in the middle of a study. The paper stays as it was, and the run stops, at once when the trouble lasts and otherwise after five such papers in a row. The run keeps the reason, the pages show it with what to do, and the papers that are left can be screened or classified once it is solved.
 
 **Accounts.** OpenAI and Anthropic want credit on the account, and Google wants a billing account linked to the key's project. Google's keys work without one, and "Test the models" is content with such a key, but it answers only a few calls a day, too few for a pilot.
-
-### Publisher API keys for PDF retrieval
-
-"Fetch Open-Access PDFs" on the Sources page tries, for each source without a PDF: arXiv, Elsevier, ACM DL, Unpaywall, OpenAlex, Semantic Scholar, IEEE Xplore, and the source's own landing page. The open-access indexes need only `OA_CONTACT_EMAIL`. The publisher keys are optional; each is used only for records of that publisher, and a missing key skips it. Keep them in the gitignored `python-service/.env` and restart the service after changing them.
-
-| Key | Where to get it | What it gives you | Limits |
-|-----|-----------------|-------------------|--------|
-| `ELSEVIER_API_KEY` | Free at https://dev.elsevier.com under "My API Key". | Full text for articles Elsevier flags as open access (Heliyon, OA-marked IFAC or Procedia papers). Without the key these fail because Elsevier blocks direct downloads. Also the Scopus title-to-DOI lookup for records without a DOI. | Paywalled articles: the API returns a first-page preview, even from the university network or VPN. |
-| `ELSEVIER_INST_TOKEN` | From your library; Elsevier issues it per institution. | Paywalled articles through the same API, from any network. | Cannot be self-generated. |
-| `IEEE_API_KEY` | Free at https://developer.ieee.org; 200 calls a day, so the resolver only runs for IEEE DOIs. | Metadata by DOI or title, and the PDF of open-access papers (IEEE Access, CC BY). | Locked papers, which are reported with an Xplore link for manual upload. |
-| `ACM_DL_COOKIE` + `ACM_DL_USER_AGENT` | See below. | Subscriber access to dl.acm.org through your institutional login. | Expires with the browser session; capture it again then. |
-| `SEMANTIC_SCHOLAR_API_KEY` | https://www.semanticscholar.org/product/api (free, approval takes days). | Lifts the HTTP 429 throttling. | Its links mostly overlap with Unpaywall and OpenAlex, so it is safe to leave empty. |
-
-The ACM Digital Library has no API and sits behind Cloudflare, which ties the session cookie to the IP address and browser it was issued to. To capture it:
-
-1. Be on the network the python service will run from.
-2. Sign in to https://dl.acm.org through your institution and open any article.
-3. Open the developer tools (Safari: Develop > Connect Web Inspector, after enabling the Develop menu under Settings > Advanced; Chrome/Firefox: F12), go to the Network tab and reload.
-4. Click the first `dl.acm.org` request and copy its `Cookie` request header into `ACM_DL_COOKIE` and its `User-Agent` into `ACM_DL_USER_AGENT`, keeping every cookie (both `cf_clearance` entries if there are two).
-5. Restart the python service.
-
-The cookie is a live login: treat it like a password and never commit it. When ACM downloads are refused again, the session has expired and steps 2 to 5 need repeating.
 
 ---
 
@@ -482,13 +454,14 @@ python-service/src/
 │   ├── export.py           # Full dataset export (Excel)
 │   ├── imports.py          # Import parsing and screening (streamed)
 │   ├── parsing.py          # PDF parsing endpoints
-│   ├── pdf_retrieval.py    # Open-access PDF lookup
+│   ├── pdf_retrieval.py    # Finds free PDFs, and which paper a PDF is
 │   ├── scraping.py         # Web scraping endpoints (not implemented yet)
 │   └── system.py           # LLM check, version, screening set-up
 ├── core/
 │   ├── config.py           # Settings, read from .env
 │   ├── llm_provider.py     # LLM abstraction layer, provider and model choice
 │   ├── fake_provider.py    # Fake model for tests (E2E_TEST_MODE)
+│   ├── pace.py             # How often each service and site may be asked
 │   ├── pricing.py          # List prices of the models, MODEL_PRICES
 │   ├── prompts.py          # Prompt templates
 │   ├── rate_limiter.py     # Rate limits per provider
@@ -509,7 +482,9 @@ python-service/src/
     ├── inclusion_evaluation_service.py # Inclusion/exclusion decision per paper
     ├── multi_llm_voting_service.py    # Votes per criterion, majority, vote summary
     ├── llm_client.py                  # LLM API client
-    ├── pdf_retrieval_service.py       # Open-access PDF sources
+    ├── paper_match.py                 # Which paper a PDF is, by the DOI or title on its first pages
+    ├── pdf_retrieval_service.py       # Free PDFs, and the sites that no program may ask
+    ├── made_up_sources.py             # The internet of the test mode
     ├── rq_answer_service.py           # Drafts of RQ answers, and the check of their numbers
     ├── screening_estimate.py          # Cost and time of a screening before it runs
     └── importers/                     # Database-specific importers
@@ -533,12 +508,12 @@ chrome-extension/
 │   ├── springer-extractor.js
 │   ├── sciencedirect-extractor.js
 │   ├── scopus-extractor.js
-│   ├── website-extractor.js # Any other web page (grey literature)
-│   └── generic-extractor.js
-├── popup/                  # Extension popup UI
-├── background/             # Service worker for API calls
-├── content/                # Content scripts
-├── utils/                  # API client, PDF handling, storage
+│   ├── paper-extractor.js   # Any other library, by the tags of Google Scholar
+│   └── website-extractor.js # Any other web page (grey literature)
+├── popup/                  # The window of the extension
+├── background/             # Talks to the app and hands it the PDFs
+├── content/                # Reads the page and fetches the PDF in it
+├── utils/                  # Readability, DOMPurify, the fields of a paper
 └── manifest.json           # Extension configuration
 ```
 
@@ -594,8 +569,8 @@ The first page of a study shows how far it is on this way, step by step, and lea
 4. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run, once you have seen the cost and time estimate
 5. **Review**: "Read papers" shows the papers the tool left open one by one, to include, exclude or mark as uncertain with one key. The "Exclusion check" tab on the Sources page draws 10% of the agreed exclusions for a person to read
 6. **Measure the Screening** (optional): Let one or two people read a random set on their own under "Read papers" and compare them; on the Screening page, compare the tool with a person's decisions, change the wording and screen again, screen a sample twice (stability check), and check the search against papers known to be relevant
-7. **Fetch PDFs** (optional): Look up open-access PDFs for the papers that passed
-8. **Full-Text Screening**: "Screen the full texts" (Sources page, Batch Actions) screens the papers that passed again, on their full text
+7. **Get the PDFs**: On the "Needs PDF" tab of the Sources page, "Get the PDFs" finds the free ones, takes those you have saved, and lists what is still missing
+8. **Full-Text Screening**: "Screen the full texts" (Sources page, "Pending" tab) screens the papers that passed again, on their full text
 9. **Snowball** (optional): On the Snowballing page, look up what the included papers cite and what cites them, leave out what does not belong, and screen the rest; repeat until a round brings nothing new
 10. **Set up the Scheme and Classify**: On the Classification page, add the facets, try them on a few papers, classify the included papers and check the answers that wait for you
 11. **Group the Concepts**: For a facet that collects concepts, group them into the categories of the map
@@ -605,7 +580,7 @@ The first page of a study shows how far it is on this way, step by step, and lea
 
 ## How Screening Works
 
-**Two passes.** Bulk Upload screens every new record on title and abstract once you confirm it ("Checking relevance...", five records at a time); see the cost and time estimate below. Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished ([a provider answers no more](#models-for-a-study), the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened, with the reason, and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen the full texts" under Batch Actions on the Sources page screens the papers that passed again, on their text: the stored PDF or web page, three papers at a time (`FULL_TEXT_CONCURRENCY`), in the server, so that the page may be closed. A paper whose text is missing waits for it, since asking the abstract the same questions again would add nothing; "Fetch PDFs" looks for open-access copies, and on its page you can upload the PDF or include the paper without it, as your decision. A paper on which the models fail stays where it was, to be screened again.
+**Two passes.** Bulk Upload screens every new record on title and abstract once you confirm it ("Checking relevance...", five records at a time); see the cost and time estimate below. Once the screening has started, closing the browser tab does not stop it: the results are saved as long as both services keep running. If it stops before it has finished ([a provider answers no more](#models-for-a-study), the computer slept, a service was restarted) or fails on a paper, the Sources page says how many papers were never screened, with the reason, and offers "Screen them now". Papers that a running screening is still working on are never screened a second time. Later, "Screen the full texts" on the Sources page (tab "Pending", or Batch Actions) screens the papers that passed again, on their text: the stored PDF or web page, three papers at a time (`FULL_TEXT_CONCURRENCY`), in the server, so that the page may be closed. A paper whose text is missing waits for it, since asking the abstract the same questions again would add nothing; see [Getting the PDFs](#getting-the-pdfs). On its own page you can include it without its text, as your decision. A paper on which the models fail stays where it was, to be screened again.
 
 **Decision rule.** Each criterion is judged on its own. With two or more API keys, every configured provider votes with its small model (see the model settings under [Environment Variables](#environment-variables)) and answers "yes", "no" or "unclear" (the text leaves it open); an answer that more than half of the valid votes give decides the criterion. A paper is kept when every inclusion criterion is met and no exclusion criterion is. A criterion without such a majority for yes or no, or with fewer than two valid votes, is undecided: if a decided criterion already rules the paper out, the paper is excluded; otherwise it goes to **Needs review** for a person to decide. With one API key that model decides alone; "unclear" or an answer that cannot be used leaves that criterion undecided, with the same consequence. (A provider that does not answer at all is another matter: the paper is then not judged.) A criterion may say itself how to answer when the text leaves it open; the models then follow it. The full-text screening follows the same rule, whether it runs for all papers or for one after its PDF was uploaded, and each is recorded as a screening run.
 
@@ -648,6 +623,28 @@ The first page of a study shows how far it is on this way, step by step, and lea
 **What is kept.** Each paper's analysis holds the verdict, the reasoning per criterion and a vote summary. Every single vote is stored as an `AnalysisVote` with its stage, so a full-text screening does not erase the votes of the import screening. The paper page shows each vote with its model, "Split votes only" on the Sources page lists the papers where the valid votes disagreed, and Export > Export Votes (CSV) downloads every vote, one row per vote, with its answer (`yes`, `no`, `unclear` or `failed`), its quote and whether the quote was found. When a paper is screened again, its earlier votes are marked as superseded, not deleted, and each run's result on each paper is stored apart.
 
 ---
+
+## Getting the PDFs
+
+The full-text screening and the classification read the papers' PDFs. "Get the PDFs" on the Sources page (tab "Needs PDF", or Batch Actions) shows how many of the papers that passed title and abstract have theirs, and brings in the others in three ways:
+
+**1. The free ones, by themselves.** "Look for free copies" asks about each paper, until one has it: arXiv, Elsevier's interface (with a key), Unpaywall, OpenAlex, OpenAlex's own archive of open papers (with the free key), Semantic Scholar, and arXiv once more by the title. A PDF is stored only when the title or the DOI of the paper is on its first pages. The search runs in the server, so the page may be closed, and an import starts it for the papers that passed, unless you untick "Fetch PDFs automatically". A paper that nobody had is asked about again only with "Look again"; one that a service gave no answer on, for example because its free calls for the day were used up, already with the next search.
+
+**2. Those you have saved, all at once.** Drop the PDFs on the page, whatever their names. Each one is matched with its paper by the DOI or the title on its first pages, without a model, and you see the matches before anything is stored. What rests on a similar title or on the file's name is marked, to be looked at; for a PDF that matches none you can name the paper.
+
+**3. What is still missing, as a list** by library, with a link to the page of each paper and a note where it is free to read; also as a table (CSV) and as RIS, for a reference manager with access. With the [Chrome extension](chrome-extension/README.md), one click on that page attaches the PDF.
+
+**Libraries that let no program in.** The terms of ACM, IEEE, Elsevier and Wiley forbid downloads by programs, and ACM may stop them for the whole institution. The tool therefore never opens their sites, not even through a link that an index gives (`BY_HAND` in `python-service/src/services/pdf_retrieval_service.py`). Their papers stay on the list, for you to open one by one with your own access. ACM's have all been free to read since January 2026.
+
+| Setting in `python-service/.env` | Where to get it | What it adds |
+|----------------------------------|-----------------|--------------|
+| `OA_CONTACT_EMAIL` | Your own email address | Unpaywall, which knows the free copies of papers with a DOI |
+| `OPENALEX_API_KEY` | Free at https://openalex.org/settings/api | OpenAlex's own copies of open papers, about 100 a day for free, and more calls a day |
+| `SEMANTIC_SCHOLAR_API_KEY` | Free at https://www.semanticscholar.org/product/api, after some days | Faster answers; its links are mostly those of the others |
+| `ELSEVIER_API_KEY` | Free at https://dev.elsevier.com | The articles that Elsevier marks as open access, and the DOI of records without one from Scopus |
+| `ELSEVIER_INST_TOKEN` | From your library | Elsevier's other articles, as far as your library has them |
+
+The Setup check says which of the first two are missing. Restart the python service after a change (with containers: `./scripts/up.sh`). Earlier versions had the settings `IEEE_API_KEY`, `ACM_DL_COOKIE` and `ACM_DL_USER_AGENT`, which nothing reads any more: delete these lines from `.env`, above all the cookie, which is a login.
 
 ## How Snowballing Works
 
@@ -753,7 +750,8 @@ cd python-service && uv run pytest && uv run ruff check src tests
 cd frontend && npx playwright install chromium && npm run test:e2e
 
 # The same against an app that runs already with fake models (E2E_TEST_MODE=true),
-# for example in its containers. The tests leave their studies behind there.
+# for example in its containers. The tests leave their studies behind there. The test of the Chrome extension runs only here,
+# since the extension knows the app at port 3000 only.
 cd frontend && E2E_BASE_URL=http://localhost:3000 npm run test:e2e
 ```
 

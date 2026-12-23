@@ -51,7 +51,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Import any CSV with a title column | Plain CSV import, e.g. a Semantic Scholar export | ✅ | `/studies/[id]/sources/add` → Bulk → Other source |
 | Import single PDF | PDF upload with metadata extraction | ✅ | `/studies/[id]/sources/add` → PDF |
 | Import URL/webpage | URL form with web scraping + metadata | ✅ | `/studies/[id]/sources/add` → URL |
-| Chrome extension import | Browser extension for 6 academic sites | ✅ | Chrome extension popup |
+| Chrome extension | Attaches the PDF of the paper that is open in a library, or adds a paper or web page with its metadata | ✅ | The extension's window |
 | Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
 | Criteria, cost and time before each run | The criteria as they are saved, and an estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, full texts, classification |
 | AI screening (inclusion/exclusion) | LLM evaluates per criterion with confidence | ✅ | Source detail → Analysis panel |
@@ -61,7 +61,10 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening, with what stopped it | ✅ | Sources page banner |
 | Never judge without one of the models | A provider without credit, quota or a valid key, or down for long, stops the run; the papers left wait, and the run keeps the reason | ✅ | All runs |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
-| Full-text screening | Every kept paper whose text is stored, against the same criteria, in the server; papers without their text wait for it | ✅ | Sources → Batch Actions → Screen the full texts |
+| Free PDFs | Looked for on arXiv, Unpaywall, OpenAlex (with its archive) and Semantic Scholar, in the server; stored only when it is the right paper; the sites of ACM, IEEE, Elsevier and Wiley are never asked | ✅ | Sources → Get the PDFs |
+| Many PDFs at once | Each matched with its paper by the DOI or title on its first pages, looked over by a person, then stored | ✅ | Sources → Get the PDFs |
+| PDFs still missing | By library, with links, what is free to read, and why the search found none; CSV and RIS | ✅ | Sources → Get the PDFs |
+| Full-text screening | Every kept paper whose text is stored, against the same criteria, in the server; papers without their text wait for it | ✅ | Sources → Pending → Screen the full texts |
 | Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; paper page → Decide |
 | Papers the tool left open | Read one by one with what each model said and quoted; include, uncertain or excluded by a criterion, one key each | ✅ | Read papers |
 | Two people on their own | The same random set for every reviewer, read without the tool's verdict or anyone else's decisions | ✅ | Read papers → Reviewers |
@@ -154,9 +157,10 @@ These are the end-to-end workflows that the E2E tests verify:
 3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
 4. **Calibration**: Write criteria → import and screen a pilot file → compare with a person → note why they differ → change the criteria, screen again, compare the runs → two reviewers read the papers, are compared, and a decision rule is applied
 5. **Full text**: Keep a paper with its PDF → screen the full texts → leave the page → the paper is included
-6. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
-7. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
-8. **Analysis**: Every tab before there are papers → the flow diagram follows a paper excluded on its full text → the map, the papers behind a bubble, figure and table saved → answers drafted, an unknown number marked → all tables as LaTeX with their references
-9. **Method checklist**: Tick an action done elsewhere, with a note → write about a threat to validity → the share of the actions follows
+6. **PDFs**: Look for free copies → the others by library → several saved PDFs uploaded at once → the full texts can be screened; the PDF of another paper is asked about; the Chrome extension attaches PDFs at pages built like those of IEEE and ACM
+7. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
+8. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
+9. **Analysis**: Every tab before there are papers → the flow diagram follows a paper excluded on its full text → the map, the papers behind a bubble, figure and table saved → answers drafted, an unknown number marked → all tables as LaTeX with their references
+10. **Method checklist**: Tick an action done elsewhere, with a note → write about a threat to validity → the share of the actions follows
 
 The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

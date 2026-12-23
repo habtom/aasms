@@ -45,7 +45,7 @@ No build step. Load unpacked from `chrome-extension/` via `chrome://extensions`.
 ### Three-Service Architecture
 - **Frontend** (`frontend/`): Next.js App Router. Serves UI and API routes. Connects to PostgreSQL via Prisma; keeps files in a folder (or an S3 store, `FILE_STORE=s3`).
 - **Python Service** (`python-service/`): FastAPI. Handles all AI/LLM operations — inclusion analysis, classification, open coding, PDF parsing, web scraping, bulk imports, drafts of answers. Frontend calls it at `PYTHON_SERVICE_URL`.
-- **Chrome Extension** (`chrome-extension/`): Manifest v3. Extracts metadata from academic publisher sites (ACM, IEEE, arXiv, Springer, Scopus, ScienceDirect) and sends to the frontend API.
+- **Chrome Extension** (`chrome-extension/`): Manifest v3. Attaches the PDF of the paper that is open in a library, or adds a paper. Its scripts go into a page only when it is clicked (`PAGE_SCRIPTS` in `popup/popup.js`), and only its background part talks to the frontend API.
 
 ### Database (Prisma schema in `frontend/prisma/schema.prisma`)
 Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **SchemeChange** every change of the scheme. **PersonDecision** logs every decision of a person with what they had read (`stage`); **MethodNote** holds what people say about the method checklist.
@@ -58,7 +58,9 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **A provider that does not answer** (`python-service/src/services/provider_trouble.py`): after the retries every model call raises `ProviderTrouble`, and nothing may turn that into a failed vote or judge a paper without that model. The run stops (`lasting` trouble, or five papers in a row) and keeps the reason as `ScreeningRun.problem`. An answer that cannot be used (`UnusableReply`: declined, malformed, cut off) is a failed vote.
 
-**Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening and the classification run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
+**Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening, the classification and the search for PDFs run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
+
+**PDFs** (`python-service/src/services/pdf_retrieval_service.py`, `frontend/lib/services/pdfs/`): every request of the search goes through `_open`, which never contacts the sites in `BY_HAND` (ACM, IEEE, Elsevier, Wiley forbid programs), not at a redirect either, and keeps to `core/pace.py`. A PDF is stored only when `paper_match.py` finds the paper's title or DOI on its first pages; one that a person uploads is asked about (409 with `doubt`). What is known of a paper's PDF stands in `metadataExtension.pdfRetrieval`.
 
 **What counts as included** is defined once, in `lib/source-groups.ts` (functions for lists, `INCLUDED_WHERE` for queries). Never test a status directly.
 
@@ -99,7 +101,7 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 ## Testing
 - **Always** add tests for new features and endpoints
 - **Frontend unit tests**: Vitest with jsdom environment. Run `npm run test` in `frontend/`. Test files use `*.test.ts` or `*.test.tsx` suffix
-- **Frontend e2e tests**: Playwright specs in `frontend/e2e/`. Run `npm run test:e2e` in `frontend/`
+- **Frontend e2e tests**: Playwright specs in `frontend/e2e/`. Run `npm run test:e2e` in `frontend/`. In the test mode the models (`fake_provider.py`) and the internet of the search for PDFs (`made_up_sources.py`) are made up; `extension.spec.ts` loads the Chrome extension
 - **Python service tests**: pytest. Run `uv run pytest` in `python-service/`
 - **API route tests**: Mock Prisma client via `vi.mock("@/lib/db")` and test request/response behavior
 
