@@ -48,7 +48,7 @@ No build step. Load unpacked from `chrome-extension/` via `chrome://extensions`.
 - **Chrome Extension** (`chrome-extension/`): Manifest v3. Attaches the PDF of the paper that is open in a library, or adds a paper. Its scripts go into a page only when it is clicked (`PAGE_SCRIPTS` in `popup/popup.js`), and only its background part talks to the frontend API.
 
 ### Database (Prisma schema in `frontend/prisma/schema.prisma`)
-Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **SchemeChange** every change of the scheme. **PersonDecision** logs every decision of a person with what they had read (`stage`); **MethodNote** holds what people say about the method checklist.
+Core model chain: **Study** → **Source** → **SourceAnalysis** → **AnalysisVote** (screening) and **FacetResult** / **FacetKeyword** → **Classification** (classification). Studies have **Facets** with **FacetCategories**. Facets come in three types: CLOSED (defined categories, one or `multiple`), OPEN (concepts in the papers' own words) and OPEN_CODED (the same, once people have made categories of the concepts). **ScreeningRun** records every screening and classification, **FixedSetup** the set-up a study fixed for its screening, **SchemeChange** every change of the scheme. **PersonDecision** logs every decision of a person with what they had read (`stage`); **MethodNote** holds what people say about the method checklist.
 
 ### Key Patterns
 
@@ -57,6 +57,8 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 **LLM Abstraction** (`python-service/src/core/llm_provider.py` + `src/services/llm_client.py`): Unified interface across Claude, OpenAI, and Gemini. All LLM calls go through `generate_json()` which returns structured responses.
 
 **A provider that does not answer** (`python-service/src/services/provider_trouble.py`): after the retries every model call raises `ProviderTrouble`, and nothing may turn that into a failed vote or judge a paper without that model. The run stops (`lasting` trouble, or five papers in a row) and keeps the reason as `ScreeningRun.problem`. An answer that cannot be used (`UnusableReply`: declined, malformed, cut off) is a failed vote.
+
+**The fixed set-up** (`lib/fixed-setup.ts`, `lib/services/screening/fixed-setup.ts`): a study fixes the set-up of the run that was measured against people (`FixedSetup`), or takes over what another study fixed (`takeSetup`). `setupDifferences` lists what another set-up does otherwise; the estimate before every title and abstract screening carries it (`setup`), and both start dialogs wait for a yes (`useSetupConsent`). What is part of a set-up is said once, in `setupDifferences`: a new setting that changes what a model answers goes there and into `_model_entry` of the python service.
 
 **Replies as they came** (`python-service/src/core/replies.py`): every provider notes the text it got (`note_reply`), a vote keeps it (`AnalysisVote.reply`), and it is stored once: `withoutReplies` takes it out of the copy of the votes in the paper's analysis.
 

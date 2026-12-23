@@ -18,14 +18,38 @@ interface About {
   prompts: PromptStep[];
   /** Of every run: its step and the fingerprint of the prompts it used */
   runs: { step: string; fingerprint: string | null }[];
+  /**
+   * Where the study fixed a set-up: how many screenings of titles and abstracts ran with
+   * it, how many otherwise, and in how many a model answered with a version the fixed
+   * run never had
+   */
+  fixed?: { same: number; differing: number; versions: number } | null;
 }
 
 const cell = (text: string | number) => String(text).replace(/\|/g, "\\|").replace(/\s+/g, " ");
 const table = (heads: string[], rows: (string | number)[][]) =>
   [heads, heads.map(() => "---"), ...rows].map((r) => `| ${r.map(cell).join(" | ")} |`).join("\n");
 
+/** Whether the screenings ran with the set-up the study fixed. */
+function fixedText(fixed: About["fixed"]): string {
+  if (!fixed) return "";
+  const runs = (n: number) => `${n} ${n === 1 ? "screening" : "screenings"}`;
+  return `
+
+The study fixed the set-up of its screening of titles and abstracts: the models with their
+settings, the prompts and the criteria of the run that was measured against people
+(fixed-setups.csv). ${runs(fixed.same)} of titles and abstracts ran with that set-up${
+    fixed.differing > 0 ? `, ${fixed.differing} with another one` : ""
+  }; runs.json says for each of them under \`fixedSetup\` whether it did, and what differed.${
+    fixed.versions > 0
+      ? ` In ${runs(fixed.versions)} a provider answered with a version of a model that the fixed run
+never had (\`versions\` there).`
+      : ""
+  }`;
+}
+
 /** What the models were asked, and whether the prompts in the package are those they got. */
-function modelsText({ prompts, runs }: About): string {
+function modelsText({ prompts, runs, fixed }: About): string {
   if (runs.length === 0) return "No run of a model is on record for this study.";
   const now = new Map(prompts.map((p) => [p.step, p.fingerprint]));
   const other = [
@@ -41,7 +65,7 @@ paper in place of a real one. ${
       : `Runs with another
 fingerprint (${other.join(", ")}) used an earlier wording. It is in the code at the commit that runs.json
 gives for them, in python-service/src/core/prompts.py.`
-  }`;
+  }${fixedText(fixed)}`;
 }
 
 /** What the package holds and how to read it, for somebody who has only the package. */

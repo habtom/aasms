@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { needsConsent, SetupNote } from "@/components/screening/fixed-setup";
 import { RequestError, saidBy, sendJson } from "@/lib/client";
 import { criterionName } from "@/lib/plain-verdict";
 import type { StudyCriteria } from "@/lib/services/screening/criteria";
@@ -136,8 +138,20 @@ function Asked({ asks }: { asks: StudyCriteria }) {
   );
 }
 
+/** Says yes to a screening whose set-up differs from the fixed one. */
+export interface Consent {
+  agreed: boolean;
+  onChange: (agreed: boolean) => void;
+}
+
 /** Cost and time of a screening before it runs, by model. */
-export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
+export function EstimateSummary({
+  estimate,
+  consent,
+}: {
+  estimate: ScreeningEstimate;
+  consent?: Consent;
+}) {
   const cost = estimate.cost_usd;
   return (
     <div className="space-y-3 text-sm">
@@ -148,6 +162,7 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
         {estimate.voting ? ", every model votes" : ", one model"})
       </p>
       {estimate.asks && <Asked asks={estimate.asks} />}
+      {estimate.setup && <SetupNote setup={estimate.setup} consent={consent} />}
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-md border p-3">
           <p className="text-xs text-muted-foreground">Cost</p>
@@ -217,12 +232,23 @@ export function EstimateSummary({ estimate }: { estimate: ScreeningEstimate }) {
 export const cannotStart = ({ error }: { error: Error | null }) =>
   error instanceof RequestError && error.status === 409;
 
+type EstimateQuery = Pick<ReturnType<typeof useScreeningEstimate>, "isLoading" | "error" | "data">;
+
+/**
+ * The yes of the person to a screening that would differ from the fixed set-up. `waits` is
+ * true as long as such a screening has not been agreed to: it must not start then.
+ */
+export function useSetupConsent(query: EstimateQuery) {
+  const [agreed, setAgreed] = useState(false);
+  return {
+    consent: { agreed, onChange: setAgreed },
+    waits: needsConsent(query) && !agreed,
+    forget: () => setAgreed(false),
+  };
+}
+
 /** The estimate, or why there is none; while it loads, a spinner. */
-export function EstimateBody({
-  query,
-}: {
-  query: Pick<ReturnType<typeof useScreeningEstimate>, "isLoading" | "error" | "data">;
-}) {
+export function EstimateBody({ query, consent }: { query: EstimateQuery; consent?: Consent }) {
   if (query.isLoading) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -241,7 +267,7 @@ export function EstimateBody({
       </p>
     );
   }
-  return <EstimateSummary estimate={query.data} />;
+  return <EstimateSummary estimate={query.data} consent={consent} />;
 }
 
 /**
@@ -268,22 +294,28 @@ export function ConfirmScreeningDialog({
   onConfirm: (estimate: ScreeningEstimate | null) => void;
 }) {
   const query = useScreeningEstimate(studyId, stage, sourceIds, open);
+  const { consent, waits, forget } = useSetupConsent(query);
+  const close = (next: boolean) => {
+    // A yes holds for the dialog it was given in, not for the next one
+    forget();
+    onOpenChange(next);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <EstimateBody query={query} />
+        <EstimateBody query={query} consent={consent} />
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => close(false)}>
             Cancel
           </Button>
           <Button
-            disabled={query.isLoading || cannotStart(query)}
+            disabled={query.isLoading || cannotStart(query) || waits}
             onClick={() => {
-              onOpenChange(false);
+              close(false);
               onConfirm(query.data ?? null);
             }}
           >

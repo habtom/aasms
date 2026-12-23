@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RequestError } from "@/lib/client";
 import { cannotStart, EstimateBody, estimateNotes } from "./screening-estimate";
+import { needsConsent } from "./fixed-setup";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
 
 function estimate(overrides: Partial<ScreeningEstimate> = {}): ScreeningEstimate {
@@ -114,5 +115,48 @@ describe("before a screening starts", () => {
     const down = new RequestError("The python service did not answer", 502, {});
     expect(cannotStart({ error: down })).toBe(false);
     expect(body(undefined, down)).toContain("You can still start");
+  });
+});
+
+describe("a screening of a study that has fixed its set-up", () => {
+  const fixedAt = "2027-01-05T12:00:00.000Z";
+  const cheaper = {
+    fixId: "fix-1",
+    fixedAt,
+    differences: [{ what: "Model of OpenAI", fixed: "gpt-6.1-terra", here: "gpt-6-luna" }],
+  };
+  const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+
+  it("says that it screens the same way, and starts as any other", () => {
+    const same = estimate({ setup: { fixId: "fix-1", fixedAt, differences: [] } });
+    const html = renderToStaticMarkup(
+      <EstimateBody query={{ isLoading: false, error: null, data: same }} />,
+    );
+    expect(text(html)).toContain("The same set-up as fixed for this study on 5 Jan 2027.");
+    expect(html).not.toContain("checkbox");
+    expect(needsConsent({ data: same })).toBe(false);
+  });
+
+  it("names what it would do otherwise, and waits for a yes", () => {
+    const data = estimate({ setup: cheaper });
+    const html = renderToStaticMarkup(
+      <EstimateBody
+        query={{ isLoading: false, error: null, data }}
+        consent={{ agreed: false, onChange: () => {} }}
+      />,
+    );
+    expect(text(html)).toContain(
+      "This screening would differ from the set-up fixed for this study on 5 Jan 2027:",
+    );
+    expect(text(html)).toContain("Model of OpenAI: now gpt-6-luna, fixed gpt-6.1-terra");
+    expect(text(html)).toContain("Screen with this other set-up all the same");
+    expect(html).toContain('role="checkbox"');
+    expect(needsConsent({ data })).toBe(true);
+  });
+
+  it("needs no yes where nothing is fixed, or no estimate came", () => {
+    expect(needsConsent({ data: estimate() })).toBe(false);
+    expect(needsConsent({ data: estimate({ setup: null }) })).toBe(false);
+    expect(needsConsent({ data: undefined })).toBe(false);
   });
 });

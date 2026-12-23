@@ -469,7 +469,7 @@ describe.skipIf(!url)("what a study reports", () => {
       where: { studyId, rater: "Ben", sourceId: ids["Out on its text"] },
       data: { note: "Ada sees this otherwise" },
     });
-    await prisma.screeningRun.create({
+    const run = await prisma.screeningRun.create({
       data: {
         studyId,
         stage: "SCREENING",
@@ -477,7 +477,29 @@ describe.skipIf(!url)("what a study reports", () => {
         startedBy: "Ada",
         paperCount: 7,
         criteria: {},
-        config: { promptFingerprint: "old111" },
+        config: { promptFingerprint: "old111", models: [{ provider: "openai", model: "gpt-x" }] },
+      },
+    });
+    // The study fixed the set-up of that run, and a later run had a cheaper model
+    await prisma.fixedSetup.create({
+      data: {
+        studyId,
+        runId: run.id,
+        config: run.config!,
+        criteria: run.criteria!,
+        fixedBy: "Ben",
+        note: "measured against Ada",
+      },
+    });
+    await prisma.screeningRun.create({
+      data: {
+        studyId,
+        stage: "SCREENING",
+        trigger: "again",
+        paperCount: 7,
+        criteria: {},
+        config: { promptFingerprint: "old111", models: [{ provider: "openai", model: "gpt-y" }] },
+        startedAt: new Date(Date.now() + 60_000),
       },
     });
     // A vote with the reply it was read from, and one from before replies were kept
@@ -586,6 +608,30 @@ describe.skipIf(!url)("what a study reports", () => {
     expect(files["tables/agreement.csv"]).toContain("Reviewer 1, Reviewer 2");
     expect(JSON.parse(files["runs.json"])[0]).toMatchObject({ startedBy: "Reviewer 1" });
 
+    // Which set-up was fixed, and how every screening stands to it
+    expect(rowsOf(files["fixed-setups.csv"])).toMatchObject([
+      {
+        run: run.id,
+        models: "gpt-x",
+        prompts: "old111",
+        note: "measured against Reviewer 1",
+        person: "Reviewer 2",
+        until: "",
+      },
+    ]);
+    expect(
+      JSON.parse(files["runs.json"]).map((r: { fixedSetup: unknown }) => r.fixedSetup),
+    ).toMatchObject([
+      { state: "fixed", differences: [] },
+      {
+        state: "differs",
+        differences: [{ what: "Model of OpenAI", fixed: "gpt-x", here: "gpt-y" }],
+      },
+    ]);
+    expect(readme.replace(/\s+/g, " ")).toContain(
+      "(fixed-setups.csv). 1 screening of titles and abstracts ran with that set-up, 1 with another one;",
+    );
+
     const named = await unpacked("?names=1");
     expect(named["decisions.csv"]).toContain("Ada sees this otherwise");
     expect(named["tables/agreement.csv"]).toContain("Ada, Ben");
@@ -595,6 +641,7 @@ describe.skipIf(!url)("what a study reports", () => {
     const without = await ask();
     expect(without.status).toBe(502);
     expect((await without.json()).error).toContain("would lack the prompts");
+    await prisma.fixedSetup.deleteMany({ where: { studyId } });
     await prisma.screeningRun.deleteMany({ where: { studyId } });
     await prisma.analysisVote.deleteMany({ where: { analysisId: voted.id } });
   });

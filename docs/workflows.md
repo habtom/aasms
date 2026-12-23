@@ -61,6 +61,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Resume an interrupted screening | Papers a stopped screening left behind are found and offered for screening, with what stopped it | ✅ | Sources page banner |
 | Never judge without one of the models | A provider without credit, quota or a valid key, or down for long, stops the run; the papers left wait, and the run keeps the reason | ✅ | All runs |
 | Record of every run | Code versions, models and settings, prompt fingerprint, criteria, outcomes, tokens and cost of every run | ✅ | Screening page |
+| Fixed set-up | The set-up of the run that was measured is fixed; a screening that would differ says so before it starts and on record, also when a provider answers with another version of a model | ✅ | Screening page → "Fix this set-up" |
 | Free PDFs | Looked for on arXiv, Unpaywall, OpenAlex (with its archive) and Semantic Scholar, in the server; stored only when it is the right paper; the sites of ACM, IEEE, Elsevier and Wiley are never asked | ✅ | Sources → Get the PDFs |
 | Many PDFs at once | Each matched with its paper by the DOI or title on its first pages, looked over by a person, then stored | ✅ | Sources → Get the PDFs |
 | PDFs still missing | By library, with links, what is free to read, and why the search found none; CSV and RIS | ✅ | Sources → Get the PDFs |

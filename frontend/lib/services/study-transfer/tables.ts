@@ -38,6 +38,7 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "SearchProtocolEntry", where: byStudy },
   { model: "AuditDraw", where: byStudy },
   { model: "ScreeningRun", where: byStudy },
+  { model: "FixedSetup", where: byStudy },
   { model: "AnalysisConfiguration", where: byStudy },
   { model: "Source", where: byStudy },
   { model: "ScreeningRunResult", where: byRun },

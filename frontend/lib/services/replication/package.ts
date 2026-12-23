@@ -17,6 +17,8 @@ import {
 import { studyTables } from "@/lib/services/paper/study-tables";
 import { fileSlug } from "@/lib/services/study-transfer/transfer";
 import { peopleOf, type People } from "./people";
+import { fixesOf } from "@/lib/services/screening/fixed-setup";
+import { runSetup } from "@/lib/fixed-setup";
 import { readmeText, type PromptStep } from "./readme";
 import { papersFile, recordFiles, type PackageFile } from "./records";
 
@@ -44,6 +46,8 @@ async function everybody(studyId: string): Promise<string[]> {
       UNION ALL
       SELECT "startedBy", "startedAt" FROM "ScreeningRun" WHERE "studyId" = ${studyId}
       UNION ALL
+      SELECT "fixedBy", "createdAt" FROM "FixedSetup" WHERE "studyId" = ${studyId}
+      UNION ALL
       SELECT c."decidedBy", r."startedAt" FROM "SnowballCandidate" c
         JOIN "SnowballRound" r ON r.id = c."roundId" WHERE r."studyId" = ${studyId}
     ) people
@@ -61,11 +65,26 @@ const STEP_OF_STAGE = {
 };
 
 async function runsFile(studyId: string, people: People) {
-  const runs = await prisma.screeningRun.findMany({
-    where: { studyId },
-    orderBy: { startedAt: "asc" },
-    omit: { studyId: true, importBatchId: true },
-  });
+  const [runs, fixes] = await Promise.all([
+    prisma.screeningRun.findMany({
+      where: { studyId },
+      orderBy: { startedAt: "asc" },
+      omit: { studyId: true, importBatchId: true },
+    }),
+    fixesOf(studyId),
+  ]);
+  /** How a screening of titles and abstracts stands to the set-up the study fixed */
+  const standing = (run: (typeof runs)[number]) => {
+    const setup = run.stage === "SCREENING" ? runSetup(fixes, run) : null;
+    return (
+      setup && {
+        fixedAt: setup.fixedAt,
+        state: setup.state,
+        differences: setup.differences,
+        versions: setup.versions,
+      }
+    );
+  };
   const used = runs.map((run) => ({
     step: STEP_OF_STAGE[run.stage],
     fingerprint: (run.config as { promptFingerprint?: string } | null)?.promptFingerprint ?? null,
@@ -74,12 +93,28 @@ async function runsFile(studyId: string, people: People) {
     path: "runs.json",
     about: "Every run of the models: models, settings, criteria or facets as sent, use and cost",
     content: JSON.stringify(
-      runs.map((run) => ({ ...run, startedBy: people.who(run.startedBy) })),
+      runs.map((run) => ({
+        ...run,
+        startedBy: people.who(run.startedBy),
+        ...(fixes.length > 0 ? { fixedSetup: standing(run) } : {}),
+      })),
       null,
       2,
     ),
   };
-  return { files: runs.length > 0 ? [file] : [], used };
+  const screenings = runs.filter((run) => run.stage === "SCREENING").map(standing);
+  return {
+    files: runs.length > 0 ? [file] : [],
+    used,
+    fixed:
+      fixes.length > 0
+        ? {
+            same: screenings.filter((s) => s && s.state !== "differs").length,
+            differing: screenings.filter((s) => s?.state === "differs").length,
+            versions: screenings.filter((s) => s && s.versions.length > 0).length,
+          }
+        : null,
+  };
 }
 
 /** The wording of the prompts, which only the python service knows. */
@@ -180,6 +215,7 @@ export async function replicationPackage(studyId: string, { named }: { named: bo
     named,
     prompts: prompts.steps,
     runs: runs.used,
+    fixed: runs.fixed,
   });
 
   const zip = new JSZip();

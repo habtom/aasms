@@ -105,6 +105,17 @@ test.describe.serial("Calibration", () => {
     await expect(page.getByText(/the tool was wrong: 1/)).toBeVisible();
   });
 
+  test("fixes the set-up of the run that was measured", async ({ page }) => {
+    await page.goto(`${study}/screening`);
+    const card = page.getByTestId("fixed-setup");
+    await expect(card).toContainText("No set-up is fixed.");
+    await page.getByRole("button", { name: "Fix this set-up" }).click();
+    await expect(card).toContainText(/The set-up of the run of .* is fixed/);
+    await expect(card).toContainText("A screening started now would screen the same way.");
+    await expect(page.getByTestId("run-setup").first()).toContainText("Fixed set-up");
+    await expect(page.getByRole("button", { name: "Fix this set-up" })).toHaveCount(0);
+  });
+
   test("screens again with other criteria and compares the runs", async ({ page }) => {
     await page.goto(`${study}/parameters?tab=criteria`);
     await page.getByRole("button", { name: /Add Exclusion Criterion/ }).click();
@@ -117,12 +128,29 @@ test.describe.serial("Calibration", () => {
 
     await page.goto(`${study}/screening`);
     await expect(page.getByText(/criteria have changed since/)).toBeVisible();
+    // The set-up is fixed, and with a criterion more a screening would no longer be the same
+    const card = page.getByTestId("fixed-setup");
+    await expect(card).toContainText("A screening started now would differ:");
+    await expect(card).toContainText("Exclusion criteria: now 1, fixed 0");
     await page.getByRole("button", { name: "Screen again" }).click();
-    await page.getByRole("button", { name: "Start" }).click();
+    const note = page.getByTestId("setup-note");
+    await expect(note).toContainText("This screening would differ from the set-up fixed");
+    await expect(note).toContainText(
+      "Criterion E1: now \u201cThe document is an editorial.\u201d, fixed not there",
+    );
+    // It starts only after a yes
+    const start = page.getByRole("button", { name: "Start" });
+    await expect(start).toBeDisabled();
+    await page.getByLabel("Screen with this other set-up all the same").check();
+    await start.click();
     await expect(page.getByRole("heading", { name: "Screening Complete" })).toBeVisible({
       timeout: 60_000,
     });
     await page.getByRole("button", { name: "Dismiss" }).click();
+    // On record: the new run differs, the one that was measured is the fixed one
+    const marks = page.getByTestId("run-setup");
+    await expect(marks.first()).toContainText("Differs from the fixed set-up (2)");
+    await expect(marks.last()).toContainText("Fixed set-up");
     await expect(page.getByText("0 of 3 papers Marc passed on")).toBeVisible();
     await expect(page.getByText("Marc passed on, the tool excluded (3)")).toBeVisible();
 
@@ -133,6 +161,40 @@ test.describe.serial("Calibration", () => {
 
     const report = await page.request.get(`/api${study}/evaluation?rater=Marc&report=1`);
     expect(await report.text()).toContain("# Screening compared with Marc: Browser pilot");
+  });
+
+  test("another study takes the fixed set-up over, before its first screening", async ({
+    page,
+    request,
+  }) => {
+    // The study of the update: the same question, and a criterion typed with a slip
+    const created = await request.post("/api/studies", {
+      data: {
+        title: "Browser update",
+        researchQuestions: [{ question: "How do agents plan long tasks?", order: 0 }],
+      },
+    });
+    const update = `/studies/${(await created.json()).data.id}`;
+    const criteria = (text: string) =>
+      request.post(`/api${update}/parameters`, {
+        data: { inclusionCriteria: [{ criterion: text, order: 0 }] },
+      });
+    await criteria("The paper is about an agent that plans tasks.");
+
+    await page.goto(`${update}/screening`);
+    const card = page.getByTestId("fixed-setup");
+    const offered = card.getByRole("listitem").filter({ hasText: "Browser pilot" }).first();
+    await expect(offered).toContainText("prompts ");
+    await offered.getByRole("button", { name: "Take it for this study" }).click();
+    await expect(card).toContainText("The set-up of the study \u201cBrowser pilot\u201d is fixed");
+    // The quotes around a word are missing: not the criterion that was measured
+    await expect(card).toContainText("A screening started now would differ:");
+    await expect(card).toContainText(
+      "Criterion I1: now \u201cThe paper is about an agent that plans tasks.\u201d",
+    );
+    await criteria('The paper is about an agent that "plans" tasks.');
+    await page.reload();
+    await expect(card).toContainText("A screening started now would screen the same way.");
   });
 
   test("two people read the papers and are compared", async ({ page }) => {

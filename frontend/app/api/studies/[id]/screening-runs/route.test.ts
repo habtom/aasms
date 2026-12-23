@@ -6,6 +6,7 @@ const mockPrisma = vi.hoisted(() => ({
   study: { findUnique: vi.fn() },
   screeningRun: { findMany: vi.fn() },
   analysisVote: { findMany: vi.fn(), groupBy: vi.fn() },
+  fixedSetup: { findMany: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
@@ -28,9 +29,82 @@ describe("GET /api/studies/[id]/screening-runs", () => {
       status: "ACTIVE",
     });
     mockPrisma.analysisVote.findMany.mockResolvedValue([]);
+    mockPrisma.fixedSetup.findMany.mockResolvedValue([]);
   });
 
   afterEach(() => clearScreeningRuns());
+
+  it("says how each screening of titles and abstracts stands to the fixed set-up", async () => {
+    const config = (model: string) => ({
+      mode: "per_criterion",
+      voting: true,
+      promptFingerprint: "d1e8fc5f1057",
+      models: [{ provider: "openai", model, temperature: null }],
+    });
+    const criteria = {
+      researchQuestions: [],
+      inclusionCriteria: ["It plans"],
+      exclusionCriteria: [],
+    };
+    const screening = (
+      id: string,
+      startedAt: string,
+      model = "gpt-6.1-terra",
+      stage = "SCREENING",
+    ) => ({
+      ...run(id, "FINISHED", new Date()),
+      stage,
+      startedAt: new Date(startedAt),
+      config: config(model),
+      criteria,
+      usage: [],
+    });
+    mockPrisma.screeningRun.findMany.mockResolvedValue([
+      screening("update", "2027-02-01T09:00:00Z", "gpt-6-luna"),
+      screening("full-text", "2027-01-20T09:00:00Z", "gpt-6-luna", "FULL_TEXT"),
+      screening("stability", "2027-01-05T13:00:00Z"),
+      screening("main", "2027-01-05T10:00:00Z"),
+    ]);
+    mockPrisma.fixedSetup.findMany.mockResolvedValue([
+      {
+        id: "fix-1",
+        runId: "main",
+        config: config("gpt-6.1-terra"),
+        criteria,
+        served: null,
+        note: "main run of the calibration",
+        fixedBy: null,
+        createdAt: new Date("2027-01-05T12:00:00Z"),
+        liftedAt: null,
+      },
+    ]);
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/studies/study-1/screening-runs"),
+      routeParams,
+    );
+    const { runs, fixedSetup } = await response.json();
+
+    expect(fixedSetup).toMatchObject({
+      id: "fix-1",
+      runId: "main",
+      fixedAt: "2027-01-05T12:00:00.000Z",
+      note: "main run of the calibration",
+    });
+    const states = runs.map((r: { id: string; setup: { state: string } | null }) => [
+      r.id,
+      r.setup?.state ?? null,
+    ]);
+    expect(states).toEqual([
+      ["update", "differs"],
+      ["full-text", null],
+      ["stability", "same"],
+      ["main", "fixed"],
+    ]);
+    expect(runs[0].setup.differences).toEqual([
+      { what: "Model of OpenAI", fixed: "gpt-6.1-terra", here: "gpt-6-luna" },
+    ]);
+  });
 
   it("marks a run the server no longer works on as stopped", async () => {
     mockPrisma.screeningRun.findMany.mockResolvedValue([
@@ -111,5 +185,6 @@ describe("GET /api/studies/[id]/screening-runs", () => {
     const file = JSON.parse(await response.text());
     expect(file.study.title).toBe("Calibration");
     expect(file.runs).toHaveLength(1);
+    expect(file.fixedSetup).toBeNull();
   });
 });

@@ -32,6 +32,7 @@ model Study {
   reviewSets              ReviewSet[]
   knownPapers             KnownPaper[]
   stabilityChecks         StabilityCheck[]
+  fixedSetups             FixedSetup[]
   facets                  Facet[]
   analysisConfigurations  AnalysisConfiguration[]
   searchProtocolEntries   SearchProtocolEntry[]
@@ -501,12 +502,39 @@ model ScreeningRun {
   votes          AnalysisVote[]
   results        ScreeningRunResult[]
   facetResults   FacetResult[]
+  fixedSetups    FixedSetup[]
 
   @@index([studyId])
 }
 
 // What a title and abstract screening run decided on each paper. The paper itself holds
 // the verdict of the latest run only; here runs with other wordings can be compared.
+// The set-up of the screening that a study has fixed: the one that was measured against
+// people. A run that would screen otherwise says so before it starts, and every run of
+// the stage is marked as the same or as different. Fixed again, the newest one counts;
+// the earlier ones stay on record. A study whose papers are screened with a set-up that
+// was measured in another study (a calibration) takes the fix over from there.
+model FixedSetup {
+  id        String        @id @default(uuid())
+  studyId   String
+  stage     AnalysisStage @default(SCREENING)
+  runId     String?       // the run whose set-up it is; none when it was taken over from another study
+  takenFrom String?       // the title of the study it was fixed in, when it was taken over from there
+  config    Json          // as that run recorded it: mode, voting, models with their settings, prompt fingerprint
+  criteria  Json          // the research questions and criteria as that run sent them
+  served    Json?         // the model versions the providers said answered in that run, by model
+  note      String?       // what the person wrote about it
+  fixedBy   String?       // ORCID iD, on a server with sign-in
+  createdAt DateTime      @default(now())
+  liftedAt  DateTime?     // when it stopped to count: lifted, or another one took its place
+  liftedBy  String?
+  study     Study         @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  run       ScreeningRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([studyId])
+  @@index([runId])
+}
+
 model ScreeningRunResult {
   id        String           @id @default(uuid())
   runId     String

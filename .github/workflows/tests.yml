@@ -261,7 +261,8 @@ jobs:
           screen "$(add_papers 1 2 3)"
           curl -fsS -X POST "$app/api/studies/$study/parameters" -H "Content-Type: application/json" \
             -d '{"inclusionCriteria": [{"criterion": "Addresses planning", "order": 0}], "exclusionCriteria": [{"criterion": "A secondary study", "order": 0}]}' > /dev/null
-          screen "$(add_papers 4 5 6)"
+          later=$(add_papers 4 5 6)
+          screen "$later"
           # The PRISMA diagram's reasons: the three excluded papers, all by E1
           curl -fsS "$app/api/studies/$study/analysis/summary" | python3 -c '
           import json, sys
@@ -306,6 +307,29 @@ jobs:
           runs = json.load(sys.stdin)["runs"]
           assert [r["trigger"] for r in runs].count("stability") == 1, [r["trigger"] for r in runs]
           assert all(r["status"] == "FINISHED" for r in runs), [(r["trigger"], r["status"]) for r in runs]'
+          # The set-up of the second screening is fixed. A screening started now would be
+          # the same; with a criterion more it says what differs. The runs are marked.
+          fixed=$(curl -fsS "$app/api/studies/$study/screening-runs" | python3 -c '
+          import json, sys
+          print([r["id"] for r in json.load(sys.stdin)["runs"] if r["trigger"] == "resume"][0])')
+          curl -fsS -X POST "$app/api/studies/$study/fixed-setup" -H "Content-Type: application/json" \
+            -d "{\"runId\": \"$fixed\"}" > /dev/null
+          differing() {
+            curl -fsS -X POST "$app/api/studies/$study/screening-estimate" -H "Content-Type: application/json" \
+              -d "{\"stage\": \"SCREENING\", \"sourceIds\": $later}" \
+              | python3 -c 'import json,sys; print(",".join(d["what"] for d in json.load(sys.stdin)["setup"]["differences"]))'
+          }
+          test "$(differing)" = ""
+          curl -fsS -X POST "$app/api/studies/$study/parameters" -H "Content-Type: application/json" \
+            -d '{"inclusionCriteria": [{"criterion": "Addresses planning", "order": 0}], "exclusionCriteria": [{"criterion": "A secondary study", "order": 0}, {"criterion": "An editorial", "order": 1}]}' > /dev/null
+          test "$(differing)" = "Exclusion criteria,Criterion E2"
+          curl -fsS "$app/api/studies/$study/screening-runs" | python3 -c '
+          import json, sys
+          answer = json.load(sys.stdin)
+          states = [(r["trigger"], r["setup"]["state"]) for r in answer["runs"]]
+          assert states == [("stability", "same"), ("resume", "fixed"), ("resume", "differs")], states
+          assert answer["fixedSetup"]["runId"] == answer["runs"][1]["id"], answer["fixedSetup"]
+          print("Fixed set-up:", states)'
       - uses: actions/setup-node@v7
         with:
           node-version: 22

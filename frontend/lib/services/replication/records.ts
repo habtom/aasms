@@ -651,6 +651,50 @@ async function changesFile({ id: studyId, people }: PublishedStudy) {
   ]);
 }
 
+async function fixedSetupsFile({ id: studyId, people }: PublishedStudy) {
+  const fixes = await prisma.fixedSetup.findMany({
+    where: { studyId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const models = (config: unknown) =>
+    ((config as { models?: { model?: string }[] } | null)?.models ?? [])
+      .map((m) => m.model)
+      .join("; ");
+  return csvFile(
+    "fixed-setups.csv",
+    "The set-up of the screening that the study fixed, to compare every run with",
+    fixes,
+    [
+      { name: "fixed_at", about: "When it was fixed (UTC)", value: (f) => time(f.createdAt) },
+      {
+        name: "run",
+        about: "The run whose set-up it is, as in runs.json, which has the set-up in full",
+        value: (f) => f.runId,
+      },
+      {
+        name: "taken_from",
+        about:
+          "The study it was fixed in, when this study took it over: the screening was measured there",
+        value: (f) => f.takenFrom,
+      },
+      { name: "models", about: "Its models", value: (f) => models(f.config) },
+      {
+        name: "prompts",
+        about: "The fingerprint of the wording of its prompts",
+        value: (f) => (f.config as { promptFingerprint?: string } | null)?.promptFingerprint,
+      },
+      { name: "note", about: "What was noted about it", value: (f) => people.inWords(f.note) },
+      { name: "person", about: "Who fixed it", value: (f) => people.who(f.fixedBy) },
+      {
+        name: "until",
+        about:
+          "When it stopped to count: it was lifted, or another one took its place; empty while it counts",
+        value: (f) => time(f.liftedAt),
+      },
+    ],
+  );
+}
+
 /** All of these files that have something in them, the papers apart. */
 export async function recordFiles(study: PublishedStudy): Promise<PackageFile[]> {
   const files = await Promise.all([
@@ -662,6 +706,7 @@ export async function recordFiles(study: PublishedStudy): Promise<PackageFile[]>
     samplesFile(study),
     snowballingFile(study),
     changesFile(study),
+    fixedSetupsFile(study),
   ]);
   return files.filter((file) => file.rows);
 }

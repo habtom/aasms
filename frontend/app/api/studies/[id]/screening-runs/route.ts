@@ -3,17 +3,21 @@ import { prisma } from "@/lib/db";
 import { liveScreeningRuns } from "@/lib/screening-runs";
 import { personLabel } from "@/lib/current-user";
 import { failedVotesByRun } from "@/lib/services/screening/failed-votes";
+import { fixInForce, runSetup } from "@/lib/fixed-setup";
+import { fixesOf } from "@/lib/services/screening/fixed-setup";
 
 /**
  * The record of every screening run of a study, newest first. A run still marked as
  * running that this server is no longer working on counts as stopped: the server was
  * restarted or the computer slept before it ended. With ?download=1 they come as a JSON
- * file, classifications included, for the protocol or a replication package.
+ * file, classifications included, for the protocol or a replication package. Where the
+ * study has fixed a set-up, every screening of titles and abstracts says how it stands to
+ * it (`setup`).
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: studyId } = await params;
-    const [found, runs] = await Promise.all([
+    const [found, runs, fixes] = await Promise.all([
       prisma.study.findUnique({
         where: { id: studyId },
         select: {
@@ -33,6 +37,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         orderBy: { startedAt: "desc" },
         include: { importBatch: { select: { fileName: true, databaseSource: true } } },
       }),
+      fixesOf(studyId),
     ]);
     if (!found) {
       return NextResponse.json({ error: "Study not found" }, { status: 404 });
@@ -61,11 +66,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       status: run.status === "RUNNING" && !live.has(run.id) ? "STOPPED" : run.status,
       startedByName: personLabel(run.startedBy),
       endRecorded: run.finishedAt !== null,
+      // How it stands to the set-up the study has fixed, if it has
+      setup: run.stage === "SCREENING" ? runSetup(fixes, run) : null,
     }));
+    const inForce = fixInForce(fixes);
+    const fixedSetup = inForce
+      ? {
+          id: inForce.id,
+          runId: inForce.runId,
+          fixedAt: inForce.createdAt.toISOString(),
+          fixedByName: personLabel(inForce.fixedBy),
+          note: inForce.note,
+        }
+      : null;
 
     if (request.nextUrl.searchParams.get("download")) {
       const file = JSON.stringify(
-        { study, exportedAt: new Date().toISOString(), runs: records },
+        { study, exportedAt: new Date().toISOString(), fixedSetup, runs: records },
         null,
         2,
       );
@@ -80,6 +97,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       study,
       runs: records.filter((run) => run.stage !== "CLASSIFICATION"),
       criteriaChanged,
+      fixedSetup,
     });
   } catch (error) {
     console.error("Error loading the screening runs:", error);

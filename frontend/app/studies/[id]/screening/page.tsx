@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { StudyLayout } from "@/components/layout/study-layout";
 import { ScreeningRuns, type RunRecord } from "@/components/screening/screening-runs";
+import { FixedSetupCard, useFixSetup, type FixedSummary } from "@/components/screening/fixed-setup";
 import { ScreeningEvaluation } from "@/components/screening/screening-evaluation";
 import { ScreenAgain } from "@/components/screening/screen-again";
 import { SearchCheck } from "@/components/screening/search-check";
@@ -14,6 +15,7 @@ interface RunsResponse {
   study: { id: string; title: string; status: string };
   runs: RunRecord[];
   criteriaChanged: boolean;
+  fixedSetup: FixedSummary | null;
 }
 
 const PARTS = [
@@ -37,6 +39,7 @@ export default function ScreeningPage() {
     queryFn: () => getJson<RunsResponse>(`/api/studies/${studyId}/screening-runs`),
     refetchInterval: 15_000,
   });
+  const fixSetup = useFixSetup(studyId, data?.fixedSetup);
 
   return (
     <StudyLayout
@@ -64,9 +67,22 @@ export default function ScreeningPage() {
           </nav>
         </div>
         <div id="runs" className="scroll-mt-6">
-          <ScreeningRuns studyId={studyId} runs={data?.runs}>
+          <ScreeningRuns
+            studyId={studyId}
+            runs={data?.runs}
+            onFixSetup={fixSetup.ask}
+            fixing={fixSetup.fixing}
+          >
             <ScreenAgain studyId={studyId} criteriaChanged={data?.criteriaChanged ?? false} />
+            {data && (
+              <FixedSetupCard
+                studyId={studyId}
+                fixed={data.fixedSetup}
+                hasRuns={data.runs.some((run) => run.stage === "SCREENING")}
+              />
+            )}
           </ScreeningRuns>
+          {fixSetup.dialog}
         </div>
         <div id="person" className="scroll-mt-6">
           <ScreeningEvaluation studyId={studyId} />

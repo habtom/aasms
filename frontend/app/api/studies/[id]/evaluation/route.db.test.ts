@@ -248,6 +248,35 @@ describe.skipIf(!url)("GET /api/studies/[id]/evaluation", () => {
     expect(text).not.toContain("\u2014");
   });
 
+  it("says in the text how the screening stands to the set-up the study fixed", async () => {
+    const report = async () => (await (await get("?rater=Marc&report=1")).text()).split("\n");
+    const about = (lines: string[]) => lines.filter((l) => l.includes("ixed"));
+    expect(about(await report())).toEqual([]);
+
+    const fixed = (await prisma.screeningRun.findUniqueOrThrow({ where: { id: runs[1] } }))!;
+    const fix = await prisma.fixedSetup.create({
+      data: {
+        studyId,
+        runId: fixed.id,
+        config: fixed.config!,
+        criteria: fixed.criteria!,
+        createdAt: new Date(Date.UTC(2027, 0, 7)),
+      },
+    });
+    expect(about(await report())).toEqual([
+      "- Fixed set-up: the set-up of this run was fixed for the study on 2027-01-07. Every other screening of titles and abstracts is compared with it",
+    ]);
+    // The first run, with the earlier wording, led up to it
+    const earlier = (await (await get(`?rater=Marc&report=1&run=${runs[0]}`)).text()).split("\n");
+    const at = earlier.indexOf(
+      "- Fixed set-up: this run differs from the set-up fixed for the study on 2027-01-07:",
+    );
+    expect(earlier[at + 1]).toBe(
+      "  - Criterion I1: \u201cPlans\u201d (fixed: \u201cPlans or acts\u201d)",
+    );
+    await prisma.fixedSetup.delete({ where: { id: fix.id } });
+  });
+
   it("names the votes that failed in the text", async () => {
     await prisma.analysisVote.updateMany({
       where: { runId: runs[1], model: "m2", analysis: { sourceId: papers.B } },

@@ -6,6 +6,7 @@ import { parseUsage, type ModelPrice } from "@/lib/services/screening/usage";
 import { publicationYear } from "@/lib/publication-year";
 import { hasText } from "@/lib/source-groups";
 import { criteriaOf, ScreeningError, type StudyCriteria } from "./criteria";
+import type { SetupCheck } from "./fixed-setup";
 import { fullTextCandidates } from "./full-text-papers";
 
 /**
@@ -67,6 +68,8 @@ export interface ScreeningEstimate {
   reasoning_effort: string | null;
   /** What the models are asked about every paper; not kept with the run, which has it anyway */
   asks?: StudyCriteria;
+  /** Where the study has fixed a set-up: what this screening would do otherwise */
+  setup?: SetupCheck | null;
 }
 
 export interface EstimatePaper {

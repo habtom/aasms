@@ -14,6 +14,9 @@ vi.mock("@/lib/services/screening/criteria", async (importOriginal) => ({
   ...mockCriteria,
 }));
 
+const mockSetup = vi.hoisted(() => ({ setupCheckNow: vi.fn() }));
+vi.mock("@/lib/services/screening/fixed-setup", () => mockSetup);
+
 import { NO_CRITERIA, ScreeningError } from "@/lib/services/screening/criteria";
 import { POST } from "./route";
 
@@ -32,6 +35,7 @@ describe("POST /api/studies/[id]/screening-estimate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCriteria.criteriaOf.mockResolvedValue(asks);
+    mockSetup.setupCheckNow.mockResolvedValue(null);
   });
 
   it("refuses a study without criteria, with the way out", async () => {
@@ -49,8 +53,24 @@ describe("POST /api/studies/[id]/screening-estimate", () => {
 
     expect(response.status).toBe(200);
     // With the criteria, so that they are seen before the screening starts
-    expect(await response.json()).toEqual({ papers: 2, asks });
+    expect(await response.json()).toEqual({ papers: 2, asks, setup: null });
     expect(mockEstimate.estimateScreening).toHaveBeenCalledWith("study-1", "SCREENING", ["a", "b"]);
+  });
+
+  it("says what the screening would do otherwise than the set-up the study has fixed", async () => {
+    mockEstimate.estimateScreening.mockResolvedValue({ papers: 2 });
+    const setup = {
+      fixId: "fix-1",
+      fixedAt: "2027-01-05T12:00:00.000Z",
+      differences: [{ what: "Model of OpenAI", fixed: "gpt-6.1-terra", here: "gpt-6-luna" }],
+    };
+    mockSetup.setupCheckNow.mockResolvedValue(setup);
+
+    const response = await POST(request({ stage: "SCREENING", sourceIds: ["a", "b"] }), params);
+
+    expect((await response.json()).setup).toEqual(setup);
+    // Asked with the criteria the screening would send
+    expect(mockSetup.setupCheckNow).toHaveBeenCalledWith("study-1", asks);
   });
 
   it("estimates the full text of every pending paper without ids", async () => {
@@ -60,6 +80,9 @@ describe("POST /api/studies/[id]/screening-estimate", () => {
 
     expect(response.status).toBe(200);
     expect(mockEstimate.estimateScreening).toHaveBeenCalledWith("study-1", "FULL_TEXT", undefined);
+    // The fixed set-up is that of the title and abstract screening
+    expect(mockSetup.setupCheckNow).not.toHaveBeenCalled();
+    expect((await response.json()).setup).toBeNull();
   });
 
   it("refuses an unknown stage, bad ids and a screening without papers", async () => {

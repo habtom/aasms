@@ -11,6 +11,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { RunSetupMark } from "@/components/screening/fixed-setup";
+import type { RunSetup } from "@/lib/fixed-setup";
 import { cn } from "@/lib/utils";
 import { failedVotesText, type FailedVotes } from "@/lib/votes";
 import type { ScreeningEstimate } from "@/lib/services/screening/estimate";
@@ -69,6 +71,8 @@ export interface RunRecord {
     exclusionCriteria: string[];
   };
   importBatch: { fileName: string; databaseSource: string } | null;
+  /** How it stands to the set-up the study has fixed; null when none applies to it */
+  setup?: RunSetup | null;
 }
 
 const TRIGGER_LABEL: Record<string, string> = {
@@ -187,11 +191,16 @@ export function ScreeningRuns({
   studyId,
   runs,
   children,
+  onFixSetup,
+  fixing,
 }: {
   studyId: string;
   runs: RunRecord[] | undefined;
   /** Shown between the introduction and the list, e.g. to screen again */
   children?: React.ReactNode;
+  /** Fixes the set-up of a run for the study; without it the list only shows how runs stand */
+  onFixSetup?: (runId: string) => void;
+  fixing?: boolean;
 }) {
   return (
     <section className="space-y-3">
@@ -332,6 +341,7 @@ export function ScreeningRuns({
                     </span>
                   )}
                   <LostVotes of={run.failedVotes} />
+                  <RunSetupMark run={run} onFix={onFixSetup} fixing={fixing} />
                 </TableCell>
               </TableRow>
             ))}

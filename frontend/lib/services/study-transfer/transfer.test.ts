@@ -103,6 +103,7 @@ const A = id(10);
 const V = id(11);
 const C = id(12);
 const AC = id(13);
+const FIX = id(14);
 const PDF = `studies/${S}/sources/${SRC}.pdf`;
 
 function fixture() {
@@ -122,6 +123,17 @@ function fixture() {
           importBatchId: B,
           usage: [{ model: "m", calls: 3 }],
           estimate: null,
+        }),
+      ],
+      FixedSetup: [
+        row("FixedSetup", {
+          id: FIX,
+          studyId: S,
+          runId: R,
+          config: { promptFingerprint: "d1e8fc5f1057", models: [{ provider: "x", model: "m" }] },
+          criteria: { inclusionCriteria: ["It plans"] },
+          served: { "x:m": ["m-2026-11-20"] },
+          liftedAt: null,
         }),
       ],
       AnalysisConfiguration: [
@@ -237,6 +249,17 @@ describe("study import", () => {
     expect(createdRows("Source")).toEqual([createInput("Source", source)]);
     expect(createdRows("ScreeningRun")[0]).not.toHaveProperty("estimate");
     expect(createdRows("ScreeningRun")[0].usage).toEqual([{ model: "m", calls: 3 }]);
+    // The set-up the study fixed comes along, with the run it was taken from
+    expect(order.indexOf("ScreeningRun")).toBeLessThan(order.indexOf("FixedSetup"));
+    expect(createdRows("FixedSetup")).toMatchObject([
+      {
+        id: FIX,
+        runId: R,
+        config: { promptFingerprint: "d1e8fc5f1057", models: [{ provider: "x", model: "m" }] },
+        criteria: { inclusionCriteria: ["It plans"] },
+        served: { "x:m": ["m-2026-11-20"] },
+      },
+    ]);
     expect(files.uploaded).toEqual([
       { path: PDF, body: "%PDF-1.7 the paper", meta: { "content-type": "application/pdf" } },
     ]);
@@ -260,6 +283,7 @@ describe("study import", () => {
     expect(source.id).not.toBe(SRC);
     expect(source.studyId).toBe(study.id);
     expect(vote.runId).toBe(run.id);
+    expect(createdRows("FixedSetup")[0]).toMatchObject({ studyId: study.id, runId: run.id });
     expect(classification.categoryId).toBe(category.id);
     // Ids inside text and JSON change with them
     expect(source.storagePath).toBe(`studies/${study.id}/sources/${source.id}.pdf`);
@@ -332,11 +356,12 @@ describe("study import", () => {
       importStudy(await newer.generateAsync({ type: "nodebuffer" }), { asCopy: false }),
     ).rejects.toMatchObject({ status: 409 });
 
+    // Without its runs: named by the first record that points to a run the file lacks
     const broken = await JSZip.loadAsync(zip);
     broken.file("data/ScreeningRun.jsonl", "");
     await expect(
       importStudy(await broken.generateAsync({ type: "nodebuffer" }), { asCopy: false }),
-    ).rejects.toThrow(/AnalysisVote.runId points to a ScreeningRun it does not hold/);
+    ).rejects.toThrow(/FixedSetup\.runId points to a ScreeningRun it does not hold/);
   });
 
   it("reports records that exist here already", async () => {

@@ -15,12 +15,14 @@ import {
 import { countCauses, DIFFERENCE_CAUSES, isDifferenceCause } from "@/lib/differences";
 import type { ModelAlone } from "@/lib/model-comparison";
 import { criterionName } from "@/lib/plain-verdict";
+import { differenceInWords, runSetup, type RunSetup } from "@/lib/fixed-setup";
 import { judgedBy, leftBy } from "@/lib/run-parts";
 import { stabilityOverview } from "@/lib/services/stability/stability-service";
 import type { StabilityReport } from "@/lib/stability";
 import { failedVotesText, type FailedVotes } from "@/lib/votes";
 import type { Difference, EvaluationData, RunComparison } from "./evaluation-service";
 import { failedVotesOf } from "./failed-votes";
+import { fixesOf } from "./fixed-setup";
 import { addUsage, formatUsd, usageCost, type ModelPrice, type ModelUsage } from "./usage";
 
 export interface ReportRun {
@@ -69,6 +71,8 @@ export interface ReportInput {
   failedVotes: FailedVotes[];
   differences: Difference[];
   stability: { report: StabilityReport; seed: number; createdAt: Date } | null;
+  /** How the screening stands to the set-up the study has fixed, if it has */
+  setup?: RunSetup | null;
 }
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -230,6 +234,24 @@ export function renderReport(input: ReportInput): string {
         line(`- Cost at list prices: ${formatUsd(usageCost(usage, config.models).usd)}`);
       }
     }
+    if (input.setup) {
+      const { state, fixedAt, differences, versions } = input.setup;
+      const on = day(new Date(fixedAt));
+      if (state === "fixed") {
+        line(
+          `- Fixed set-up: the set-up of this run was fixed for the study on ${on}. Every other screening of titles and abstracts is compared with it`,
+        );
+      } else if (state === "same") {
+        line(`- Fixed set-up: the same as the set-up fixed for the study on ${on}`);
+      } else {
+        line(`- Fixed set-up: this run differs from the set-up fixed for the study on ${on}:`);
+        for (const d of differences) line(`  - ${differenceInWords(d)}`);
+      }
+      if (versions.length > 0) {
+        line("- A provider answered with a version of a model that the fixed run never had:");
+        for (const d of versions) line(`  - ${differenceInWords(d)}`);
+      }
+    }
     if (input.votes && input.votes.total > 0) {
       const v = input.votes;
       line(
@@ -319,7 +341,7 @@ export function renderReport(input: ReportInput): string {
 /** Collects what the report needs for the chosen screening (or the latest one) and writes it. */
 export async function calibrationReport(studyId: string, data: EvaluationData): Promise<string> {
   const ids = (data.runs.find((r) => r.id === data.runId) ?? data.runs[0])?.parts ?? [];
-  const [study, parts, votes, failedVotes, overview] = await Promise.all([
+  const [study, parts, votes, failedVotes, overview, fixes] = await Promise.all([
     prisma.study.findUnique({ where: { id: studyId }, select: { title: true } }),
     prisma.screeningRun.findMany({ where: { id: { in: ids } }, orderBy: { startedAt: "asc" } }),
     prisma.analysisVote.findMany({
@@ -328,7 +350,15 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
     }),
     failedVotesOf(ids),
     stabilityOverview(studyId).catch(() => null),
+    fixesOf(studyId),
   ]);
+  // The parts of one screening have one set-up; the versions that answered are those of all
+  const standings = parts.flatMap((part) => runSetup(fixes, part) ?? []);
+  const versions = new Map(standings.flatMap((s) => s.versions).map((v) => [v.what + v.here, v]));
+  const setup =
+    standings.find((s) => s.state === "fixed") ??
+    (standings[0] && { ...standings[0], versions: [...versions.values()] }) ??
+    null;
   const stability =
     overview?.check && overview.report && overview.report.screened > 0
       ? {
@@ -356,5 +386,6 @@ export async function calibrationReport(studyId: string, data: EvaluationData): 
     failedVotes,
     differences: data.differences,
     stability,
+    setup,
   });
 }

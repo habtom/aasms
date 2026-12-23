@@ -5,6 +5,7 @@ import {
   cannotStart,
   EstimateBody,
   useScreeningEstimate,
+  useSetupConsent,
 } from "@/components/screening/screening-estimate";
 import { useImport } from "@/context/import-context";
 
@@ -21,6 +22,7 @@ export function ScreeningConfirmCard() {
     pendingScreening?.sourceIds,
     Boolean(pendingScreening),
   );
+  const { consent, waits } = useSetupConsent(query);
   if (!pendingScreening) return null;
 
   const count = pendingScreening.sourceIds.length;
@@ -30,14 +32,14 @@ export function ScreeningConfirmCard() {
         {count === 1 ? "1 new paper is" : `${count.toLocaleString("en-US")} new papers are`} in the
         study. Screen {count === 1 ? "its" : "their"} titles and abstracts now?
       </p>
-      <EstimateBody query={query} />
+      <EstimateBody query={query} consent={consent} />
       <div className="flex justify-end gap-2">
         <Button variant="outline" size="sm" onClick={() => postponeScreening()}>
           Later
         </Button>
         <Button
           size="sm"
-          disabled={query.isLoading || cannotStart(query)}
+          disabled={query.isLoading || cannotStart(query) || waits}
           onClick={() => confirmScreening(query.data ?? null)}
         >
           Screen now
