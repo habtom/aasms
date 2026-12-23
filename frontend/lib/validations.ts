@@ -108,6 +108,11 @@ export const uploadSourceSchema = z.object({
   sourceCategory: z.enum(["FORMAL", "GREY"]).optional(),
 });
 
+/** The address of a web page that the tool is asked to read. */
+export const readPageSchema = z.object({
+  url: z.string().trim().min(1, "An address is needed").max(2000),
+});
+
 export type CreateStudyInput = z.infer<typeof createStudySchema>;
 export type UpdateStudyInput = z.infer<typeof updateStudySchema>;
 export type StudyParametersInput = z.infer<typeof studyParametersSchema>;

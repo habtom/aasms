@@ -28,11 +28,12 @@ import { WebsiteMetadataEditor } from "@/components/source/website/website-metad
 import { useSourceDetails } from "@/hooks/use-source-details";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PdfUploadCard } from "@/components/source/pdf/pdf-upload-card";
+import { PageTextCard } from "@/components/source/website/page-text-card";
 import { SourceHeader } from "@/components/source/detail/source-header";
 import { SourceMetadataReviewSection } from "@/components/source/detail/source-metadata-review-section";
 import { useMetadataReview } from "@/hooks/use-metadata-review";
 import { screeningProvenance } from "@/lib/screening-provenance";
-import { isIncluded } from "@/lib/source-groups";
+import { hasText, isIncluded } from "@/lib/source-groups";
 import { needsPdfAction, pdfPlace } from "@/lib/source-pdf-actions";
 import { AuditDecisionCard } from "@/components/source/audit/audit-decision-card";
 import { PaperClassification } from "@/components/classification/paper-classification";
@@ -157,6 +158,14 @@ export default function SourceDetailPage() {
           exclusionCriteria: [],
         }
       : null);
+
+  // A web page that was added without its text: the tool can read the page
+  const offersPageText =
+    source.type !== "PDF" &&
+    Boolean(source.originalUrl) &&
+    !hasText(source) &&
+    source.finalDecision !== "EXCLUDE" &&
+    source.status !== "EXCLUDED";
 
   // Its PDF is worth having once the paper has passed title and abstract
   const offersPdf =
@@ -291,6 +300,15 @@ export default function SourceDetailPage() {
             reparseLoading={reparseLoading}
             reviewState={metadataReviewState}
           />
+
+          {offersPageText && (
+            <PageTextCard
+              studyId={studyId}
+              sourceId={sourceId}
+              url={source.originalUrl!}
+              onDone={() => queryClient.invalidateQueries()}
+            />
+          )}
 
           {offersPdf && (
             <PdfUploadCard

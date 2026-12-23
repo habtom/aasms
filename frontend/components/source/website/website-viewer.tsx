@@ -11,9 +11,37 @@ interface SourceWebsiteViewerProps {
   originalUrl?: string | null;
 }
 
+const escaped = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const PAGE_STYLE = `
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937;
+         margin: 1.5rem; max-width: 72ch; overflow-wrap: anywhere; }
+  h1, h2, h3, h4 { line-height: 1.3; margin: 1.2em 0 0.4em; }
+  p, ul, ol, pre, table, blockquote { margin: 0.6em 0; }
+  a { color: #1d4ed8; }
+  pre { white-space: pre-wrap; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #d1d5db; padding: 0.25em 0.5em; text-align: left; }
+  blockquote { border-left: 3px solid #d1d5db; padding-left: 1em; color: #4b5563; }
+`;
+
+/**
+ * A stored page as a document for a frame in which nothing runs. A page comes from another
+ * site, so it is never put into this app's own page, however clean it was when stored.
+ */
+export function framedPage(content: string, plainText: boolean): string {
+  const body = plainText ? `<pre>${escaped(content)}</pre>` : content;
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">` +
+    `<style>${PAGE_STYLE}</style></head><body>${body}</body></html>`
+  );
+}
+
 export function SourceWebsiteViewer({ contentUrl, originalUrl }: SourceWebsiteViewerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [htmlContent, setHtmlContent] = useState<string | null>(null);
+  const [plainText, setPlainText] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasFetched, setHasFetched] = useState(false);
@@ -24,6 +52,7 @@ export function SourceWebsiteViewer({ contentUrl, originalUrl }: SourceWebsiteVi
       fetch(contentUrl)
         .then((res) => {
           if (!res.ok) throw new Error("Failed to load content");
+          setPlainText((res.headers.get("content-type") ?? "").includes("text/plain"));
           return res.text();
         })
         .then((text) => {
@@ -88,15 +117,14 @@ export function SourceWebsiteViewer({ contentUrl, originalUrl }: SourceWebsiteVi
               <p className="text-xs opacity-70 mt-1">{error}</p>
             </div>
           ) : (
-            <div className="p-6 overflow-auto max-h-[800px]">
-              {/* Prose wrapper for nice formatting of raw HTML */}
-              <div
-                className="prose prose-sm dark:prose-invert max-w-none 
-                                           prose-headings:mt-4 prose-headings:mb-2 prose-p:my-2
-                                           prose-a:text-primary prose-img:rounded-md"
-                dangerouslySetInnerHTML={{ __html: htmlContent || "" }}
-              />
-            </div>
+            // sandbox: no script of the page runs, and it has no access to this app. Its
+            // links open in a new tab
+            <iframe
+              title="The page as it was stored"
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              srcDoc={framedPage(htmlContent || "", plainText)}
+              className="block h-[800px] w-full border-0 bg-white"
+            />
           )}
         </CardContent>
       )}

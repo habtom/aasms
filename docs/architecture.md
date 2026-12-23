@@ -34,6 +34,7 @@ flowchart LR
 - **Each number is defined once.** What counts as included, the list of included papers that every table and figure counts from, and the step of the flow diagram at which a paper stands: one function each, with tests that the numbers add up.
 - **Derived rows are derived.** The place of a paper in a category follows from its result and is never written by hand.
 - **Libraries that forbid programs are never contacted.** Every request of the search for PDFs goes through one function that refuses the sites of ACM, IEEE, Elsevier and Wiley, at a redirect too.
+- **A web page is read politely, and only the one that was named.** The reader of pages keeps to the site's robots.txt, refuses the same publishers and every address inside a private network, at each step of a redirect, and follows no link. What is stored of a page is shown in a frame in which nothing runs.
 - **What is published holds nothing that belongs to others.** The replication package has no abstracts and no texts of papers, and the names of people only when asked for.
 
 ## The Repository
@@ -138,7 +139,7 @@ python-service/src/
 │   ├── imports.py          # Import parsing and screening (streamed)
 │   ├── parsing.py          # PDF parsing endpoints
 │   ├── pdf_retrieval.py    # Finds free PDFs, and which paper a PDF is
-│   ├── scraping.py         # Web scraping endpoints (not implemented yet)
+│   ├── scraping.py         # Reads the one web page at an address, and who wrote a page
 │   └── system.py           # LLM check, version, screening set-up
 ├── core/
 │   ├── config.py           # Settings, read from .env
@@ -177,6 +178,9 @@ python-service/src/
     ├── model_offers.py                # Whether the providers still offer the models
     ├── screening_answers.py           # One model's answer to a screening question: form, reading, checks
     ├── setup_check.py                 # What the service is set up with, and a test call to each model
+    ├── web_scraper.py                 # Asks a site for one page, as far as a program may
+    ├── web_page.py                    # What a page says of itself in its tags, and its text
+    ├── page_authors.py                # Who wrote a page, by a model, checked against its text
     ├── paper_match.py                 # Which paper a PDF is, by the DOI or title on its first pages
     ├── pdf_retrieval_service.py       # Free PDFs, and the sites that no program may ask
     ├── made_up_sources.py             # The internet of the test mode

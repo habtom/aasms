@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { publicationYear } from "@/lib/publication-year";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { hasText } from "@/lib/source-groups";
+import { pageRecordOf } from "@/lib/services/pages/read";
 import { pdfRecordOf, storePdf, withPdfRecord } from "./store";
 
 /** What the search needs to know of a paper. */
@@ -62,7 +63,11 @@ export function cameFrom(source: {
   metadataExtension?: unknown;
 }): string | null {
   if (!hasText(source)) return null;
-  if (!source.hasPdf) return "Web page";
+  if (!source.hasPdf) {
+    const by = pageRecordOf(source)?.by;
+    if (by === "tool") return "Web page, read by the tool";
+    return by === "extension" ? "Web page, read in a browser" : "Web page";
+  }
   const record = pdfRecordOf(source);
   return record?.status === "retrieved" ? providerName(record.provider ?? "") : "Uploaded";
 }

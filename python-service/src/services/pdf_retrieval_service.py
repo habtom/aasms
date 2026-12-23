@@ -175,6 +175,16 @@ class PdfRetrievalResult:
     open_access_urls: list[str] = field(default_factory=list)
 
 
+def request_headers(accept: str = "application/json", contact: str | None = None) -> dict[str, str]:
+    """Every request says what is asking, and whom to write to about it."""
+    address = settings.oa_contact_email.strip() if contact is None else contact
+    contact_words = f"; mailto:{address}" if address else ""
+    return {
+        "User-Agent": f"SMS-Assistant/0.1 (systematic mapping study tool{contact_words})",
+        "Accept": accept,
+    }
+
+
 def _on(url: str, sites) -> str | None:
     """The one of these sites that the address is on."""
     host = _host(url)
@@ -647,12 +657,7 @@ class PdfRetrievalService:
     # ------------------------------------------------------------------ headers
 
     def _headers(self, accept: str = "application/json") -> dict[str, str]:
-        """Every request says what is asking, and whom to write to about it."""
-        contact = f"; mailto:{self.contact_email}" if self.contact_email else ""
-        return {
-            "User-Agent": f"SMS-Assistant/0.1 (systematic mapping study tool{contact})",
-            "Accept": accept,
-        }
+        return request_headers(accept, self.contact_email)
 
     def _elsevier_keys(self) -> dict[str, str]:
         keys = {"X-ELS-APIKey": self.elsevier_key}

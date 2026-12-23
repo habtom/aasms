@@ -119,11 +119,23 @@ class FakeProvider(LLMProvider):
 
         if is_classification:
             return {"answers": self.classification_answers(prompt or "")}
+        if isinstance(response_schema, dict) and "authors" in response_schema:
+            return self.page_authors(prompt or "")
         if isinstance(response_schema, dict) and "places" in response_schema:
             return {"places": self.code_places(prompt or "")}
         if isinstance(response_schema, dict) and "categories" in response_schema:
             return {"categories": self.new_categories(prompt or "")}
         return {"reasoning": self.reasoning, "confidence": self.confidence}
+
+    def page_authors(self, prompt: str) -> dict:
+        """Who a page says it is by: the names in its line "By ...", and one that is not there."""
+        line = re.search(r"^(?:Written )?[Bb]y (.+?)$", prompt, re.MULTILINE)
+        if not line:
+            return {"authors": [], "stated": False}
+        names = [
+            name.strip(" .") for name in re.split(r",| and ", line.group(1)) if name.strip(" .")
+        ]
+        return {"authors": names, "stated": True}
 
     def rq_answer(self, prompt: str) -> dict:
         """A draft from the first row of the first table, and a number that is in none."""

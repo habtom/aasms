@@ -58,10 +58,10 @@ On a team server, `./scripts/up.sh server` also sets `TRUST_GATE_USER=true` for 
 | `SCREENING_CONCURRENCY` | Papers the import screening screens at the same time; each sends all its calls at once | `5` |
 | `FULL_TEXT_CONCURRENCY` | Papers the full-text screening and the classification work on at the same time | `3` |
 | `LLM_TIMEOUT_SECONDS` | Seconds one call to a model may take before it is given up and tried again | `180` |
-| `OA_CONTACT_EMAIL` | Your email address, which Unpaywall wants to know. Without it, the search for free PDFs skips Unpaywall | - |
+| `OA_CONTACT_EMAIL` | Your email address, which Unpaywall wants to know. Without it, the search for free PDFs skips Unpaywall. Every request for a PDF or a web page names it, so that a site knows whom to write to | - |
 | `OPENALEX_API_KEY` | Free key from https://openalex.org/settings/api, for snowballing and for free PDFs, also from OpenAlex's own archive. Without one, OpenAlex answers only a few calls a day | - |
-| `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per call and download of the search for free PDFs | `30` |
-| `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded | `50` |
+| `PDF_RETRIEVAL_TIMEOUT_SECONDS` | Timeout per call and download of the search for free PDFs, and for reading a web page | `30` |
+| `PDF_RETRIEVAL_MAX_MB` | Largest PDF that will be downloaded. A web page is read up to 5 MB | `50` |
 | `SEMANTIC_SCHOLAR_API_KEY` | Optional key from https://www.semanticscholar.org/product/api. Without it, Semantic Scholar throttles batch lookups with HTTP 429 | - |
 | `ELSEVIER_API_KEY` | Elsevier developer key (`SCOPUS_API_KEY` works too). Scopus title-to-DOI lookup and Elsevier PDFs; see [Getting the PDFs](pdfs.md) | - |
 | `ELSEVIER_INST_TOKEN` | Institutional token from your library, for paywalled Elsevier articles | - |

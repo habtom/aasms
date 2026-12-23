@@ -13,7 +13,8 @@ import { SourceTypeSelector } from "./source-type-selector";
 import { PdfUploadForm } from "./pdf-upload-form";
 import { UrlSourceForm } from "./url-source-form";
 import { SourceMetadataFields } from "./shared/source-metadata-fields";
-import { saidBy, sendForm } from "@/lib/client";
+import { saidBy, sendForm, sendJson } from "@/lib/client";
+import type { PageForForm } from "@/lib/services/pages/read";
 
 const addSourceSchema = z.object({
   sourceType: z.enum(["pdf", "url", "bulk"]),
@@ -47,7 +48,7 @@ type AddSourceInput = z.infer<typeof addSourceSchema>;
 
 const nameOf = (file: File) => file.name.replace(/\.pdf$/i, "");
 
-/** What the python service reads from a PDF; any of it can be missing */
+/** What the python service reads from a PDF or a web page; any of it can be missing */
 interface ParsedPdf {
   title?: string;
   abstract?: string;
@@ -55,6 +56,14 @@ interface ParsedPdf {
   doi?: string;
   publicationDate?: string;
   authors?: string[];
+  keywords?: string[];
+}
+
+/** What adding a source answers */
+interface Added {
+  message?: string;
+  /** For an address: whether the text of its page was stored */
+  page?: { status: "page" | "pdf" | "none"; notes: string[] };
 }
 const FILLED = ["title", "abstract", "venue", "doi", "publicationDate"] as const;
 
@@ -70,6 +79,12 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
   const [authors, setAuthors] = useState<string[]>([""]);
   const [autoFillLoading, setAutoFillLoading] = useState(false);
   const [autoFillError, setAutoFillError] = useState<string | null>(null);
+  const [page, setPage] = useState<PageForForm | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [storeText, setStoreText] = useState(true);
+  // Added, but without the text of its page: said before the form is left
+  const [addedWithout, setAddedWithout] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const form = useForm<AddSourceInput>({
@@ -91,7 +106,10 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
   });
 
   const uploadMutation = useMutation({
-    mutationFn: async (data: { file?: File; formData: AddSourceInput }) => {
+    mutationFn: async (data: {
+      file?: File;
+      formData: AddSourceInput & { readPage?: boolean };
+    }) => {
       const formData = new FormData();
 
       if (data.file) {
@@ -100,17 +118,40 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
 
       formData.append("metadata", JSON.stringify(data.formData));
 
-      return sendForm(`/api/studies/${studyId}/sources/add`, formData);
+      return sendForm<Added>(`/api/studies/${studyId}/sources/add`, formData);
     },
     meta: { shown: true },
-    onSuccess: () => {
+    onSuccess: (added) => {
       queryClient.invalidateQueries({ queryKey: ["study", studyId] });
-      onSuccess?.();
+      if (added?.page?.status === "none") setAddedWithout(added.message ?? "Source added");
+      else onSuccess?.();
     },
   });
 
-  // What the last PDF gave: reading a PDF replaces only that, never what a person typed
+  // What the last PDF or page gave: reading one replaces only that, never what a person typed
   const filled = useRef<ParsedPdf>({});
+  const fill = useCallback(
+    (parsed: ParsedPdf, ownTitle = "") => {
+      const before = filled.current;
+      filled.current = { ...parsed, title: parsed.title || ownTitle };
+      for (const field of FILLED) {
+        const now = form.getValues(field) ?? "";
+        if (now === "" || now === before[field] || (ownTitle !== "" && now === ownTitle)) {
+          form.setValue(field, filled.current[field] ?? "");
+        }
+      }
+      setAuthors((now) => {
+        const typed = now.filter((a) => a.trim());
+        const untouched = typed.length === 0 || typed.join() === before.authors?.join();
+        return untouched && parsed.authors?.length ? parsed.authors : now;
+      });
+      setKeywords((now) => {
+        const untouched = now.length === 0 || now.join() === before.keywords?.join();
+        return untouched && parsed.keywords?.length ? parsed.keywords : now;
+      });
+    },
+    [form],
+  );
   const autofillFromPdf = useCallback(
     async (file: File) => {
       setAutoFillLoading(true);
@@ -119,28 +160,40 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
         const fd = new FormData();
         fd.append("file", file);
         const payload = await sendForm<{ data?: ParsedPdf }>("/api/parse-pdf", fd);
-        const parsed = payload.data ?? {};
-        const before = filled.current;
-        filled.current = { ...parsed, title: parsed.title || nameOf(file) };
-        for (const field of FILLED) {
-          const now = form.getValues(field) ?? "";
-          if (now === "" || now === before[field] || now === nameOf(file)) {
-            form.setValue(field, filled.current[field] ?? "");
-          }
-        }
-        setAuthors((now) => {
-          const typed = now.filter((a) => a.trim());
-          const untouched = typed.length === 0 || typed.join() === before.authors?.join();
-          return untouched && parsed.authors?.length ? parsed.authors : now;
-        });
+        fill(payload.data ?? {}, nameOf(file));
       } catch (e) {
         setAutoFillError(saidBy(e));
       } finally {
         setAutoFillLoading(false);
       }
     },
-    [form],
+    [fill],
   );
+
+  /** Reads the page at the address and fills in what it says of itself. */
+  const fetchPage = useCallback(async () => {
+    const url = (form.getValues("url") ?? "").trim();
+    if (!url) {
+      form.setError("url", { message: "URL is required" });
+      return;
+    }
+    setPageLoading(true);
+    setPageError(null);
+    try {
+      const { data } = await sendJson<{ data: PageForForm }>(
+        "POST",
+        `/api/studies/${studyId}/sources/read-page`,
+        { url },
+      );
+      setPage(data);
+      if (data.read) fill(data);
+    } catch (e) {
+      setPage(null);
+      setPageError(saidBy(e));
+    } finally {
+      setPageLoading(false);
+    }
+  }, [form, fill, studyId]);
 
   const handleFileSelect = (file: File | null) => {
     setSelectedFile(file);
@@ -172,6 +225,7 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
           keywords: keywords.length > 0 ? keywords : undefined,
           url: data.url === "" ? undefined : data.url,
           publicationDate: data.publicationDate === "" ? undefined : data.publicationDate,
+          ...(sourceType === "url" ? { readPage: storeText } : {}),
         },
       });
     } catch (error) {
@@ -190,6 +244,24 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
     );
   }
 
+  if (addedWithout) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">
+            The source is added, without the text of its page
+          </CardTitle>
+          <CardDescription>{addedWithout}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button type="button" onClick={() => onSuccess?.()}>
+            Go on
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -201,7 +273,17 @@ export function AddSourceForm({ studyId, onSuccess }: AddSourceFormProps) {
         )}
 
         {/* URL Input Section */}
-        {sourceType === "url" && <UrlSourceForm form={form} />}
+        {sourceType === "url" && (
+          <UrlSourceForm
+            form={form}
+            onFetch={fetchPage}
+            fetching={pageLoading}
+            page={page}
+            error={pageError}
+            storeText={storeText}
+            onStoreText={setStoreText}
+          />
+        )}
 
         {/* Metadata Section */}
         <SourceMetadataFields

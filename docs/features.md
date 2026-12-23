@@ -14,9 +14,9 @@ Part of the [documentation](README.md) of the SMS Assistant. Everything the tool
 ## 📥 Source Management
 - **Bulk Import**: Import exports from IEEE Xplore (CSV), ACM Digital Library (BibTeX), Scopus (CSV), and any other CSV with a title column, such as a Semantic Scholar export ("Other source (plain CSV)"). Duplicates are detected by DOI, or by title and year for records without a DOI, also within the same file. Every new record is screened during the import
 - **Getting the PDFs** of the papers that passed: the free ones by themselves (arXiv, Unpaywall, OpenAlex with its archive, Semantic Scholar), many saved PDFs uploaded at once and matched with their papers, and a list of what is still missing with links to the libraries (see [Getting the PDFs](pdfs.md))
-- **Chrome Extension**: Attach the PDF of the paper you have open in a library with one click, or add a paper with its metadata
+- **Chrome Extension**: Attach the PDF of the paper you have open in a library with one click, or add a paper with its metadata. A PDF that is open in the browser and is no paper of the study yet is added as one
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
-- **Web Sources**: Add web pages and grey literature (blogs, technical reports) by URL with the metadata entered by hand, or with the Chrome extension, which extracts it
+- **Web Sources**: Add web pages and grey literature (blogs, technical reports) by their address: the tool reads the one page, fills in what it says of itself (title, authors, date, site) and stores its text, or the PDF that the address holds or the page names. It keeps to the site's robots.txt and never reads where programs are not let in; such pages are added with the Chrome extension, which reads them in your browser (see [Adding Web Pages](web-pages.md))
 - **Snowballing** after Wohlin (2014): round by round, what the included papers cite and what cites them, from OpenAlex and Semantic Scholar together, with the sentences around a reference; what is found goes through the same screening, and the app counts the efficiency of each round, draws the citation matrix and says when it is done (see [How Snowballing Works](snowballing.md))
 
 ## 🤖 AI-Powered Analysis
@@ -56,5 +56,5 @@ Part of the [documentation](README.md) of the SMS Assistant. Everything the tool
 ## 🔌 Chrome Extension
 - Says whether the paper you have open is in the study, and attaches its missing PDF with one click, with your own access to the library
 - Knows the paper of a PDF that is open in the browser
-- Adds papers and web pages (grey literature) with their title, authors, abstract, DOI and venue
+- Adds papers and web pages (grey literature) with their title, authors, abstract, DOI and venue, and a PDF that is open in the browser, or that a page shows in itself, as a new source
 - Reads ACM, IEEE, arXiv, Springer, ScienceDirect, Scopus and every library with the tags of Google Scholar, also through a library's proxy, and a page only when you click it

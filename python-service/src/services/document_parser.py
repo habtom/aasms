@@ -89,26 +89,3 @@ class DocumentParser:
             },
         )
         return result
-
-    @staticmethod
-    async def parse_webpage(html_content: str, url: str) -> dict[str, Any]:
-        """
-        Parse webpage HTML and extract main content.
-
-        Args:
-            html_content: HTML content as string
-            url: Original URL for context
-
-        Returns:
-            Dictionary containing extracted content and metadata
-
-        Status: Stub - Full implementation in step 5
-        """
-        # TODO: Implement webpage parsing using BeautifulSoup
-        # 1. Parse HTML with BeautifulSoup
-        # 2. Extract main text content
-        # 3. Extract metadata (title, author, date)
-        # 4. Clean and structure text
-        # 5. Return structured data
-
-        raise NotImplementedError("Webpage parsing not yet implemented")

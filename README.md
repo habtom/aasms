@@ -8,7 +8,7 @@ This page is the short guide for researchers: [what the tool does](#what-it-does
 
 ## What It Does
 
-- **Import**: the exports of IEEE Xplore, ACM Digital Library and Scopus, or any CSV with a title column. Duplicates are found, and the search protocol keeps each search with its string, date and number of hits
+- **Import**: the exports of IEEE Xplore, ACM Digital Library and Scopus, or any CSV with a title column. Duplicates are found, and the search protocol keeps each search with its string, date and number of hits. A web page, a report or a PDF on the web is added by its address ([Adding Web Pages](docs/web-pages.md))
 - **Screening**: with two or more API keys, models of Anthropic, OpenAI and Google vote on every criterion with yes, no or unclear, each vote with the words of the paper it rests on. A paper they leave open goes to a person, not out ([How Screening Works](docs/screening.md))
 - **Measured against people**: recall, precision and Cohen's kappa of the tool against a reviewer, two reviewers compared with each other, a random check of the tool's exclusions and a stability check, before you trust it with the rest ([Measuring the screening](docs/screening.md#measuring-the-screening))
 - **Full texts**: finds the free PDFs, matches those you have saved with their papers, and lists the rest by library; a Chrome extension attaches a PDF with one click ([Getting the PDFs](docs/pdfs.md))
@@ -51,7 +51,7 @@ The first page of a study shows how far it is on this way, step by step, and lea
 1. **Check the Set-up**: The Setup check (in the header) shows whether the database, the file store, the python service, the API keys and the models work; "Test the models" calls each model once
 2. **Create Study**: Define research questions, title, and motivation
 3. **Configure Parameters**: Set the inclusion and exclusion criteria
-4. **Import Sources**: Bulk import from databases or add via Chrome extension. Bulk imports are screened on title and abstract while they run, once you have seen the cost and time estimate ([details](docs/screening.md#two-passes))
+4. **Import Sources**: Bulk import from databases, add a web page by its address, or add via Chrome extension. Bulk imports are screened on title and abstract while they run, once you have seen the cost and time estimate ([details](docs/screening.md#two-passes))
 5. **Review**: "Read papers" shows the papers the tool left open one by one, to include, exclude or mark as uncertain with one key. The "Exclusion check" tab on the Sources page draws 10% of the agreed exclusions for a person to read ([reading papers](docs/screening.md#reading-papers-in-the-app), [checking the exclusions](docs/screening.md#checking-the-exclusions))
 6. **Measure the Screening** (optional): Let one or two people read a random set on their own under "Read papers" and compare them; on the Screening page, compare the tool with a person's decisions, change the wording and screen again, screen a sample twice (stability check), and check the search against papers known to be relevant. Then fix the set-up of the run that was measured ("Fix this set-up" in its row), so that later screenings say when they would screen otherwise ([measuring](docs/screening.md#measuring-the-screening), [the fixed set-up](docs/screening.md#the-fixed-set-up))
 7. **Get the PDFs**: On the "Needs PDF" tab of the Sources page, "Get the PDFs" finds the free ones, takes those you have saved, and lists what is still missing ([details](docs/pdfs.md))
@@ -79,6 +79,7 @@ All of it is in [`docs/`](docs/README.md).
 - [Features](docs/features.md): everything the tool does, by part
 - [How Screening Works](docs/screening.md): the decision rule, the evidence for every vote, the record of every run, measuring the tool against people, the fixed set-up
 - [Getting the PDFs](docs/pdfs.md): free copies, your saved PDFs, the list of what is missing, and the libraries that let no program in
+- [Adding Web Pages](docs/web-pages.md): a page, a report or a PDF by its address or with the Chrome extension, and what the tool does not read
 - [How Snowballing Works](docs/snowballing.md): the start set, a round, the citation matrix
 - [How Classification Works](docs/classification.md): the scheme, a run, keywording and open coding, a second classification
 - [How the Analysis Works](docs/analysis.md): what is counted, the figures, the tables for the paper, the replication package
@@ -99,7 +100,6 @@ All of it is in [`docs/`](docs/README.md).
 
 ## Current Limitations / Work in Progress
 
-- [ ] Web scraping endpoint (stub exists, not implemented)
 - [ ] Grey literature quality assessment
 - [ ] Accounts and roles inside the app. A team server lets in the ORCID iDs on its list, and each of them can do everything; reviewers of a set give their name themselves, and only the reading page hides what others decided
 - [ ] Full-text search across sources

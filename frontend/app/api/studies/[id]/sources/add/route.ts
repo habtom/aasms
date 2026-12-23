@@ -5,6 +5,7 @@ import { parsePublicationDate } from "@/lib/publication-year";
 import { uploadFile, generateStoragePath, initializeBucket } from "@/lib/file-store";
 import { z } from "zod";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
+import { PageError, storePage, takePage } from "@/lib/services/pages/read";
 
 
 const addSourceSchema = z.object({
@@ -38,7 +39,40 @@ const addSourceSchema = z.object({
   bibtex: z.string().optional(),
   textContent: z.string().optional(),
   content: z.string().optional(),
+  // true: the tool reads the page at the address itself and stores its text. The form asks
+  // for it; a page that only describes a paper is not to be taken for the paper
+  readPage: z.boolean().optional(),
 });
+
+/** What a model reads of the metadata in the text of a page; null when it cannot be asked. */
+async function parsedFromText(text: string, url: string | undefined, title: string) {
+  try {
+    const response = await fetch(`${PYTHON_SERVICE_URL}/api/parse-text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, url, title }),
+    });
+    return response.ok ? await response.json() : null;
+  } catch (e) {
+    console.error("Text extraction failed:", e);
+    return null;
+  }
+}
+
+/** The same from the first pages of a PDF. */
+async function parsedFromPdf(pdf: Buffer) {
+  try {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), "source.pdf");
+    const response = await fetch(`${PYTHON_SERVICE_URL}/api/parse-pdf?include_content=false`, {
+      method: "POST",
+      body: form as any,
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -146,7 +180,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         sourceCategory: metadata.sourceCategory,
         greyLiteratureTier: metadata.greyLiteratureTier || null,
         venueType: metadata.venueType || null,
-        originalUrl: isURL ? metadata.url : null,
+        originalUrl: metadata.url || null,
         storagePath: storagePath,
         title: metadata.title,
         authors: metadata.authors || [],
@@ -267,55 +301,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         },
       });
 
-      // 1. Upload HTML Snapshot (Primary Storage for Display)
-      // If we have HTML, use it as the main storagePath
-      let mainStoragePath: string | null = null;
-      if (htmlContent) {
-        const htmlPath = generateStoragePath(studyId, source.id, ".html");
-        await uploadFile(htmlPath, Buffer.from(htmlContent), {
-          "Content-Type": "text/html",
-          "Original-Filename": "snapshot.html",
-        });
-        mainStoragePath = htmlPath;
-      }
+      // The page as the extension read it in the browser: shown as HTML, read as text
+      await storePage(
+        { id: source.id, studyId, metadataExtension: sourceContentExt },
+        { text: textContent, html: htmlContent },
+        { by: "extension", url: metadata.url ?? null, words: textContent.split(/\s+/).filter(Boolean).length },
+      );
 
-      // 2. Upload Raw Text (For Analysis/LLM)
-      // Even if we have HTML, we save text for easier re-indexing/debugging
-      const txtPath = generateStoragePath(studyId, source.id, ".txt");
-      const textBuffer = Buffer.from(textContent);
-      await uploadFile(txtPath, textBuffer, {
-        "Content-Type": "text/plain",
-        "Original-Filename": "content.txt",
-      });
-
-      // If no HTML, fallback to using text file as storagePath
-      if (!mainStoragePath) {
-        mainStoragePath = txtPath;
-      }
-
-      await prisma.source.update({
-        where: { id: source.id },
-        data: { storagePath: mainStoragePath },
-      });
-
-      // Trigger LLM Extraction
-      let parsedPayload: any = null;
-      try {
-        const parseRes = await fetch(`${PYTHON_SERVICE_URL}/api/parse-text`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text: textContent,
-            url: metadata.url,
-            title: metadata.title,
-          }),
-        });
-        if (parseRes.ok) {
-          parsedPayload = await parseRes.json();
-        }
-      } catch (e) {
-        console.error("Text extraction failed:", e);
-      }
+      const parsedPayload = await parsedFromText(textContent, metadata.url, metadata.title);
 
       const updatedSource = await prisma.source.update({
         where: { id: source.id },
@@ -337,7 +330,50 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
-    // No PDF: just store extension metadata, stay pending
+    // An address without the text of its page: the tool reads the page, as far as it may
+    let notice: string | null = null;
+    if (isURL && metadata.url && metadata.readPage === true) {
+      await prisma.source.update({
+        where: { id: source.id },
+        data: { metadataExtension: sourceContentExt },
+      });
+      let taken: Awaited<ReturnType<typeof takePage>>;
+      try {
+        taken = await takePage(
+          { id: source.id, studyId, metadataExtension: sourceContentExt },
+          metadata.url,
+        );
+      } catch (e) {
+        if (!(e instanceof PageError)) throw e;
+        taken = { status: "none", message: e.message, notes: [] };
+      }
+      if (taken.status !== "none") {
+        const parsedPayload =
+          taken.status === "pdf"
+            ? await parsedFromPdf(taken.pdf!)
+            : await parsedFromText(taken.text!, metadata.url, metadata.title);
+        const updatedSource = await prisma.source.update({
+          where: { id: source.id },
+          data: {
+            metadataParsed: parsedPayload ?? null,
+            metadataChosenSource: chosenSource,
+            status: SourceStatus.PENDING_METADATA,
+          },
+          include: { analysis: { include: { classifications: true } } },
+        });
+        return NextResponse.json(
+          {
+            data: { ...updatedSource },
+            message: `Source added. ${taken.message}`,
+            page: { status: taken.status, notes: taken.notes },
+          },
+          { status: 201 },
+        );
+      }
+      notice = taken.message;
+    }
+
+    // No text and no PDF: the metadata as they were given, and what stands in the way
     const updatedSource = await prisma.source.update({
       where: { id: source.id },
       data: {
@@ -362,7 +398,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           ...updatedSource,
           analysis: updatedSource.analysis,
         },
-        message: "Source added",
+        message: notice ? `Source added without the text of its page. ${notice}` : "Source added",
+        ...(notice ? { page: { status: "none", notes: [] } } : {}),
       },
       { status: 201 },
     );

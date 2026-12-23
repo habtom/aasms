@@ -50,7 +50,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Import from SCOPUS (CSV) | Bulk import with SCOPUS parser | ✅ | `/studies/[id]/sources/add` → Bulk |
 | Import any CSV with a title column | Plain CSV import, e.g. a Semantic Scholar export | ✅ | `/studies/[id]/sources/add` → Bulk → Other source |
 | Import single PDF | PDF upload with metadata extraction | ✅ | `/studies/[id]/sources/add` → PDF |
-| Import URL/webpage | URL form with web scraping + metadata | ✅ | `/studies/[id]/sources/add` → URL |
+| Import URL/webpage | "Fetch Metadata" reads the one page at an address: what it says of itself in its tags, its text, or its PDF; keeps to robots.txt | ✅ | `/studies/[id]/sources/add` → URL |
 | Chrome extension | Attaches the PDF of the paper that is open in a library, or adds a paper or web page with its metadata | ✅ | The extension's window |
 | Duplicate detection | By DOI, or by title and year for records without a DOI, also within one file | ✅ | Import pipeline |
 | Criteria, cost and time before each run | The criteria as they are saved, and an estimate by model from the rendered prompts and earlier runs; the run starts only once confirmed | ✅ | Import, resume, full texts, classification |
@@ -127,7 +127,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Step | Platform Feature | Status | Location |
 |------|-----------------|--------|----------|
 | URL/webpage import | URL source form + metadata extraction | ✅ | Sources → Add → URL |
-| Web content scraping | Scraping router | ⚠️ Stub | `/scrape-url` endpoint not implemented |
+| Web content | The text of a page is stored by the tool (public pages) or through the Chrome extension (pages behind a sign-in or built by scripts); a page added without its text can be read later | ✅ | Sources → Add → URL; the source's page |
 | GL quality assessment | None | ❌ Gap | No quality tiers or scoring |
 | GL-specific search | None | ❌ Gap (acceptable) | Same as academic: user searches externally |
 
@@ -135,16 +135,13 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 
 ## Identified Gaps
 
-### 1. Web Scraping (stub)
-**Priority: Medium.** The `/scrape-url` endpoint exists but is not implemented. Currently, URL sources rely on the frontend sending content. A server-side scraper would improve reliability for grey literature.
-
-### 2. Grey Literature Quality Assessment
+### 1. Grey Literature Quality Assessment
 **Priority: Low.** The methodology recommends assessing GL quality using tiered criteria (authority, methodology, objectivity, date). This could be a simple quality score field on sources imported via URL, or an automated LLM-based assessment.
 
-### 3. Accounts and Roles
+### 2. Accounts and Roles
 **Priority: Low.** On a team server, every ORCID iD on the list can do everything. Roles (who may screen, who may change the criteria, who may not see another reviewer's decisions) would need accounts inside the app.
 
-### 4. Local Models
+### 3. Local Models
 **Priority: Low, planned.** Open models served on the team's own hardware (for example at the LRZ) as a fourth voter or in place of a provider. Also a prompt and model change, with the same timing rule.
 
 ---

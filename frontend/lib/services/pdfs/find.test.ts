@@ -10,7 +10,7 @@ const mockStore = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/file-store", () => mockStore);
 
-import { findAndStorePdf, providerName, type PaperToFind } from "./find";
+import { cameFrom, findAndStorePdf, providerName, type PaperToFind } from "./find";
 
 const paper: PaperToFind = {
   id: "source-1",
@@ -135,5 +135,28 @@ describe("looking for the PDF of a paper", () => {
   it("names the services as people do", () => {
     expect(providerName("semantic-scholar")).toBe("Semantic Scholar");
     expect(providerName("something-new")).toBe("something-new");
+  });
+});
+
+describe("where the text of a paper came from", () => {
+  const page = { hasPdf: false, storagePath: "studies/s/sources/p.html" };
+  const record = (by: string) => ({ pageText: { by, url: null, readAt: "2026-12-23", words: 9 } });
+
+  it.each([
+    [{ hasPdf: false, storagePath: null }, null],
+    [page, "Web page"],
+    [{ ...page, metadataExtension: record("tool") }, "Web page, read by the tool"],
+    [{ ...page, metadataExtension: record("extension") }, "Web page, read in a browser"],
+    [{ hasPdf: true, storagePath: "studies/s/sources/p.pdf" }, "Uploaded"],
+    [
+      {
+        hasPdf: true,
+        storagePath: "studies/s/sources/p.pdf",
+        metadataExtension: { pdfRetrieval: { status: "retrieved", provider: "own-page" } },
+      },
+      "the paper's own page",
+    ],
+  ])("%j: %s", (source, from) => {
+    expect(cameFrom(source)).toBe(from);
   });
 });

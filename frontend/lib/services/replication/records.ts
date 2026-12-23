@@ -165,7 +165,9 @@ export async function papersFile({ id: studyId, keys }: PublishedStudy) {
       { name: "step", about: "The step it came to", value: (p) => STEP_WORDS[p.step] },
       {
         name: "text_from",
-        about: "Where its full text came from: the service that had a free copy, or uploaded",
+        about:
+          "Where its full text came from: the service that had a free copy, uploaded, or its " +
+          "web page (read by the tool, or in a browser with the extension)",
         value: (p) => cameFrom(p)?.toLowerCase(),
       },
       {
