@@ -1,4 +1,4 @@
-import { PythonServiceError } from "@/lib/api-utils/source-preparation";
+import { FileWithoutText, PythonServiceError } from "@/lib/api-utils/source-preparation";
 import {
   endScreeningRun,
   isStopping,
@@ -7,6 +7,7 @@ import {
   startScreeningRun,
   type RunKind,
 } from "@/lib/screening-runs";
+import { notAsked } from "@/lib/services/texts/problem";
 import { countRunOutcome, finishRunRecord, type RunOutcome } from "./run-record";
 import { addUsage, type ModelUsage } from "./usage";
 
@@ -51,7 +52,9 @@ const GIVE_UP_AFTER = 5;
 
 /**
  * Works through a run's papers and counts every outcome in the run's record. It stops when
- * a provider answers no more: the other papers would fare no better, and wait.
+ * a provider answers no more: the other papers would fare no better, and wait. A paper
+ * whose file holds no text is counted among the failed, since nobody judged it; it says
+ * nothing about the providers.
  */
 export async function runInBackground<T>(input: {
   runId: string;
@@ -66,6 +69,7 @@ export async function runInBackground<T>(input: {
   let usage: ModelUsage[] = [];
   let problem: string | null = null;
   let unanswered = 0;
+  let withoutText = 0;
   // One write after the other: each stores the total so far, and an earlier total must not
   // arrive after a later one
   let written: Promise<void> = Promise.resolve();
@@ -81,19 +85,28 @@ export async function runInBackground<T>(input: {
         usage = addUsage(usage, result.usage);
         unanswered = 0;
       } catch (error) {
-        console.error(`[${input.kind}] paper failed`, { sourceId: input.idOf(paper), error });
-        problem = error instanceof Error ? error.message : String(error);
-        const { trouble, usage: used } =
-          error instanceof PythonServiceError ? error : { trouble: null, usage: null };
-        usage = addUsage(usage, used);
-        unanswered = trouble ? unanswered + 1 : 0;
-        if (trouble === "lasting" || unanswered >= GIVE_UP_AFTER) requestStop(input.studyId, runId);
+        if (error instanceof FileWithoutText) {
+          withoutText++;
+        } else {
+          console.error(`[${input.kind}] paper failed`, { sourceId: input.idOf(paper), error });
+          problem = error instanceof Error ? error.message : String(error);
+          const { trouble, usage: used } =
+            error instanceof PythonServiceError ? error : { trouble: null, usage: null };
+          usage = addUsage(usage, used);
+          unanswered = trouble ? unanswered + 1 : 0;
+          if (trouble === "lasting" || unanswered >= GIVE_UP_AFTER) {
+            requestStop(input.studyId, runId);
+          }
+        }
       }
       written = written.catch(() => {}).then(() => countRunOutcome(runId, outcome, usage));
       await written;
     },
   });
-  await finishRunRecord(runId, handled, papers.length, problem).catch((error) =>
+  // Alone in the record of a run that a person stopped, this would read as what stopped it
+  const files = withoutText > 0 && (problem || handled === papers.length);
+  const said = [problem, files && notAsked(withoutText)].filter(Boolean).join(" ") || null;
+  await finishRunRecord(runId, handled, papers.length, said).catch((error) =>
     console.error(`[${input.kind}] could not close the run record`, error),
   );
 }

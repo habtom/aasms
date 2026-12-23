@@ -13,6 +13,7 @@ const counts = (over: Partial<ProgressCounts> = {}): ProgressCounts => ({
   abstractReview: 0,
   textReady: 0,
   textMissing: 0,
+  withoutText: 0,
   textReview: 0,
   textExcluded: 0,
   included: 0,
@@ -77,6 +78,15 @@ describe("studySteps", () => {
     expect(next({ textMissing: 2 })).toBe("Get the PDFs of 2 papers");
     expect(next({ textMissing: 2, textReady: 1 })).toBe("Screen the text of 1 paper");
     expect(next({ textMissing: 2, textReady: 1, textReview: 3 })).toMatch(/^Read 3 papers/);
+    // A scan is not ready to be screened, and the step is not done without it
+    expect(next({ textMissing: 2, withoutText: 1 })).toBe("Get the PDFs of 2 papers");
+    expect(step("fullText", { included: 7, withoutText: 1 })).toMatchObject({
+      state: "active",
+      done: 7,
+      total: 8,
+      detail: "7 of 8 papers decided, 7 included, 1 with a file that holds no text",
+      next: { text: "See 1 paper without text", href: "sources/pdfs" },
+    });
     expect(step("fullText", { included: 8, textExcluded: 2 })).toMatchObject({
       state: "done",
       done: 10,

@@ -353,4 +353,228 @@ describe.skipIf(!url)("full-text screening", () => {
     const again = await POST(new NextRequest("http://localhost/a", { method: "POST" }), params);
     expect(again.status).toBe(409);
   });
+
+  describe("a stored file without text", () => {
+    /** What the python service says of a file in which it finds no text */
+    const noText = (reason = "scan") =>
+      Response.json({ detail: { code: "no_text", reason } }, { status: 422 });
+    const noted = (sourceId: string) => prisma.sourceText.findUnique({ where: { sourceId } });
+    /** The papers as the Sources page lists them */
+    const listed = async () => {
+      const { GET } = await import("@/app/api/studies/[id]/route");
+      const params = { params: Promise.resolve({ id: studyId }) };
+      const body = await (await GET(new NextRequest("http://localhost/s"), params)).json();
+      const sources = body.data.sources as { title: string; withoutText: boolean }[];
+      return Object.fromEntries(sources.map((s) => [s.title, s.withoutText]));
+    };
+
+    it("gets no verdict: the paper waits, and a copy with text is screened", async () => {
+      const { startFullTextScreening } = await import("./full-text");
+      const { pdfOverview } = await import("@/lib/services/pdfs/overview");
+      const { studyProgress } = await import("@/lib/services/study/progress-service");
+      const fullText = async () =>
+        (await studyProgress(studyId))!.find((step) => step.key === "fullText")!;
+      const paper = await add("Scanned");
+      reply = () => noText();
+      const { status, body } = await upload(paper.id);
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        stored: true,
+        outcome: null,
+        withoutText: true,
+        error:
+          "The PDF is stored, but the paper was not screened on it. The PDF is a scan: its pages are pictures, and the tool reads only text. " +
+          "No model is asked about a file without text: the paper waits for a copy with text, or for your decision.",
+      });
+      // Nothing that could pass for a verdict on the full text
+      const waiting = await read(paper.id);
+      expect(waiting).toMatchObject({ status: "PENDING", hasPdf: true, fullTextVerdict: null });
+      expect(waiting.analysis).toBeNull();
+      expect(await noted(paper.id)).toMatchObject({ kind: "PDF", problem: "scan", characters: 0 });
+      const run = await prisma.screeningRun.findFirstOrThrow({
+        where: { studyId },
+        orderBy: { startedAt: "desc" },
+      });
+      expect(run).toMatchObject({ status: "FINISHED", failed: 1, included: 0 });
+      expect(run.problem).toMatch(/^"Scanned": The PDF is a scan/);
+
+      // It is marked, not counted as ready, and not taken again
+      expect(await listed()).toEqual({ Scanned: true });
+      expect(await pdfOverview(studyId)).toMatchObject({
+        ready: 0,
+        missing: [],
+        withoutText: [{ id: paper.id, title: "Scanned", why: expect.stringMatching(/is a scan/) }],
+      });
+      expect((await fullText()).next?.text).toBe("See 1 paper without text");
+      calls.length = 0;
+      await expect(startFullTextScreening(studyId)).rejects.toThrow(/No paper waits/);
+      expect(calls).toEqual([]);
+
+      // A copy with text takes its place, under the same path
+      reply = () => include;
+      expect((await upload(paper.id)).body).toEqual({ stored: true, outcome: "include" });
+      expect(await read(paper.id)).toMatchObject({
+        status: "INCLUDED",
+        fullTextVerdict: "INCLUDE",
+      });
+      expect(await listed()).toEqual({ Scanned: false });
+      expect((await pdfOverview(studyId))!.withoutText).toEqual([]);
+    });
+
+    it("is passed over by a run, which says how many there were", async () => {
+      const { startFullTextScreening } = await import("./full-text");
+      const paper = await withPdf("With text");
+      const scans = [await withPdf("A scan"), await withPdf("Locked")];
+      reply = (title) =>
+        title === "With text"
+          ? include
+          : noText(title === "Locked" ? "The PDF is locked with a password." : "scan");
+      const run = await startFullTextScreening(studyId);
+      expect(run.papers).toBe(3);
+      await run.done;
+      expect(await prisma.screeningRun.findUnique({ where: { id: run.runId } })).toMatchObject({
+        status: "FINISHED",
+        included: 1,
+        failed: 2,
+        problem:
+          "2 papers were not screened: their stored files hold no text. They wait for copies with text, or for a person.",
+      });
+      expect((await read(paper.id)).status).toBe("INCLUDED");
+      for (const scan of scans) {
+        expect(await read(scan.id)).toMatchObject({
+          status: "PENDING",
+          fullTextVerdict: null,
+          analysis: null,
+        });
+      }
+      expect(await noted(scans[1].id)).toMatchObject({
+        problem: "The PDF is locked with a password.",
+      });
+      expect(await listed()).toEqual({ "With text": false, "A scan": true, Locked: true });
+      await expect(startFullTextScreening(studyId)).rejects.toThrow(/No paper waits/);
+    });
+
+    it("keeps the words that the search has read further on in the file", async () => {
+      const { startFullTextScreening } = await import("./full-text");
+      const paper = await withPdf("A thesis");
+      const readAt = new Date();
+      await prisma.sourceText.create({
+        data: {
+          sourceId: paper.id,
+          kind: "PDF",
+          path: paper.storagePath!,
+          pages: 80,
+          characters: 27,
+          readAt,
+          parts: { create: [{ page: 61, text: "The planner repairs a plan." }] },
+        },
+      });
+      const why = "The first 50 of its 80 pages are pictures, and the screening reads no further.";
+      reply = () => noText(why);
+      const run = await startFullTextScreening(studyId);
+      await run.done;
+      expect(
+        await prisma.sourceText.findUnique({
+          where: { sourceId: paper.id },
+          include: { parts: { select: { page: true } } },
+        }),
+      ).toMatchObject({ pages: 80, problem: why, readAt, parts: [{ page: 61 }] });
+      await expect(startFullTextScreening(studyId)).rejects.toThrow(/No paper waits/);
+    });
+
+    it("is noted of the file that was opened, not of one that came meanwhile", async () => {
+      const { noteNoText } = await import("@/lib/services/texts/read");
+      const { storePdf } = await import("@/lib/services/pdfs/store");
+      const paper = await withPdf("Replaced");
+      const began = new Date(Date.now() - 1000);
+      await storePdf(paper, Buffer.from(PDF), { status: "uploaded" });
+      await noteNoText(paper.id, "scan", began);
+      expect(await noted(paper.id)).toBeNull();
+      await noteNoText(paper.id, "scan", new Date());
+      expect(await noted(paper.id)).toMatchObject({ problem: "scan" });
+    });
+
+    it("may be a web page, whose text is beside it", async () => {
+      const { startFullTextScreening } = await import("./full-text");
+      const { uploadFile } = await import("@/lib/file-store");
+      const page = async (title: string, text: string | null) => {
+        const storagePath = `studies/${studyId}/${++count}.html`;
+        await uploadFile(storagePath, Buffer.from("<p>A page</p>"));
+        if (text !== null) {
+          await uploadFile(storagePath.replace(".html", ".txt"), Buffer.from(text));
+        }
+        return add(title, { type: "WEBPAGE", needsPdf: false, storagePath });
+      };
+      const post = await page("A post", "Agents that plan.");
+      const empty = [await page("Empty", " \n"), await page("Lost", null)];
+      const run = await startFullTextScreening(studyId);
+      expect(run.papers).toBe(3);
+      await run.done;
+      expect(calls).toMatchObject([
+        {
+          endpoint: "analyze-inclusion/text",
+          body: { source_content: { title: "A post", content_excerpt: "Agents that plan." } },
+        },
+      ]);
+      expect((await read(post.id)).status).toBe("INCLUDED");
+      for (const { id } of empty) {
+        expect(await read(id)).toMatchObject({ status: "PENDING", fullTextVerdict: null });
+        expect(await noted(id)).toMatchObject({
+          kind: "PAGE",
+          problem: "The stored page holds no text.",
+        });
+      }
+    });
+
+    it("leaves a paper added by hand to its title and abstract", async () => {
+      const { POST } = await import("@/app/api/studies/[id]/sources/[sourceId]/analyze/route");
+      const analyze = async (sourceId: string) => {
+        const params = { params: Promise.resolve({ id: studyId, sourceId }) };
+        const request = new NextRequest("http://localhost/a", { method: "POST" });
+        const response = await POST(request, params);
+        return { status: response.status, body: await response.json() };
+      };
+      const byHand = async (title: string, abstract: string | null) => {
+        const { id } = await withPdf(title);
+        return prisma.source.update({
+          where: { id },
+          data: { status: "READY_FOR_ANALYSIS", screeningVerdict: null, abstract },
+        });
+      };
+      const paper = await byHand("By hand", "An abstract.");
+      reply = () =>
+        calls.at(-1)!.endpoint === "analyze-inclusion/file"
+          ? noText()
+          : {
+              is_relevant: true,
+              needs_review: false,
+              confidence: 0.9,
+              reasoning: "Fits",
+              inclusion_criteria: [],
+              exclusion_criteria: [],
+            };
+      expect((await analyze(paper.id)).body).toMatchObject({ outcome: "include" });
+      expect(calls.map((c) => c.endpoint)).toEqual([
+        "analyze-inclusion/file",
+        "import/check-relevance",
+      ]);
+      // Its verdict is one on title and abstract; for the full text it waits
+      expect(await read(paper.id)).toMatchObject({
+        status: "PENDING",
+        screeningVerdict: "INCLUDE",
+        fullTextVerdict: null,
+      });
+      expect(await listed()).toEqual({ "By hand": true });
+
+      const bare = await byHand("No abstract", null);
+      expect(await analyze(bare.id)).toEqual({
+        status: 400,
+        body: {
+          error:
+            "The paper has no abstract, and its stored file holds no text to screen. The PDF is a scan: its pages are pictures, and the tool reads only text.",
+        },
+      });
+      expect((await read(bare.id)).status).toBe("READY_FOR_ANALYSIS");
+    });
+  });
 });

@@ -29,6 +29,7 @@ flowchart LR
 
 - **What people decided stays.** The tool's verdict is stored apart from the decisions of people, and no run touches a decision or an answer that a person set or confirmed.
 - **A provider that does not answer changes nothing.** After the retries, a call to a model raises `ProviderTrouble`; no paper is judged without one of the models, and the run stops and keeps the reason. An answer that cannot be used (declined, malformed, cut off) is a failed vote.
+- **No verdict on a text that was not read.** The full-text screening asks no model about a stored file without text (a scan, a locked or damaged PDF): the paper waits, with the reason. One function says what a scan is, for the screening, the classification and the search.
 - **Every run is on record**: the commits of both services, the models with their settings, the fingerprint of the prompts and the criteria as sent. Every vote points to its run and keeps the reply of the model as it came.
 - **The fixed set-up.** What is part of the set-up of a screening is said in one place, which the comparison before every run uses.
 - **Each number is defined once.** What counts as included, the list of included papers that every table and figure counts from, and the step of the flow diagram at which a paper stands: one function each, with tests that the numbers add up.

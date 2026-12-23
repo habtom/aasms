@@ -67,6 +67,8 @@ class DocumentParser:
 
         result = {
             "text": full_text,
+            # The same page by page, as far as was read; `pages` is what the file has
+            "page_texts": text_parts,
             "pages": len(doc),
             "metadata": {
                 "title": meta.get("title") or meta.get("Title"),

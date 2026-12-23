@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/db";
 import {
-  addStoredText,
   askPythonService,
   buildSourceContent,
+  FileWithoutText,
   getChosenMetadata,
+  storedText,
 } from "@/lib/api-utils/source-preparation";
 import {
   inclusionOutcome,
@@ -13,6 +14,8 @@ import {
 } from "@/lib/api-utils/analysis-persistence";
 import type { ScreeningOutcome } from "@/lib/screening-outcome";
 import { reserveRun } from "@/lib/screening-runs";
+import { noteNoText } from "@/lib/services/texts/read";
+import { hasText } from "@/lib/source-groups";
 import { runInBackground } from "./background-run";
 import { criteriaOf, type StudyCriteria } from "./criteria";
 import { estimateForRecord } from "./estimate";
@@ -30,6 +33,10 @@ import { addUsage } from "./usage";
  * The second screening: the study's criteria against the paper's text. It takes papers
  * that passed the title and abstract screening and whose text is there. A paper without
  * its text waits; asking the same question of the abstract again would add nothing.
+ *
+ * So no model is asked unless a text was read from the stored file. A file without text (a
+ * scan, a locked or damaged PDF, an empty page) is noted with the paper (`noteNoText`), and
+ * the paper waits for a copy with text or for a person: `FileWithoutText`.
  */
 
 export class FullTextError extends Error {
@@ -50,6 +57,8 @@ async function screenText(
   criteria: StudyCriteria,
   runId: string,
 ): Promise<{ outcome: ScreeningOutcome; usage: unknown }> {
+  // Before the file is opened: what is found in it is found in the file as it is stored now
+  const began = new Date();
   await prisma.source.update({
     where: { id: source.id },
     data: { status: "ANALYZING_INCLUSION" },
@@ -58,7 +67,16 @@ async function screenText(
     const content = buildSourceContent(source, getChosenMetadata(source), {
       includePublicationDate: true,
     });
-    const pdf = await addStoredText(content, source, "[full-text]");
+    const { pdf, page } = await storedText(source, "[full-text]");
+    if (!pdf) {
+      // The text of a PDF is read by the python service, which says when there is none
+      if (!page?.trim()) {
+        throw new FileWithoutText(
+          hasText(source) ? "The stored page holds no text." : "No text is stored for this paper.",
+        );
+      }
+      content.content_excerpt = page;
+    }
     const reply = await askPythonService<Record<string, unknown>>(
       pdf ? "/api/analyze-inclusion/file" : "/api/analyze-inclusion/text",
       {
@@ -102,6 +120,13 @@ async function screenText(
     await prisma.source
       .update({ where: { id: source.id }, data: { status: source.status } })
       .catch(() => {});
+    if (error instanceof FileWithoutText) {
+      // Kept with the paper, so that no run takes it again before another file is stored
+      await noteNoText(source.id, error.reason, began).catch((failed) =>
+        console.error("[full-text] could not note a file without text", source.id, failed),
+      );
+      throw new FileWithoutText(error.reason, source.title);
+    }
     throw error;
   }
 }
@@ -176,7 +201,9 @@ export async function screenOneFullText(
     return outcome;
   } catch (error) {
     await countRunOutcome(record.id, "failed").catch(() => {});
-    await finishRunRecord(record.id, 1, 1).catch(() => {});
+    // Why the paper was not judged stands in the record of the run
+    const why = error instanceof Error ? error.message : String(error);
+    await finishRunRecord(record.id, 1, 1, why).catch(() => {});
     throw error;
   }
 }

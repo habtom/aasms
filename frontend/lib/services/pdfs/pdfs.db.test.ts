@@ -223,7 +223,13 @@ describe.skipIf(!url)("the PDFs of a study", () => {
     }) as never;
 
     expect(await matchPdf(studyId, new Blob([PDF]), "1.pdf")).toEqual({
-      paper: { id: paper.id, title: "Plans", hasPdf: false, excluded: false },
+      paper: {
+        id: paper.id,
+        title: "Plans",
+        hasPdf: false,
+        withoutText: false,
+        excluded: false,
+      },
       by: "doi",
       sure: true,
       note: null,
@@ -234,6 +240,16 @@ describe.skipIf(!url)("the PDFs of a study", () => {
     );
     service["/api/match-pdf"] = match({ paper_id: out.id, by: "title" }) as never;
     expect((await matchPdf(studyId, new Blob([PDF]), "1.pdf")).paper?.excluded).toBe(true);
+
+    // The PDF it has is a scan: a copy with text is what the paper waits for
+    const { storePdf } = await import("./store");
+    const { noteNoText } = await import("@/lib/services/texts/read");
+    await storePdf(paper, Buffer.from(PDF), { status: "uploaded" });
+    service["/api/match-pdf"] = match({ paper_id: paper.id, by: "doi", sure: true }) as never;
+    const again = async () => (await matchPdf(studyId, new Blob([PDF]), "1.pdf")).paper;
+    expect(await again()).toMatchObject({ hasPdf: true, withoutText: false });
+    await noteNoText(paper.id, "scan", new Date());
+    expect(await again()).toMatchObject({ hasPdf: true, withoutText: true });
     service["/api/match-pdf"] = () =>
       Response.json({ detail: "The PDF is locked with a password." }, { status: 400 });
     await expect(matchPdf(studyId, new Blob([PDF]), "1.pdf")).rejects.toThrow(/locked/);

@@ -1,5 +1,6 @@
-import { downloadFile } from "@/lib/file-store";
+import { downloadFile, isMissingFile } from "@/lib/file-store";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
+import { NO_MODEL_ASKED, problemInWords } from "@/lib/services/texts/problem";
 
 /**
  * Get the best available metadata for a source, falling back through
@@ -91,21 +92,51 @@ const MAX_TEXT_CHARS = 100_000;
 
 /**
  * What there is to read of a paper beyond its record: its PDF, whose text the python
- * service extracts, or the text of a stored web page, which goes into the content.
+ * service extracts, or the text of a stored web page (`page`; null without one).
  */
+export async function storedText(
+  source: { hasPdf: boolean; storagePath: string | null },
+  logPrefix: string,
+): Promise<{ pdf: Buffer | null; page: string | null }> {
+  const path = source.storagePath;
+  if (source.hasPdf || !path || !/\.(html|txt)$/i.test(path)) {
+    return { pdf: await downloadSourcePdf(source, { throwOnError: true, logPrefix }), page: null };
+  }
+  // A page is stored twice, as it looked and as plain text
+  const text = await downloadFile(path.replace(/\.html$/i, ".txt")).catch((error) => {
+    if (isMissingFile(error)) return null;
+    // Of the page this says nothing: the store itself fails, and may be back soon
+    throw new Error("The stored page could not be opened", { cause: error });
+  });
+  return { pdf: null, page: text ? text.toString("utf8").slice(0, MAX_TEXT_CHARS) : null };
+}
+
+/** The same, with the text of a stored page put into the content. Returns the PDF. */
 export async function addStoredText(
   content: Record<string, any>,
   source: { hasPdf: boolean; storagePath: string | null },
   logPrefix: string,
 ): Promise<Buffer | null> {
-  const path = source.storagePath;
-  if (source.hasPdf || !path || !/\.(html|txt)$/i.test(path)) {
-    return downloadSourcePdf(source, { throwOnError: true, logPrefix });
+  const { pdf, page } = await storedText(source, logPrefix);
+  if (page !== null) content.content_excerpt = page;
+  return pdf;
+}
+
+/**
+ * The paper's stored file holds no text that could be read: a scan, a locked or damaged
+ * PDF, an empty page. The full-text screening asks no model about such a file: asked all
+ * the same, the models would judge title and abstract, and their answer would be kept as
+ * the verdict on the full text.
+ */
+export class FileWithoutText extends Error {
+  constructor(
+    /** "scan", or a sentence for a person, as it is kept with the paper's text */
+    readonly reason: string,
+    /** The paper, where the message is about one of many */
+    title?: string,
+  ) {
+    super(`${title ? `"${title}": ` : ""}${problemInWords(reason)} ${NO_MODEL_ASKED}`);
   }
-  // A page is stored twice, as it looked and as plain text
-  const text = await downloadFile(path.replace(/\.html$/i, ".txt")).catch(() => null);
-  if (text) content.content_excerpt = text.toString("utf8").slice(0, MAX_TEXT_CHARS);
-  return null;
 }
 
 /** The python service gave no usable answer; the message says why. */
@@ -144,6 +175,10 @@ export async function askPythonService<T>(
     );
   }
   const body = await response.json().catch(() => null);
+  if (response.status === 422 && body?.detail?.code === "no_text") {
+    // Not an error of the service: it read the file and found no text in it
+    throw new FileWithoutText(String(body.detail.reason || "The file holds no text."));
+  }
   const said = body?.error ?? body?.detail;
   if (!response.ok || !body || typeof body.error === "string") {
     throw new PythonServiceError(

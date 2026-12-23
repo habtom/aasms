@@ -49,15 +49,19 @@ test.describe("The PDFs of the papers", () => {
     expect(await table.text()).toContain(atAcm.title);
 
     // What a person saved from the libraries, under names that say nothing
-    await page
-      .getByLabel("PDFs of the papers")
-      .setInputFiles([
-        pdf("07_final.pdf", atIeee.title, "Abstract. Robots carry things from room to room."),
-        pdf("3597503.pdf", "Agents That Look Ahead", `https://doi.org/${atAcm.doi}`),
-        pdf("3597503 (1).pdf", "Agents That Look Ahead", `https://doi.org/${atAcm.doi}`),
-        pdf("scan.pdf", "Proceedings of a Small Workshop", "Contents"),
-        { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a PDF") },
-      ]);
+    const lookAhead = [
+      "Agents That Look Ahead",
+      `https://doi.org/${atAcm.doi}`,
+      "Abstract. An agent that looks ahead makes fewer wrong turns.",
+    ];
+    await page.getByLabel("PDFs of the papers").setInputFiles([
+      pdf("07_final.pdf", atIeee.title, "Abstract. Robots carry things from room to room."),
+      pdf("3597503.pdf", ...lookAhead),
+      pdf("3597503 (1).pdf", ...lookAhead),
+      // Nothing but a running head: what is left of the text of a scan
+      pdf("scan.pdf", "Proceedings of a Small Workshop"),
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a PDF") },
+    ]);
     const row = (name: string) => page.getByTestId("uploaded-pdf").filter({ hasText: name });
     await expect(row("07_final.pdf")).toContainText(`${atIeee.title} by its title`);
     await expect(row("3597503.pdf")).toContainText(`${atAcm.title} by its DOI`);
@@ -83,7 +87,31 @@ test.describe("The PDFs of the papers", () => {
     await page.getByRole("button", { name: "Screen 4 full texts" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click();
     // The made-up models say yes to the exclusion criteria too
+    await expect(page.getByRole("tab", { name: "Excluded (3)" })).toBeVisible({ timeout: 30_000 });
+
+    // About the scan no model was asked: the paper is where it was, and says why
+    const waiting = page.getByRole("row").filter({ hasText: nowhere.title });
+    await expect(waiting).toContainText("Pending");
+    await expect(waiting.getByText("PDF without text")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Screen \d+ full text/ })).toHaveCount(0);
+    await expect(page.getByText("The PDF of 1 paper here holds no text.")).toBeVisible();
+    await page.getByRole("link", { name: "See it" }).click();
+    const without = page.getByTestId("pdfs-without-text");
+    await expect(without).toContainText("1 stored PDF holds no text. No model is asked about it");
+    await expect(without).toContainText(`${nowhere.title}: The PDF is a scan`);
+
+    // A copy with text takes its place without another question, and is screened
+    await page
+      .getByLabel("PDFs of the papers")
+      .setInputFiles([pdf("note.pdf", nowhere.title, "Search finds a plan where there is one.")]);
+    await expect(row("note.pdf")).toContainText("this one takes its place");
+    await page.getByRole("button", { name: "Store 1 PDF" }).click();
+    await expect(without).toHaveCount(0);
+    await page.getByRole("link", { name: "Screen 1 full text" }).click();
+    await page.getByRole("button", { name: "Screen 1 full text" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Excluded (4)" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("PDF without text")).toHaveCount(0);
   });
 
   test("the PDF of another paper is asked about before it is stored", async ({ page, request }) => {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { needsReading, PART_CHARS, problemInWords, splitIntoParts, storedAt, tidy } from "./read";
+import { NO_MODEL_ASKED } from "./problem";
+import {
+  holdsNoText,
+  needsReading,
+  PART_CHARS,
+  problemInWords,
+  splitIntoParts,
+  storedAt,
+  tidy,
+} from "./read";
 
 describe("a text as the search keeps it", () => {
   it("spells out ligatures and leaves out what is no text", () => {
@@ -90,5 +99,34 @@ describe("whether a text is still to be read", () => {
     expect(problemInWords("The PDF is locked with a password.")).toBe(
       "The PDF is locked with a password.",
     );
+    expect(NO_MODEL_ASKED).toMatch(/^No model is asked about a file without text/);
+  });
+});
+
+describe("whether a stored file is known to hold no text", () => {
+  const stored = { id: "s", studyId: "x", hasPdf: true, storagePath: "studies/x/sources/s.pdf" };
+  const read = (problem: string | null, readAt = "2026-12-23T12:00:00Z") => ({
+    ...stored,
+    metadataExtension: {
+      pdfRetrieval: { status: "uploaded", attemptedAt: "2026-12-23T10:00:00Z" },
+    },
+    text: { path: stored.storagePath, readAt: new Date(readAt), problem },
+  });
+
+  it("is when the file was read and nothing was found in it", () => {
+    expect(holdsNoText(read("scan"))).toBe(true);
+    expect(holdsNoText(read("The PDF is locked with a password."))).toBe(true);
+    expect(holdsNoText(read(null))).toBe(false);
+    // Never read: nothing is known of it
+    expect(holdsNoText(stored)).toBe(false);
+    expect(holdsNoText({ ...stored, text: null })).toBe(false);
+  });
+
+  it("is no longer once another file is stored", () => {
+    // Read before the upload: what was found was found in the file before
+    expect(holdsNoText(read("scan", "2026-12-23T09:00:00Z"))).toBe(false);
+    expect(holdsNoText({ ...read("scan"), storagePath: "studies/x/sources/s.html" })).toBe(false);
+    // And a paper without a stored file has none without text
+    expect(holdsNoText({ ...read("scan"), hasPdf: false, storagePath: null })).toBe(false);
   });
 });

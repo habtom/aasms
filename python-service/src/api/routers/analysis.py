@@ -19,6 +19,7 @@ from src.core.usage import measure_usage
 from src.services.classification_service import ClassificationService, normalize_facets
 from src.services.document_parser import DocumentParser
 from src.services.inclusion_evaluation_service import InclusionEvaluationService
+from src.services.pdf_text import is_scan, why_unreadable
 from src.services.provider_trouble import ProviderTrouble
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,17 @@ PDF_MAX_CHARS = 100_000
 
 
 # Helpers
+
+
+def _without_text(reason: str) -> HTTPException:
+    """The answer for a PDF that holds no text: no model is asked about it.
+
+    Asked all the same, the models would judge title and abstract, and their answer would
+    stand as the verdict on the full text. `reason` is "scan", or a sentence for a person
+    (a locked or damaged file), as the texts of the search name it; the app keeps it with
+    the paper, which waits for a copy with text or for a person.
+    """
+    return HTTPException(status_code=422, detail={"code": "no_text", "reason": reason})
 
 
 def _run_classification(payload: dict[str, Any], source_content: dict[str, Any]):
@@ -265,8 +277,10 @@ async def classify_source_file(payload: str = Form(...), file: UploadFile = File
         logger.exception("classify/file: PDF parsing failed")
         raise HTTPException(status_code=422, detail=f"The PDF could not be read: {str(e)}") from e
     content = _classified_content(data.get("sourceContent") or {})
-    # A scanned PDF has no text: the paper is then classified from its abstract
-    content["content_excerpt"] = parsed.get("text") or content["content_excerpt"]
+    # A scanned PDF has no text: the paper is then classified from its abstract, and the
+    # stamp of a library on every page does not pass for the paper's words
+    if not is_scan(parsed["page_texts"]):
+        content["content_excerpt"] = parsed["text"] or content["content_excerpt"]
     return _run_classification(data, content)
 
 
@@ -304,24 +318,31 @@ async def analyze_inclusion_file(
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="File must be a PDF")
 
+    pdf_bytes = await file.read()
+    if not pdf_bytes:
+        raise HTTPException(status_code=400, detail="Empty PDF file uploaded")
     try:
-        pdf_bytes = await file.read()
-        if not pdf_bytes:
-            raise HTTPException(status_code=400, detail="Empty PDF file uploaded")
-
         parsed = await DocumentParser.parse_pdf(
             pdf_bytes, max_pages=PDF_MAX_PAGES, max_chars=PDF_MAX_CHARS, return_pdf_excerpt=False
         )
-        text_content = parsed.get("text", "")
-        if text_content:
-            source_content["content_excerpt"] = text_content
-        logger.info(
-            "analyze-inclusion/file: PDF parsed",
-            extra={"source_id": source_id, "pages": parsed.get("pages", 0)},
-        )
     except Exception as e:
-        logger.exception("analyze-inclusion/file: PDF parsing failed")
-        raise HTTPException(status_code=500, detail=f"PDF parsing failed: {str(e)}") from e
+        # A locked or damaged file: that is a fact about the file, and it has no text to screen
+        logger.warning("analyze-inclusion/file: the PDF cannot be read", extra={"error": str(e)})
+        raise _without_text(why_unreadable(pdf_bytes)) from e
+    read, in_file = parsed["page_texts"], parsed["pages"]
+    logger.info(
+        "analyze-inclusion/file: PDF parsed", extra={"source_id": source_id, "pages": in_file}
+    )
+    if in_file == 0:
+        raise _without_text(why_unreadable(pdf_bytes))
+    if is_scan(read):
+        raise _without_text(
+            "scan"
+            if len(read) == in_file
+            else f"The first {len(read)} of its {in_file} pages are pictures, "
+            "and the screening reads no further."
+        )
+    source_content["content_excerpt"] = parsed["text"]
 
     return keep_alive_json(_run_inclusion_analysis(source_id, study_params, source_content))
 

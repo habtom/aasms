@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -21,8 +22,14 @@ from src.services.paper_match import UnreadablePdf, looks_like_pdf
 # lies beyond them is not read, and the answer says so
 MAX_PAGES = 5000
 MAX_CHARS = 20_000_000
-# With fewer letters than this on a page, on average, the pages are pictures
+# A page with fewer letters of its own than this is a picture
 LETTERS_PER_PAGE = 40
+# About what one page full of text holds. The sheet that a library or a repository puts in
+# front of a paper has less
+LETTERS_OF_A_FULL_PAGE = 2_500
+# A shorter line may stand on several pages by itself: some files give a text word by word,
+# or letter by letter
+SHORTEST_STAMP = 12
 # After so many pages the other requests of the service get their turn
 PAGES_PER_TURN = 10
 
@@ -31,6 +38,7 @@ PAGES_PER_TURN = 10
 _NO_TEXT = re.compile(
     r"[\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f\u00ad\u200b-\u200d\u2060\ufeff\ufffe\uffff]"
 )
+_NUMBERS_AND_SPACE = re.compile(r"[\d\s]+")
 _LETTERS = "A-Za-zÀ-ÖØ-öø-ÿ"
 _SMALL = "a-zß-öø-ÿ"
 # A line that ends inside a word: a hyphen, the line break, and small letters go on
@@ -120,12 +128,52 @@ def _pages(content: bytes, reading: _Reading) -> Iterator[str]:
         raise UnreadablePdf("The file is damaged.") from e
 
 
+def _own_letters(pages: list[str]) -> list[int]:
+    """How many letters each page has of its own, without what is stamped on several pages.
+
+    Libraries stamp every page they hand out ("Authorized licensed use limited to ...
+    Downloaded on ..."). On a scan the stamp is the only text there is, and it must not pass
+    for the text of the paper. Numbers do not make two lines different: a stamp may count
+    the pages.
+    """
+    lines = [[_NUMBERS_AND_SPACE.sub("", line) for line in page.splitlines()] for page in pages]
+    on_pages = Counter(line for page in lines for line in set(page))
+
+    def stamped(line: str) -> bool:
+        return on_pages[line] > 1 and len(line) >= SHORTEST_STAMP
+
+    return [
+        sum(ch.isalpha() for line in page if not stamped(line) for ch in line) for page in lines
+    ]
+
+
+def is_scan(pages: list[str]) -> bool:
+    """Whether these pages are pictures: there is no text of the paper to read in them.
+
+    Most of them hold no text of their own, and what the others hold would not fill a page:
+    it is a cover sheet. The one measure of it, for the search in the texts and for the
+    full-text screening, which asks no model about such a file. The pages as the file has
+    them, with their line breaks.
+    """
+    with_text = [letters for letters in _own_letters(pages) if letters >= LETTERS_PER_PAGE]
+    pictures = len(pages) - len(with_text)
+    return pictures * 2 > len(pages) and sum(with_text) < LETTERS_OF_A_FULL_PAGE
+
+
+def why_unreadable(content: bytes) -> str:
+    """Why a PDF that could not be opened or parsed cannot be read, in words for a person."""
+    try:
+        for _ in _pages(content, _Reading()):
+            break
+    except UnreadablePdf as e:
+        return str(e)
+    return "The file is damaged."
+
+
 def _read(raw: list[str], reading: _Reading) -> PdfText:
-    pages = tidy_pages(raw)
-    letters = sum(ch.isalpha() for page in pages for ch in page)
     return PdfText(
-        pages=pages,
-        scan=letters < LETTERS_PER_PAGE * len(pages),
+        pages=tidy_pages(raw),
+        scan=is_scan(raw),
         pages_in_file=reading.pages_in_file,
         complete=reading.complete,
     )

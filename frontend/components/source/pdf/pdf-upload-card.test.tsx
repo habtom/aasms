@@ -36,16 +36,19 @@ describe("the card that takes a paper's PDF", () => {
   });
 
   it("takes a copy with text in the place of a PDF that holds none", () => {
-    const why = "The PDF is a scan: its pages are pictures, without text that could be searched.";
+    const why = "The PDF is a scan: its pages are pictures, and the tool reads only text.";
     const text = shown({ withoutText: why, screens: false });
     expect(text).toContain("Its PDF holds no text");
-    expect(text).toContain(
-      `${why} The search, the screening on the full text and the classification`,
-    );
+    expect(text).toContain(`${why} The classification and the search read the text of a PDF`);
     expect(text).toContain("it takes the place of this one");
     expect(text).not.toContain("Its full text is missing");
     expect(text).not.toContain("Upload and screen");
-    // A paper that waits for its full text is screened on the new PDF, and the card says so
-    expect(shown({ withoutText: why, screens: true })).toContain("Upload and screen");
+    // A paper that waits for its full text: no model is asked meanwhile, and it is screened on
+    // the new PDF, or a person reads it and decides
+    const waiting = shown({ withoutText: why, screens: true });
+    expect(waiting).toContain(`${why} No model is asked about a file without text`);
+    expect(waiting).toContain("the paper is screened on it");
+    expect(waiting).toContain("Or read the paper and decide yourself.");
+    expect(waiting).toContain("Upload and screen");
   });
 });

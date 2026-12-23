@@ -160,7 +160,7 @@ describe.skipIf(!url)("the texts of a study", () => {
     expect(overview.withoutText.map((p) => [p.title, p.why])).toEqual([
       ["A locked file", "The PDF is locked with a password."],
       ["A lost file", "The stored file is missing."],
-      ["A scan", "The PDF is a scan: its pages are pictures, without text that could be searched."],
+      ["A scan", "The PDF is a scan: its pages are pictures, and the tool reads only text."],
     ]);
     expect(overview.incomplete).toEqual([
       {

@@ -3,9 +3,10 @@ import { prisma } from "@/lib/db";
 import { placeOf, type PdfPlace } from "@/lib/pdf-places";
 import { publicationYear } from "@/lib/publication-year";
 import { liveScreeningRuns } from "@/lib/screening-runs";
-import { readyForFullText } from "@/lib/source-groups";
+import { readyForFullText, waitsWithoutText } from "@/lib/source-groups";
 import { stepOf } from "@/lib/study-flow";
 import { toCsv } from "@/lib/services/export/csv";
+import { holdsNoText, problemInWords } from "@/lib/services/texts/read";
 import { cameFrom } from "./find";
 import { pdfRecordOf } from "./store";
 
@@ -33,6 +34,11 @@ export interface PdfOverview {
   there: { from: string; papers: number }[];
   /** Those that can be screened on their full text now */
   ready: number;
+  /**
+   * Kept papers whose stored PDF holds no text (a scan, a locked file), with the reason: no
+   * model is asked about them, they wait for a copy with text or for a person
+   */
+  withoutText: { id: string; title: string; why: string }[];
   /** The others, then the papers that are not decided on title and abstract */
   missing: MissingPdf[];
   /** Whether a search is going on */
@@ -62,6 +68,7 @@ export async function pdfOverview(studyId: string): Promise<PdfOverview | null> 
         screeningVerdict: true,
         fullTextVerdict: true,
         metadataExtension: true,
+        text: { select: { path: true, readAt: true, problem: true } },
         personDecisions: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -105,13 +112,19 @@ export async function pdfOverview(studyId: string): Promise<PdfOverview | null> 
     });
   }
   const last = (paper: MissingPdf) => Number(paper.stage === "waiting");
+  const papers = sources.map((s) => ({ ...s, withoutText: holdsNoText({ ...s, studyId }) }));
   return {
     study,
     wanted,
     there: [...there]
       .map(([from, papers]) => ({ from, papers }))
       .sort((a, b) => b.papers - a.papers || a.from.localeCompare(b.from)),
-    ready: sources.filter(readyForFullText).length,
+    ready: papers.filter(readyForFullText).length,
+    withoutText: papers.filter(waitsWithoutText).map((paper) => ({
+      id: paper.id,
+      title: paper.title,
+      why: problemInWords(paper.text!.problem!),
+    })),
     missing: missing.sort((a, b) => last(a) - last(b)),
     running: liveScreeningRuns(studyId, Date.now(), "pdfs").length > 0,
   };

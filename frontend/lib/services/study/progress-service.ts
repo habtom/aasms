@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { CONSENSUS } from "@/lib/agreement";
 import { needsCheck } from "@/lib/classification";
+import { papersWithoutText } from "@/lib/services/texts/read";
 import { needsReview } from "@/lib/source-groups";
 import { stepOf } from "@/lib/study-flow";
 
@@ -44,6 +45,8 @@ export interface ProgressCounts {
   /** Kept, with their text at hand, or still without it */
   textReady: number;
   textMissing: number;
+  /** Kept, with a stored file that holds no text: no model is asked about them */
+  withoutText: number;
   /** Left open by the full-text screening, for a person */
   textReview: number;
   /** Excluded on their text */
@@ -120,7 +123,7 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
   });
 
   const textDone = c.included + c.textExcluded;
-  const textTotal = textDone + c.textReady + c.textMissing + c.textReview;
+  const textTotal = textDone + c.textReady + c.textMissing + c.withoutText + c.textReview;
   steps.push({
     key: "fullText",
     label: "Full text",
@@ -129,7 +132,8 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
       textTotal === 0
         ? "No paper has passed title and abstract yet"
         : `${count(textDone)} of ${papers(textTotal)} decided, ${count(c.included)} included` +
-          (c.textMissing > 0 ? `, ${count(c.textMissing)} without a PDF` : ""),
+          (c.textMissing > 0 ? `, ${count(c.textMissing)} without a PDF` : "") +
+          (c.withoutText > 0 ? `, ${count(c.withoutText)} with a file that holds no text` : ""),
     done: textDone,
     total: textTotal,
     next:
@@ -145,7 +149,9 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
                 text: `Get the PDFs of ${papers(c.textMissing)}`,
                 href: "sources/pdfs",
               }
-            : null,
+            : c.withoutText > 0
+              ? { text: `See ${papers(c.withoutText)} without text`, href: "sources/pdfs" }
+              : null,
   });
 
   steps.push({
@@ -230,7 +236,7 @@ export function studySteps(c: ProgressCounts): StudyStep[] {
 }
 
 export async function studyProgress(studyId: string): Promise<StudyStep[] | null> {
-  const [study, sources, readers, rounds] = await Promise.all([
+  const [study, sources, withoutText, readers, rounds] = await Promise.all([
     prisma.study.findUnique({
       where: { id: studyId },
       select: {
@@ -243,6 +249,7 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
     prisma.source.findMany({
       where: { studyId },
       select: {
+        id: true,
         status: true,
         finalDecision: true,
         needsPdf: true,
@@ -262,6 +269,7 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
         },
       },
     }),
+    papersWithoutText(studyId),
     prisma.referenceDecision.groupBy({
       by: ["rater"],
       where: { studyId, rater: { not: CONSENSUS } },
@@ -295,6 +303,7 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
     abstractReview: 0,
     textReady: 0,
     textMissing: 0,
+    withoutText: 0,
     textReview: 0,
     textExcluded: 0,
     included: 0,
@@ -303,7 +312,7 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
   };
   // The same step for a paper here as in the flow diagram
   for (const s of sources) {
-    switch (stepOf({ ...s, id: "", person: s.personDecisions[0] ?? null })) {
+    switch (stepOf({ ...s, person: s.personDecisions[0] ?? null })) {
       case "waiting":
         if (needsReview(s)) c.abstractReview++;
         else c.notScreened++;
@@ -313,6 +322,7 @@ export async function studyProgress(studyId: string): Promise<StudyStep[] | null
         break;
       case "textOpen":
         if (needsReview(s)) c.textReview++;
+        else if (withoutText.has(s.id)) c.withoutText++;
         else c.textReady++;
         break;
       case "outOnText":

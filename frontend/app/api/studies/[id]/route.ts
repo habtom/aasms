@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { papersWithoutText } from "@/lib/services/texts/read";
 import { updateStudySchema } from "@/lib/validations";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Study not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: study });
+    // A paper whose stored file holds no text is not ready for the full-text screening: the
+    // lists and counts learn it here
+    const withoutText = await papersWithoutText(id);
+    const sources = study.sources.map((s) => ({ ...s, withoutText: withoutText.has(s.id) }));
+    return NextResponse.json({ data: { ...study, sources } });
   } catch (error) {
     console.error("Error fetching study:", error);
     return NextResponse.json({ error: "Failed to fetch study" }, { status: 500 });

@@ -1,11 +1,18 @@
 import { prisma } from "@/lib/db";
-import { downloadFile } from "@/lib/file-store";
+import { downloadFile, isMissingFile } from "@/lib/file-store";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { hasText } from "@/lib/source-groups";
+import { problemInWords } from "./problem";
+
+export { problemInWords };
 
 /**
  * The texts of the papers, kept for the search: a PDF page by page, a stored web page in
  * parts. Reading asks no model and can be repeated: the text follows from the stored file.
+ *
+ * What is kept also says when a file holds no text (`problem`). The full-text screening
+ * goes by that: it asks no model about such a file (`holdsNoText`), and keeps the same
+ * record when it is the first to find out (`noteNoText`).
  */
 
 /** A web page has no pages; its text is kept in parts of about this many characters */
@@ -23,7 +30,7 @@ export const TEXT_SELECT = {
   hasPdf: true,
   storagePath: true,
   metadataExtension: true,
-  text: { select: { path: true, readAt: true, problem: true } },
+  text: { select: { path: true, readAt: true, problem: true, characters: true } },
 } as const;
 
 export interface PaperWithFile {
@@ -124,6 +131,22 @@ export function needsReading(paper: PaperWithFile): boolean {
   return !kept || kept.path !== paper.storagePath || kept.readAt.getTime() < storedAt(paper);
 }
 
+/**
+ * Whether a paper's stored file is known to hold no text: it was read as it is stored now,
+ * and nothing was found in it (a scan, a locked or damaged PDF, a missing file).
+ */
+export const holdsNoText = (paper: PaperWithFile): boolean =>
+  hasText(paper) && Boolean(paper.text?.problem) && !needsReading(paper);
+
+/** The papers of a study whose stored file is known to hold no text, by their ids. */
+export async function papersWithoutText(studyId: string): Promise<Set<string>> {
+  const papers = await prisma.source.findMany({
+    where: { studyId, text: { problem: { not: null } } },
+    select: TEXT_SELECT,
+  });
+  return new Set(papers.filter(holdsNoText).map((paper) => paper.id));
+}
+
 export interface ReadOutcome {
   /** "failed" says nothing about the paper: the reading itself did not work */
   status: "read" | "no_text" | "failed";
@@ -200,15 +223,11 @@ async function pagesOfPdf(pdf: Buffer): Promise<FileRead> {
   };
 }
 
-/** A file that the store does not hold (any more), as a folder and as S3 say it. */
-const isMissing = (error: unknown) =>
-  ["ENOENT", "NoSuchKey", "NotFound"].includes((error as { code?: string } | null)?.code ?? "");
-
 async function stored(path: string): Promise<Buffer | null> {
   try {
     return await downloadFile(path);
   } catch (error) {
-    if (isMissing(error)) return null;
+    if (isMissingFile(error)) return null;
     console.error("[texts] could not open", path, error);
     throw new ReadingFailed("The stored files cannot be opened.");
   }
@@ -223,12 +242,6 @@ async function readFile(paper: PaperWithFile, path: string): Promise<FileRead> {
   const problem = parts.length === 0 ? "The stored page holds no text." : null;
   return { pages: parts, problem, incomplete: null };
 }
-
-/** Why a paper has no text to search, in words. */
-export const problemInWords = (problem: string) =>
-  problem === "scan"
-    ? "The PDF is a scan: its pages are pictures, without text that could be searched."
-    : problem;
 
 /**
  * Reads the text of a paper from its stored file and keeps it for the search, in place of
@@ -282,4 +295,36 @@ export async function readTextOf(paper: PaperWithFile): Promise<ReadOutcome> {
   }
   if (problem) return { status: "no_text", message: problemInWords(problem) };
   return { status: "read", message: read.incomplete ?? `${read.pages.length} pages read` };
+}
+
+/**
+ * Keeps that a paper's stored file holds no text, as the full-text screening found when it
+ * was given the file: in the record that the reading for the search writes, so that the
+ * paper waits, its page says why, and the search names the file. `began` is a time before
+ * the file was opened: of a file that was stored since, nothing is known.
+ */
+export async function noteNoText(id: string, problem: string, began: Date): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const paper = await tx.source.findUnique({ where: { id }, select: TEXT_SELECT });
+    const path = paper?.storagePath;
+    if (!paper || !path || !hasText(paper) || storedAt(paper) > began.getTime()) return;
+    if (paper.text && paper.text.characters > 0 && !needsReading(paper)) {
+      // The search has read words in this same file, further on than the screening reads, or
+      // the stamp of a library: they can still be found
+      await tx.sourceText.update({ where: { sourceId: id }, data: { problem } });
+      return;
+    }
+    await tx.sourceText.deleteMany({ where: { sourceId: id } });
+    await tx.sourceText.create({
+      data: {
+        sourceId: id,
+        kind: paper.hasPdf ? "PDF" : "PAGE",
+        path,
+        pages: 0,
+        characters: 0,
+        problem,
+        readAt: began,
+      },
+    });
+  }, WRITING);
 }

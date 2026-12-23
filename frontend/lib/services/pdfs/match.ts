@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
+import { papersWithoutText } from "@/lib/services/texts/read";
 import { isExcluded } from "@/lib/source-groups";
 import { PdfError } from "./store";
 
@@ -16,7 +17,14 @@ interface MatchReply {
 
 export interface PdfMatch {
   /** Null when it looks like none of the study's papers */
-  paper: { id: string; title: string; hasPdf: boolean; excluded: boolean } | null;
+  paper: {
+    id: string;
+    title: string;
+    hasPdf: boolean;
+    /** The PDF it has is known to hold no text: a copy with text is what the paper waits for */
+    withoutText: boolean;
+    excluded: boolean;
+  } | null;
   by: MatchReply["by"];
   /** False when a person should look first */
   sure: boolean;
@@ -58,12 +66,14 @@ export async function matchPdf(studyId: string, file: Blob, name: string): Promi
   });
   const reply = await ask(file, name, papers);
   const paper = papers.find((p) => p.id === reply.paper_id);
+  const withoutText = Boolean(paper?.hasPdf) && (await papersWithoutText(studyId)).has(paper!.id);
   return {
     paper: paper
       ? {
           id: paper.id,
           title: paper.title,
           hasPdf: paper.hasPdf,
+          withoutText,
           excluded: isExcluded(paper),
         }
       : null,

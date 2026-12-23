@@ -20,7 +20,7 @@ const OUTCOME = {
  * For one that is included already, the PDF is only kept, for the classification.
  *
  * Also for a paper whose stored PDF holds no text (`withoutText`: a scan, a locked file): a
- * copy with text takes its place.
+ * copy with text takes its place. Until then no model is asked about the paper's full text.
  */
 export function PdfUploadCard({
   studyId,
@@ -99,7 +99,9 @@ export function PdfUploadCard({
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
           {withoutText
-            ? `${withoutText} The search, the screening on the full text and the classification read the text of a PDF, so a copy with text is worth having: upload it here, and it takes the place of this one.`
+            ? screens
+              ? `${withoutText} No model is asked about a file without text, so the paper waits for its full-text screening. Upload a copy with text here: it takes the place of this one, and the paper is screened on it. Or read the paper and decide yourself.`
+              : `${withoutText} The classification and the search read the text of a PDF, so a copy with text is worth having: upload it here, and it takes the place of this one.`
             : included
               ? "The paper is included without it. With its PDF, the classification can read on where the abstract says too little."
               : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}{" "}

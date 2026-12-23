@@ -51,7 +51,7 @@ Response includes `active_provider`, `model`, and `available_providers` without 
 
 - `POST /api/import/parse`: reads a database export and returns its records
 - `POST /api/import/process-batch-stream`: screens titles and abstracts, with progress as it goes
-- `POST /api/analyze-inclusion/file` and `/text`: the criteria against a paper's full text
+- `POST /api/analyze-inclusion/file` and `/text`: the criteria against a paper's full text. A PDF without text (a scan, a locked or damaged file) is answered with 422 and `{"code": "no_text", "reason": ...}` before any model is asked
 - `POST /api/classify/file` and `/text`: a paper's place on the facets of a scheme
 - `POST /api/coding/suggest`: categories and places for the concepts of an open facet
 - `POST /api/rq-answers`: drafts of answers to the research questions from the counts given, each number checked against them

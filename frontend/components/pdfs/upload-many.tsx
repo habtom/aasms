@@ -86,7 +86,7 @@ export function UploadMany({ studyId, missing }: { studyId: string; missing: Mis
                 take:
                   match.sure &&
                   !!paper &&
-                  !paper.hasPdf &&
+                  (!paper.hasPdf || paper.withoutText) &&
                   !paper.excluded &&
                   !all.some((other) => other.take && other.paper?.id === paper.id),
               }
@@ -265,7 +265,11 @@ function UploadRow({
     paper && !row.take && rival && "Another of these files is taken for this paper.",
     !byHand && match?.note,
     !byHand && match?.paper?.excluded && "This paper is excluded.",
-    !byHand && match?.paper?.hasPdf && "It has a PDF already, which this one would replace.",
+    !byHand &&
+      match?.paper?.hasPdf &&
+      (match.paper.withoutText
+        ? "The PDF that is stored holds no text: this one takes its place."
+        : "It has a PDF already, which this one would replace."),
   ].filter(Boolean);
   return (
     <li className="flex items-start gap-3 px-3 py-2" data-testid="uploaded-pdf">

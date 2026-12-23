@@ -8,6 +8,7 @@ import {
   needsPdf,
   needsReview,
   readyForFullText,
+  waitsWithoutText,
   statusWords,
   type GroupedSource,
 } from "./source-groups";
@@ -40,6 +41,25 @@ describe("source groups", () => {
     expect(readyForFullText({ ...kept, storagePath: null, hasPdf: false })).toBe(false);
     expect(readyForFullText({ ...kept, finalDecision: "INCLUDE" })).toBe(false);
     expect(readyForFullText({ ...kept, status: "NEEDS_REVIEW" })).toBe(false);
+  });
+
+  it("keeps a paper whose stored file holds no text waiting, and names it", () => {
+    const kept = {
+      status: "PENDING",
+      needsPdf: false,
+      storagePath: "study/paper.pdf",
+      hasPdf: true,
+    };
+    // A scan is nothing to screen: no model is asked about it
+    const scan = { ...kept, withoutText: true };
+    expect(readyForFullText(scan)).toBe(false);
+    expect(waitsWithoutText(scan)).toBe(true);
+    expect(waitsWithoutText(kept)).toBe(false);
+    expect(waitsWithoutText({ ...kept, withoutText: false })).toBe(false);
+    // Only while it waits for its full text: a person may have read the scan and decided
+    expect(waitsWithoutText({ ...scan, finalDecision: "INCLUDE" })).toBe(false);
+    expect(waitsWithoutText({ ...scan, status: "INCLUDED" })).toBe(false);
+    expect(waitsWithoutText({ ...scan, status: "EXCLUDED" })).toBe(false);
   });
 
   it("follows a person's decision whatever the status says", () => {

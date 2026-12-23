@@ -109,7 +109,7 @@ describe("GET /api/studies/[id]/sources/[sourceId]", () => {
     mockPrisma.source.findFirst.mockResolvedValue({ ...stored, text: scan });
     expect((await get()).text).toEqual({
       pages: 12,
-      problem: "The PDF is a scan: its pages are pictures, without text that could be searched.",
+      problem: "The PDF is a scan: its pages are pictures, and the tool reads only text.",
       incomplete: null,
     });
     mockPrisma.source.findFirst.mockResolvedValue({ ...stored, text: { ...scan, problem: null } });

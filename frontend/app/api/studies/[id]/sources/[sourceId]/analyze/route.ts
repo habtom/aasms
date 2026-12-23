@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { failure } from "@/lib/api-utils/failure";
+import { FileWithoutText } from "@/lib/api-utils/source-preparation";
 import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { screenOneFullText } from "@/lib/services/screening/full-text";
 import { screenTitleAndAbstract } from "@/lib/services/screening/screen-one";
+import { problemInWords } from "@/lib/services/texts/problem";
 import { hasText } from "@/lib/source-groups";
 
 /**
  * Screens a paper that was added by hand, once its metadata are settled: on its text
- * when that is there, otherwise on title and abstract, like an imported paper.
+ * when that is there, otherwise on title and abstract, like an imported paper. A stored
+ * file without text (a scan) is no text: the paper is then screened on title and abstract.
  */
 export async function POST(
   request: NextRequest,
@@ -31,9 +34,23 @@ export async function POST(
         { status: 400 },
       );
     }
-    const outcome = hasText(source)
-      ? await screenOneFullText(source, startedBy)
-      : await screenTitleAndAbstract(source, startedBy);
+    let outcome;
+    try {
+      outcome = hasText(source)
+        ? await screenOneFullText(source, startedBy)
+        : await screenTitleAndAbstract(source, startedBy);
+    } catch (error) {
+      if (!(error instanceof FileWithoutText)) throw error;
+      if (!source.abstract) {
+        return NextResponse.json(
+          {
+            error: `The paper has no abstract, and its stored file holds no text to screen. ${problemInWords(error.reason)}`,
+          },
+          { status: 400 },
+        );
+      }
+      outcome = await screenTitleAndAbstract(source, startedBy);
+    }
     const analysis = await prisma.sourceAnalysis.findUnique({ where: { sourceId } });
     return NextResponse.json({ data: analysis, outcome });
   } catch (error) {

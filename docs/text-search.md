@@ -59,7 +59,7 @@ Under the box the page says what the search can see:
 - **"The search reads the text of 412 papers"**: their PDF or page is read.
 - **"30 papers have no PDF or page stored"**: only their record is searched. For a paper that was kept, [get its PDF](pdfs.md).
 - **"12 texts are still being read"**, or "are not read yet": the search does not see them yet. A PDF that came in while the page was open is read with "Read them now".
-- **"3 stored files hold no text that could be searched"**: click it for the papers and the reasons. A scan has pictures of pages instead of text; a PDF can be locked with a password, or damaged. The page of such a paper then says "Its PDF holds no text" and takes a copy with text in its place. A paper that still waits for the screening on its full text is screened on the new PDF at once, as with every upload. "Read these files again" tries the same files once more, after a file was put back, for example.
+- **"3 stored files hold no text that could be searched"**: click it for the papers and the reasons. A scan has pictures of pages instead of text; a PDF can be locked with a password, or damaged. The page of such a paper then says "Its PDF holds no text" and takes a copy with text in its place. Until then the full-text screening asks no model about the paper; one that still waits for it is screened on the new PDF at once, as with every upload. "Read these files again" tries the same files once more, after a file was put back, for example.
 - **"1 file is longer than the search keeps"**: of a file with more than 5,000 pages or 20 million characters, the beginning is read.
 
 A PDF that takes the place of another one is read the next time the search is switched on. Until then the search still sees the text of the file before.

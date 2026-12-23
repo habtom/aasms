@@ -156,7 +156,7 @@ These are the end-to-end workflows that the E2E tests verify:
 3. **Screening**: View source → trigger AI analysis → see recommendation → override decision
 4. **Calibration**: Write criteria → import and screen a pilot file → compare with a person → note why they differ → change the criteria, screen again, compare the runs → two reviewers read the papers, are compared, and a decision rule is applied
 5. **Full text**: Keep a paper with its PDF → screen the full texts → leave the page → the paper is included
-6. **PDFs**: Look for free copies → the others by library → several saved PDFs uploaded at once → the full texts can be screened; the PDF of another paper is asked about; the Chrome extension attaches PDFs at pages built like those of IEEE and ACM
+6. **PDFs**: Look for free copies → the others by library → several saved PDFs uploaded at once → the full texts can be screened → a scan among them is not judged, is named, and gives way to a copy with text; the PDF of another paper is asked about; the Chrome extension attaches PDFs at pages built like those of IEEE and ACM
 7. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
 8. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
 9. **Analysis**: Every tab before there are papers → the flow diagram follows a paper excluded on its full text → the map, the papers behind a bubble, figure and table saved → answers drafted, an unknown number marked → all tables as LaTeX with their references

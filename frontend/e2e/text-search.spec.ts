@@ -149,7 +149,7 @@ test.describe("Search in the texts", () => {
     const without = status(page).getByText("1 stored file holds no text that could be searched");
     await without.click();
     await expect(status(page)).toContainText(
-      "A Scanned Report: The PDF is a scan: its pages are pictures, without text that could be searched.",
+      "A Scanned Report: The PDF is a scan: its pages are pictures, and the tool reads only text.",
     );
     await box(page).fill("wombats");
     await expect(page.getByTestId("text-search-found")).toContainText("Found in 1 of 2 papers");

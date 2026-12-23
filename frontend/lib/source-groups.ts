@@ -11,6 +11,11 @@ export interface GroupedSource {
   finalDecision?: string | null;
   needsPdf?: boolean | null;
   hasPdf?: boolean | null;
+  /**
+   * Its stored file was read and holds no text: a scan, a locked or damaged PDF. Worked out
+   * in the server from what is kept of the paper's text (`holdsNoText`), for the lists.
+   */
+  withoutText?: boolean | null;
 }
 
 const PENDING_STATUSES = ["PENDING", "PENDING_METADATA", "EXTRACTING_METADATA"];
@@ -87,9 +92,20 @@ export function statusWords(s: GroupedSource & { screeningVerdict?: string | nul
 export const hasText = (s: { hasPdf?: boolean | null; storagePath?: string | null }) =>
   Boolean(s.storagePath) && (Boolean(s.hasPdf) || /\.(html|txt)$/i.test(s.storagePath!));
 
-/** Kept, and ready for the full-text screening. */
-export const readyForFullText = (s: GroupedSource & { storagePath?: string | null }) =>
+/** Kept, with a stored file: the full-text screening is the next step. */
+const keptWithFile = (s: GroupedSource & { storagePath?: string | null }) =>
   s.status === "PENDING" && !s.finalDecision && !s.needsPdf && hasText(s);
+
+/** Kept, and ready for the full-text screening: there is a text to read. */
+export const readyForFullText = (s: GroupedSource & { storagePath?: string | null }) =>
+  keptWithFile(s) && !s.withoutText;
+
+/**
+ * Kept, but the stored file holds no text. No model is asked about such a file: the paper
+ * waits for a copy with text, or for a person who reads it and decides.
+ */
+export const waitsWithoutText = (s: GroupedSource & { storagePath?: string | null }) =>
+  keptWithFile(s) && Boolean(s.withoutText);
 
 /** Passed title and abstract, but there is no text to read: its PDF has to be found. */
 export const missesPdf = (s: GroupedSource & { storagePath?: string | null }) =>

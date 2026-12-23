@@ -91,6 +91,13 @@ export async function downloadFile(objectPath: string): Promise<Buffer> {
   });
 }
 
+/**
+ * Whether a failed download means that the store does not hold the file (any more), as a
+ * folder and as S3 say it. Any other error is one of the store: it may pass.
+ */
+export const isMissingFile = (error: unknown) =>
+  ["ENOENT", "NoSuchKey", "NotFound"].includes((error as { code?: string } | null)?.code ?? "");
+
 /** A stream of the file's bytes, for files too large to hold in memory at once. */
 export async function openFileStream(objectPath: string): Promise<Readable> {
   if (s3Selected()) return s3().getObject(BUCKET_NAME, objectPath);

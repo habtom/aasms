@@ -86,6 +86,31 @@ export default function PdfsPage() {
                     </span>
                   </p>
                 )}
+                {data.withoutText.length > 0 && (
+                  <div
+                    data-testid="pdfs-without-text"
+                    className="max-w-3xl rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                  >
+                    <p>
+                      {data.withoutText.length === 1
+                        ? "1 stored PDF holds no text. No model is asked about it: the paper waits for a copy with text, which you can upload below, or for your decision on its page."
+                        : `${data.withoutText.length} stored PDFs hold no text. No model is asked about them: the papers wait for copies with text, which you can upload below, or for your decision on their pages.`}
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {data.withoutText.map((paper) => (
+                        <li key={paper.id}>
+                          <Link
+                            href={`/studies/${studyId}/sources/${paper.id}`}
+                            className="underline underline-offset-2"
+                          >
+                            {paper.title}
+                          </Link>
+                          : {paper.why}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
             <LiveRuns studyId={studyId} kinds={["pdfs"]} />

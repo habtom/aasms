@@ -92,6 +92,11 @@ export interface Source {
   hasPdf?: boolean;
   needsPdf?: boolean;
   /**
+   * Its stored file was read and holds no text (a scan, a locked PDF): no model is asked
+   * about it, and the paper waits for a copy with text or for a person. In the lists.
+   */
+  withoutText?: boolean;
+  /**
    * What the search in the texts keeps of the stored PDF or page, once it was read; with
    * `problem` there is no text in the file: a scan, a locked PDF. Only on a paper's own page.
    */

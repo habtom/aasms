@@ -427,6 +427,22 @@ export default function SourcesPage() {
                   </Button>
                 </NextStep>
               )}
+              {tab === "pending" && counts.without_text > 0 && (
+                <NextStep
+                  tone="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                  says={
+                    counts.without_text === 1
+                      ? "The PDF of 1 paper here holds no text. No model is asked about it: the paper waits for a copy with text, or for your decision."
+                      : `The PDFs of ${counts.without_text} papers here hold no text. No model is asked about them: the papers wait for copies with text, or for your decision.`
+                  }
+                >
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/studies/${studyId}/sources/pdfs`}>
+                      See {counts.without_text === 1 ? "it" : "them"}
+                    </Link>
+                  </Button>
+                </NextStep>
+              )}
 
               {/* Search + year range and split-vote filters */}
               <div className="flex flex-wrap gap-2 mb-4">

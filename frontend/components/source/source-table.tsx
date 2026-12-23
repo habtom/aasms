@@ -49,7 +49,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FoundIn } from "@/components/source/found-in";
 import type { FoundPaper, Passage } from "@/lib/services/texts/found";
-import { statusWords } from "@/lib/source-groups";
+import { statusWords, waitsWithoutText } from "@/lib/source-groups";
 import { needsPdfAction, pdfPlace } from "@/lib/source-pdf-actions";
 import type { Source } from "@/types/source";
 import {
@@ -302,6 +302,15 @@ export function SourceTable({
               >
                 {status}
               </Badge>
+              {waitsWithoutText(row.original) && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-400 text-amber-800 dark:text-amber-300"
+                  title="Its stored file holds no text, so no model is asked about it: the paper waits for a copy with text, or for your decision."
+                >
+                  {row.original.hasPdf ? "PDF without text" : "Page without text"}
+                </Badge>
+              )}
               {tab === "audit" && (
                 <Badge variant="outline">{auditDecisionLabel(row.original.auditDecision)}</Badge>
               )}
