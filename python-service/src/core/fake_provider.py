@@ -1,10 +1,15 @@
 """Fake LLM provider for E2E testing without real API keys."""
 
 import hashlib
+import json
 import re
 
 from src.core.llm_provider import LLMProvider
+from src.core.replies import note_reply
 from src.core.usage import record_usage
+
+# The version the made-up models say answered, as real providers name theirs
+FAKE_VERSION = "fake-1"
 
 # Criterion lines of the batched screening prompt: "I1. ...", "E2. ..."
 _CRITERION_ID_LINE = re.compile(r"^([IE]\d+)\. ", re.MULTILINE)
@@ -77,7 +82,13 @@ class FakeProvider(LLMProvider):
             raise self._should_raise
         _refuse_once(prompt or "")
         # Made-up usage, so that runs in test mode record tokens as real ones do
-        record_usage("fake", "fake", len(prompt or "") // 4, 40)
+        record_usage("fake", "fake", len(prompt or "") // 4, 40, served=FAKE_VERSION)
+        answer = self._answer(prompt, response_schema)
+        # And a reply as a model writes it, so that test mode keeps replies as real runs do
+        note_reply("fake", "fake", json.dumps(answer, ensure_ascii=False), FAKE_VERSION)
+        return answer
+
+    def _answer(self, prompt, response_schema):
         if self._responses:
             return self._responses.pop(0)
 

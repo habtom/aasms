@@ -118,3 +118,6 @@ async def test_stream_sends_the_voting_summary_with_each_result(fake_provider_fa
     assert result["voting_summary"]["split_decisions"] == 1
     votes = result["inclusion_criteria"][0]["voting_details"]["votes"]
     assert [v["decision"] for v in votes] == [True, True, False]
+    # The screening of an import sends every vote with the reply it was read from
+    assert [json.loads(v["reply"])["answer"] for v in votes] == ["yes", "yes", "no"]
+    assert {v["served"] for v in votes} == {"fake-1"}

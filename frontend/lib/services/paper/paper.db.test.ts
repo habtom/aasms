@@ -480,6 +480,39 @@ describe.skipIf(!url)("what a study reports", () => {
         config: { promptFingerprint: "old111" },
       },
     });
+    // A vote with the reply it was read from, and one from before replies were kept
+    const voted = await prisma.sourceAnalysis.findFirstOrThrow({
+      where: { sourceId: ids.Alpha },
+    });
+    const vote = {
+      analysisId: voted.id,
+      criterionType: "INCLUSION" as const,
+      criterionIndex: 0,
+      criterionText: "I1: Plans",
+      stage: "SCREENING" as const,
+      decision: true,
+      confidence: 0.9,
+      quote: "we plan long tasks",
+    };
+    const reply = '{"quote": "we plan long tasks", "answer": "yes", "confidence": 0.9}';
+    await prisma.analysisVote.createMany({
+      data: [
+        {
+          ...vote,
+          provider: "openai",
+          model: "gpt-x",
+          served: "gpt-x-2026-11-20",
+          reply,
+          createdAt: new Date("2026-12-23T10:00:00Z"),
+        },
+        {
+          ...vote,
+          provider: "claude",
+          model: "claude-x",
+          createdAt: new Date("2026-12-23T10:00:01Z"),
+        },
+      ],
+    });
     vi.stubGlobal("fetch", async () => Response.json({ steps: PROMPTS }));
     const files = await unpacked();
 
@@ -521,6 +554,14 @@ describe.skipIf(!url)("what a study reports", () => {
       quote: "we plan long tasks",
       quote_found: "yes",
     });
+    // What a model wrote is there as it came, beside what was read from it
+    expect(
+      rowsOf(files["votes.csv"]).map((v) => [v.model, v.answered_by, v.vote, v.reply]),
+    ).toEqual([
+      ["gpt-x", "gpt-x-2026-11-20", "yes", reply],
+      ["claude-x", "", "yes", ""],
+    ]);
+    expect(readme).toContain("| reply | The reply as the model wrote it");
     // One key for a paper, in every file
     const known = new Set(
       [...files["references.bib"].matchAll(/@\w+\{([^,]+),/g)].map((m) => m[1]),
@@ -555,6 +596,7 @@ describe.skipIf(!url)("what a study reports", () => {
     expect(without.status).toBe(502);
     expect((await without.json()).error).toContain("would lack the prompts");
     await prisma.screeningRun.deleteMany({ where: { studyId } });
+    await prisma.analysisVote.deleteMany({ where: { analysisId: voted.id } });
   });
 
   it("drafts the answers from the counts, and says when they are outdated", async () => {

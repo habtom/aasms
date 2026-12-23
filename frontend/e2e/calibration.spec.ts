@@ -65,6 +65,28 @@ test.describe.serial("Calibration", () => {
     await expect(page.getByText("A planner that repairs its own plans")).toBeVisible();
   });
 
+  test("keeps what each model wrote, beside the vote that was read from it", async ({ page }) => {
+    await page.goto(`${study}/sources`);
+    await page.getByText("A planner that repairs its own plans").click();
+    await expect(page.getByTestId("plain-verdict")).toBeVisible();
+    await page.getByRole("button", { name: "Show Criteria Details" }).click();
+    await page.getByText('an agent that "plans" tasks').first().click();
+    await page.getByRole("button", { name: "The reply as it came" }).first().click();
+    const reply = page.getByTestId("reply-as-it-came").first();
+    await expect(reply).toContainText('"answer": "yes"');
+    expect(JSON.parse((await reply.textContent()) ?? "")).toMatchObject({ answer: "yes" });
+
+    // And in the file of the votes: four papers, one criterion, three models
+    const votes = await (await page.request.get(`/api${study}/sources/export/votes`)).text();
+    const [head, ...rows] = votes
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n");
+    expect(head.endsWith('"answered_by","reply"')).toBe(true);
+    expect(rows).toHaveLength(12);
+    for (const row of rows) expect(row).toContain('""answer"": ""yes""');
+  });
+
   test("compares the screening with a person", async ({ page }) => {
     await page.goto(`${study}/screening`);
     await page.getByLabel("Decisions (CSV)").setInputFiles(fixture("pilot-decisions.csv"));

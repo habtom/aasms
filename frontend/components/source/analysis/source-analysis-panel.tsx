@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Save, X as XIcon, Edit } from "lucide-react";
 import { InclusionExclusionView } from "./inclusion-exclusion-view";
+import { VotedPaper } from "./reply-as-it-came";
 import { InclusionExclusionEditor } from "./inclusion-exclusion-editor";
 import { AnalysisData, CriterionEval } from "./types";
 import { sendJson } from "@/lib/client";
@@ -153,21 +154,23 @@ export function SourceAnalysisPanel({
             loading={loadingInclusion}
           />
         ) : (
-          <InclusionExclusionView
-            analysis={{
-              inclusionCriteria,
-              exclusionCriteria,
-              inclusionRecommendation,
-              inclusionReasoning,
-              exclusionReasoning,
-              confidenceScore,
-              relevanceScore,
-              qualityNotes,
-              votingEnabled: initialAnalysis.votingEnabled,
-              votingSummary: initialAnalysis.votingSummary,
-            }}
-            loading={loadingInclusion}
-          />
+          <VotedPaper.Provider value={{ studyId, sourceId }}>
+            <InclusionExclusionView
+              analysis={{
+                inclusionCriteria,
+                exclusionCriteria,
+                inclusionRecommendation,
+                inclusionReasoning,
+                exclusionReasoning,
+                confidenceScore,
+                relevanceScore,
+                qualityNotes,
+                votingEnabled: initialAnalysis.votingEnabled,
+                votingSummary: initialAnalysis.votingSummary,
+              }}
+              loading={loadingInclusion}
+            />
+          </VotedPaper.Provider>
         )}
       </Card>
 

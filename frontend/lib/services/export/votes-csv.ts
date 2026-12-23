@@ -40,6 +40,10 @@ export interface PaperVotes {
       runId?: string | null;
       /** A later run of the same stage voted again on the paper */
       superseded?: boolean;
+      /** The model version the provider says answered */
+      served?: string | null;
+      /** The reply as the model wrote it */
+      reply?: string | null;
     }[];
   } | null;
 }
@@ -76,6 +80,8 @@ export const VOTES_CSV_HEADER = [
   "voted_at",
   "run_id",
   "superseded",
+  "answered_by",
+  "reply",
 ];
 
 /**
@@ -83,6 +89,9 @@ export const VOTES_CSV_HEADER = [
  * be computed from the file. vote is "yes" (criterion met), "no", "unclear" (the text
  * leaves it open) or "failed". quote holds the words of the paper the vote rests on;
  * quote_found is "no" when these words are not in the text the model was given.
+ * reply is the reply as the model wrote it, which the other vote columns were read from
+ * (empty for votes from before replies were kept); answered_by is the model version the
+ * provider named in its answer, which can be more exact than model.
  * screening_verdict is what the title and abstract screening decided; person_decision
  * is the latest status a person set on the paper. The *_by columns hold the ORCID
  * iD of the person, on a server with sign-in. The audit columns record the check
@@ -144,6 +153,8 @@ export function votesCsv(papers: PaperVotes[]): string {
         vote.createdAt.toISOString(),
         vote.runId,
         vote.superseded ? "yes" : "no",
+        vote.served,
+        vote.reply,
       ]);
     }
   }

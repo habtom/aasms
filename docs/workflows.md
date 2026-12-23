@@ -75,7 +75,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Compare the models | Each model alone against the vote and a person, the votes that failed with what the provider said, and a table for the paper | ✅ | Screening page → By model; Analysis → For the Paper |
 | Stability of the screening | A seeded sample (half passed on, half excluded) screened once more; agreement, weighted kappa, changes by criterion and by model | ✅ | Screening page → Stability check |
 | PRISMA flow diagram | Counts per stage, the excluded papers by their first exclusion reason, PNG export | ✅ | Analysis → Overview |
-| Every vote as data | One row per vote with model, quote, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
+| Every vote as data | One row per vote with model, quote, the reply of the model as it came, run, the person's decision and the exclusion check | ✅ | Sources → Export → Export Votes (CSV) |
 
 ### Phase 4: Data Extraction & Classification
 

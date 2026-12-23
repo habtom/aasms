@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { persistVotingData } from "@/lib/api-utils/analysis-persistence";
+import { persistVotingData, withoutReplies } from "@/lib/api-utils/analysis-persistence";
 import { screeningOutcome, type ScreeningResult } from "@/lib/screening-outcome";
 import { compactResult } from "@/lib/stability";
 
@@ -50,8 +50,8 @@ export function screeningAnalysisFields(result: ScreeningResult) {
     inclusionReasoning: result.reasoning,
     exclusionReasoning: outcome === "exclude" ? result.reasoning : "",
     confidenceScore: result.confidence,
-    inclusionCriteria: result.inclusion_criteria || [],
-    exclusionCriteria: result.exclusion_criteria || [],
+    inclusionCriteria: withoutReplies(result.inclusion_criteria),
+    exclusionCriteria: withoutReplies(result.exclusion_criteria),
     votingEnabled: result.voting_enabled ?? false,
     votingSummary: result.voting_summary ?? Prisma.DbNull,
   };

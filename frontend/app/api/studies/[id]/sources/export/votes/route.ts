@@ -86,6 +86,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
                 createdAt: true,
                 runId: true,
                 superseded: true,
+                served: true,
+                reply: true,
               },
             },
           },

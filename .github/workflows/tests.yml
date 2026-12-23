@@ -269,6 +269,15 @@ jobs:
           reasons = [(r["reason"]["key"], r["onAbstract"], r["onText"]) for r in stats["flow"]["reasons"]]
           assert stats["excludedSources"] == 3 and reasons == [("E1", 3, 0)], (stats["excludedSources"], reasons)
           print("Exclusion reasons:", reasons)'
+          # Every vote is on record with the reply of its model as it came: three models
+          # on one criterion for three papers, and on two criteria for three more
+          curl -fsS "$app/api/studies/$study/sources/export/votes?stage=SCREENING" | python3 -c '
+          import csv, io, json, sys
+          rows = [r for r in csv.DictReader(io.StringIO(sys.stdin.read().lstrip("\ufeff"))) if r["vote"]]
+          assert len(rows) == 27, len(rows)
+          assert all(json.loads(r["reply"])["answer"] == r["vote"] for r in rows), rows[0]
+          assert {r["answered_by"] for r in rows} == {"fake-1"}, {r["answered_by"] for r in rows}
+          print("Replies kept:", len(rows))'
           # A stability check of four papers: two kept, two excluded, screened again
           check=$(curl -fsS -X POST "$app/api/studies/$study/stability-checks" -H "Content-Type: application/json" \
             -d '{"size": 4}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')

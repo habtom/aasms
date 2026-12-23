@@ -58,6 +58,8 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **A provider that does not answer** (`python-service/src/services/provider_trouble.py`): after the retries every model call raises `ProviderTrouble`, and nothing may turn that into a failed vote or judge a paper without that model. The run stops (`lasting` trouble, or five papers in a row) and keeps the reason as `ScreeningRun.problem`. An answer that cannot be used (`UnusableReply`: declined, malformed, cut off) is a failed vote.
 
+**Replies as they came** (`python-service/src/core/replies.py`): every provider notes the text it got (`note_reply`), a vote keeps it (`AnalysisVote.reply`), and it is stored once: `withoutReplies` takes it out of the copy of the votes in the paper's analysis.
+
 **Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening, the classification and the search for PDFs run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
 
 **PDFs** (`python-service/src/services/pdf_retrieval_service.py`, `frontend/lib/services/pdfs/`): every request of the search goes through `_open`, which never contacts the sites in `BY_HAND` (ACM, IEEE, Elsevier, Wiley forbid programs), not at a redirect either, and keeps to `core/pace.py`. A PDF is stored only when `paper_match.py` finds the paper's title or DOI on its first pages, or when it is a scan without text; one that a person uploads is asked about (409 with `doubt`). What is known of a paper's PDF stands in `metadataExtension.pdfRetrieval`.

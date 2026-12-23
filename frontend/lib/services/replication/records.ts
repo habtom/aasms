@@ -331,6 +331,11 @@ async function votesFile({ id: studyId, keys }: PublishedStudy) {
     { name: "wording", about: "Its wording in this run", value: (v) => v.criterionText },
     { name: "model", about: "The model", value: (v) => v.model ?? v.provider },
     {
+      name: "answered_by",
+      about: "The version of it that the provider named in its answer, where it named one",
+      value: (v) => v.served,
+    },
+    {
       name: "vote",
       about: "yes: the paper meets the criterion; no; unclear: the text leaves it open; failed",
       value: voteAnswer,
@@ -344,6 +349,14 @@ async function votesFile({ id: studyId, keys }: PublishedStudy) {
     { name: "quote_found", about: FOUND, value: (v) => yesNo(v.quoteFound) },
     { name: "reasoning", about: "The model's reason", value: (v) => v.reasoning },
     { name: "error", about: "Why a vote failed", value: (v) => v.error },
+    {
+      name: "reply",
+      about:
+        "The reply as the model wrote it, which vote, quote and reason were read from; " +
+        "with all criteria in one call, its one reply to all of them. Empty for a model " +
+        "that sent nothing, and for votes from before replies were kept",
+      value: (v) => v.reply,
+    },
     { name: "run", about: "The run, as in runs.json", value: (v) => v.runId },
     {
       name: "superseded",

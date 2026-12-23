@@ -165,6 +165,8 @@ async def _run_inclusion_analysis(
                     confidence=v.get("confidence", 0.5),
                     reasoning=v.get("reasoning"),
                     error=v.get("error"),
+                    reply=v.get("reply"),
+                    served=v.get("served"),
                 )
                 for v in vd.get("votes", [])
             ]

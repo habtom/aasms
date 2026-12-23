@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { PYTHON_SERVICE_URL } from "@/lib/python-service";
 import { readNdjsonLines } from "@/lib/ndjson";
+import { resultForBrowser } from "@/lib/api-utils/analysis-persistence";
 import { saveScreeningResult, type ScreeningResult } from "@/lib/api-utils/screening-persistence";
 import {
   commonImportBatch,
@@ -245,7 +246,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               await countRunOutcome(run.id, "failed", usage).catch(() => {});
             }
 
-            forward(event);
+            // The replies are stored with the votes; the progress display has no use for them
+            forward(
+              event.type === "progress" && event.result
+                ? { ...event, result: resultForBrowser(event.result) }
+                : event,
+            );
           }
           if (handled < sources.length) problem ??= SERVICE_GONE;
         } catch (err) {

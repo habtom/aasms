@@ -4,6 +4,8 @@ export interface VoteDetail {
   provider: string;
   /** Model the provider was asked to use, e.g. "claude-haiku-4-5-20251001" */
   model?: string | null;
+  /** The model version the provider says answered, where it says so */
+  served?: string | null;
   /** true: yes; false: no; null: unclear, or the vote failed (then error says why) */
   decision: boolean | null;
   confidence: number;

@@ -22,6 +22,9 @@ class VoteDetail(BaseModel):
     # The words of the paper the answer rests on, and whether they are in its text
     quote: str | None = None
     quote_found: bool | None = Field(default=None, alias="quoteFound")
+    # The reply as the model wrote it, and the model version the provider says answered
+    reply: str | None = None
+    served: str | None = None
 
 
 class VotingDetails(BaseModel):

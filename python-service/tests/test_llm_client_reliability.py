@@ -16,6 +16,7 @@ import pytest
 import tenacity
 from google.genai import errors as google_errors
 
+from src.core.replies import keep_replies, last_reply
 from src.services import llm_client
 from src.services.llm_client import UnusableReply, generate_json, parse_json_reply
 from src.services.provider_trouble import ProviderTrouble
@@ -444,3 +445,56 @@ async def test_gemini_gets_a_pdf_before_the_prompt(monkeypatch):
     pdf, text = calls.call_args.kwargs["contents"]
     assert (pdf.inline_data.mime_type, pdf.inline_data.data) == ("application/pdf", b"%PDF")
     assert text == "Read it"
+
+
+# --- The reply as it came ---
+
+
+@pytest.mark.asyncio
+async def test_claude_keeps_the_text_it_wrote_and_the_version_that_wrote_it(monkeypatch):
+    _claude(monkeypatch, lambda body, n: _message("Here it is:\n```json\n" + GOOD + "\n```"))
+    with keep_replies() as kept:
+        await generate_json("claude", "c", "p", response_schema=SCHEMA)
+    assert last_reply(kept) == ("Here it is:\n```json\n" + GOOD + "\n```", "claude-x")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_was_cut_off_is_kept_beside_the_one_that_was_used(monkeypatch):
+    _claude(
+        monkeypatch,
+        lambda body, n: _message('{"reasoning": "r", "deci', "max_tokens")
+        if n == 1
+        else _message(GOOD),
+    )
+    with keep_replies() as kept:
+        await generate_json("claude", "c", "p", max_tokens=500, response_schema=SCHEMA)
+    assert [r.text for r in kept] == ['{"reasoning": "r", "deci', GOOD]
+
+
+@pytest.mark.asyncio
+async def test_openai_keeps_its_reply_and_what_it_wrote_when_it_declined(monkeypatch):
+    _openai(
+        monkeypatch,
+        lambda request: _response([{"type": "output_text", "text": GOOD, "annotations": []}]),
+    )
+    with keep_replies() as kept:
+        await generate_json("openai", "gpt-6.1-terra", "p", response_schema=SCHEMA)
+    assert last_reply(kept) == (GOOD, "gpt-6.1-terra")
+
+    _openai(
+        monkeypatch,
+        lambda request: _response([{"type": "refusal", "refusal": "I can't help with that."}]),
+    )
+    with keep_replies() as kept, pytest.raises(UnusableReply):
+        await generate_json("openai", "gpt-6.1-terra", "p", response_schema=SCHEMA)
+    assert last_reply(kept) == ("I can't help with that.", "gpt-6.1-terra")
+
+
+@pytest.mark.asyncio
+async def test_gemini_keeps_its_reply_also_one_that_is_no_json(monkeypatch):
+    answer = _reply(text="I think yes.")
+    answer.model_version = "gemini-3.8-flash-001"
+    _gemini(monkeypatch, answer, answer)
+    with keep_replies() as kept, pytest.raises(UnusableReply, match="not valid JSON"):
+        await generate_json("gemini", "gemini-3.8-flash", "p")
+    assert [(r.text, r.served) for r in kept] == [("I think yes.", "gemini-3.8-flash-001")] * 2

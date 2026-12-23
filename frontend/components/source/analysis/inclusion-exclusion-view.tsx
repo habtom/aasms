@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AnalysisData, CriterionEval, VoteDetail, VotingSummary } from "./types";
 import { EvidenceQuote } from "./evidence";
+import { ReplyAsItCame } from "./reply-as-it-came";
 import { cn } from "@/lib/utils";
 import { analysisVerdict, criterionAgreementLabel } from "@/lib/screening-outcome";
 import { plainVerdict } from "@/lib/plain-verdict";
@@ -48,6 +49,7 @@ function normalizeVotingDetails(data: any): NormalizedVotingDetails | null {
     votes: votes.map((v: any) => ({
       provider: v.provider,
       model: v.model ?? null,
+      served: v.served ?? null,
       decision: v.decision ?? null,
       confidence: v.confidence,
       reasoning: v.reasoning,
@@ -251,9 +253,11 @@ const VotingSummaryRow = ({ votingDetails, finalDecision }: VotingSummaryRowProp
 
 interface ProviderReasoningCardProps {
   vote: VoteDetail;
+  /** The criterion the vote is on */
+  at: { type: "inclusion" | "exclusion"; index: number };
 }
 
-const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
+const ProviderReasoningCard = ({ vote, at }: ProviderReasoningCardProps) => {
   const config = getProviderConfig(vote.provider);
   const isError = !!vote.error;
 
@@ -286,6 +290,9 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
         <div className="flex items-center gap-2 mb-1">
           <span className="font-semibold text-sm">{config.name}</span>
           {vote.model && <span className="text-xs text-muted-foreground">{vote.model}</span>}
+          {vote.served && vote.served !== vote.model && (
+            <span className="text-xs text-muted-foreground">answered by {vote.served}</span>
+          )}
           <AnswerBadge answer={voteAnswer(vote)} />
           {!isError && (
             <span className="text-xs text-muted-foreground">
@@ -301,6 +308,7 @@ const ProviderReasoningCard = ({ vote }: ProviderReasoningCardProps) => {
           <p className="text-sm text-muted-foreground italic">No reasoning provided</p>
         )}
         <EvidenceQuote quote={vote.quote} found={vote.quoteFound} />
+        <ReplyAsItCame vote={vote} at={at} />
       </div>
     </div>
   );
@@ -315,9 +323,12 @@ interface NormalizedCriterionEval extends CriterionEval {
 const CriterionCard = ({
   criterion,
   type,
+  index,
 }: {
   criterion: NormalizedCriterionEval;
   type: "inclusion" | "exclusion";
+  /** Its place among the criteria of its type, as the votes are stored */
+  index: number;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const hasVoting =
@@ -426,7 +437,7 @@ const CriterionCard = ({
                   LLM Assessments
                 </span>
                 {criterion.normalizedVotingDetails!.votes.map((vote, i) => (
-                  <ProviderReasoningCard key={i} vote={vote} />
+                  <ProviderReasoningCard key={i} vote={vote} at={{ type, index }} />
                 ))}
               </div>
             ) : (
@@ -700,7 +711,7 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
                 <p className="text-sm text-muted-foreground italic">No criteria defined.</p>
               )}
               {inclusionCriteria?.map((c, i) => (
-                <CriterionCard key={i} criterion={c} type="inclusion" />
+                <CriterionCard key={i} criterion={c} type="inclusion" index={i} />
               ))}
             </div>
           </div>
@@ -721,7 +732,7 @@ export function InclusionExclusionView({ analysis, loading = false }: InclusionE
                 <p className="text-sm text-muted-foreground italic">No criteria defined.</p>
               )}
               {exclusionCriteria?.map((c, i) => (
-                <CriterionCard key={i} criterion={c} type="exclusion" />
+                <CriterionCard key={i} criterion={c} type="exclusion" index={i} />
               ))}
             </div>
           </div>

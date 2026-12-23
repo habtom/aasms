@@ -217,6 +217,31 @@ describe("saveScreeningResult", () => {
     });
   });
 
+  it("stores each model's reply once: with its vote, not with the paper's analysis", async () => {
+    const votes = [
+      { provider: "claude", served: "claude-x-1", decision: true, reply: '{"answer": "yes"}' },
+      { provider: "gemini", decision: null, error: "cut off", reply: '{"quo' },
+    ];
+    await saveScreeningResult(
+      source,
+      {
+        ...result(true),
+        inclusion_criteria: [{ criterion: "IC1", decision: true, voting_details: { votes } }],
+      },
+      "run-1",
+    );
+
+    const rows = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
+    expect(rows.map((r: { reply: string }) => r.reply)).toEqual(['{"answer": "yes"}', '{"quo']);
+    expect(rows.map((r: { served: string }) => r.served)).toEqual(["claude-x-1", null]);
+    const { analysis } = mockPrisma.source.update.mock.calls[0][0].data;
+    for (const kept of [analysis.upsert.update, analysis.upsert.create]) {
+      expect(JSON.stringify(kept.inclusionCriteria)).not.toContain("reply");
+      // The version that answered is small, and the paper's page shows it
+      expect(kept.inclusionCriteria[0].voting_details.votes[0].served).toBe("claude-x-1");
+    }
+  });
+
   it("clears the vote summary for a single-model screening", async () => {
     await saveScreeningResult(source, result(true));
 

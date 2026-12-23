@@ -127,12 +127,37 @@ describe("votesCsv", () => {
     expect(column("person_decided_at")).toBe("2026-12-21T09:30:00.000Z");
   });
 
+  it("gives each vote's reply as the model wrote it, and the version that answered", () => {
+    const reply = '{"quote": "a planner", "answer": "yes"}';
+    const rows = parse(
+      votesCsv([
+        paper([
+          vote("openai", { served: "gpt-6.1-terra-2026-11-20", reply: "yes, it fits" }),
+          vote("claude"),
+        ]),
+      ]),
+    );
+    const [answeredBy, replyColumn] = ["answered_by", "reply"].map((c) => rows[0].indexOf(c));
+    expect([answeredBy, replyColumn]).toEqual([rows[0].length - 2, rows[0].length - 1]);
+    expect([rows[1][answeredBy], rows[1][replyColumn]]).toEqual([
+      "gpt-6.1-terra-2026-11-20",
+      "yes, it fits",
+    ]);
+    // A vote from before replies were kept
+    expect([rows[2][answeredBy], rows[2][replyColumn]]).toEqual(["", ""]);
+    // Quotes inside a reply stay one cell
+    expect(votesCsv([paper([vote("openai", { reply })])])).toContain(
+      '"{""quote"": ""a planner"", ""answer"": ""yes""}"',
+    );
+  });
+
   it("names the run that cast each vote", () => {
     const rows = parse(
       votesCsv([paper([vote("claude", { runId: "run-7" }), vote("openai", { runId: null })])]),
     );
     const runColumn = VOTES_CSV_HEADER.indexOf("run_id");
-    expect(VOTES_CSV_HEADER.at(-1)).toBe("superseded");
+    // New columns go to the end, so the earlier ones keep their place
+    expect(VOTES_CSV_HEADER.slice(-4)).toEqual(["run_id", "superseded", "answered_by", "reply"]);
     expect(rows[1][runColumn]).toBe("run-7");
     expect(rows[2][runColumn]).toBe("");
   });

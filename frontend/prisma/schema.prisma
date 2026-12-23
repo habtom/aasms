@@ -529,12 +529,14 @@ model AnalysisVote {
   criterionText   String         // The criterion text being evaluated
   provider        String         // "openai", "claude", "gemini"
   model           String?        // Model the provider was asked to use, e.g. "claude-haiku-4-5-20251001"
+  served          String?        // The model version the provider says answered, where it says so
   decision        Boolean?       // true: yes; false: no; null: unclear, or the vote failed
   confidence      Float          // Confidence score (0-1)
   quote           String?        // The words of the paper the answer rests on
   quoteFound      Boolean?       // Whether those words are in the text the model was given
   reasoning       String?        // Reasoning for the decision
   error           String?        // Error message if the vote failed
+  reply           String?        // The reply as the model wrote it, which all of this was read from
   stage           AnalysisStage  @default(FULL_TEXT)
   runId           String?        // The screening run that cast this vote
   superseded      Boolean        @default(false) // A later run of the same stage voted again

@@ -11,6 +11,8 @@ import {
   inclusionOutcome,
   normalizeInclusionResult,
   persistVotingData,
+  resultForBrowser,
+  withoutReplies,
 } from "./analysis-persistence";
 
 const criteria = [
@@ -103,6 +105,70 @@ describe("persistVotingData", () => {
       "claude-haiku-4-5-20251001",
       null,
     ]);
+  });
+
+  it("keeps the reply of each vote as it came, and the version that wrote it", async () => {
+    const votes = [
+      {
+        provider: "openai",
+        model: "gpt-6.1-terra",
+        served: "gpt-6.1-terra-2026-11-20",
+        decision: true,
+        confidence: 0.8,
+        reply: '{"quote": "a planner", "answer": "yes", "explanation": "fits", "confidence": 0.8}',
+      },
+      // Cut off: no vote could be read, but what the model wrote is kept
+      { provider: "gemini", decision: null, confidence: 0, error: "cut off", reply: '{"quo' },
+      // No reply at all, and a version the provider did not name
+      { provider: "claude", decision: null, confidence: 0, error: "timeout", reply: null },
+    ];
+    await persistVotingData("analysis-1", [{ criterion: "IC1", voting_details: { votes } }], []);
+
+    const rows = mockPrisma.analysisVote.createMany.mock.calls[0][0].data;
+    expect(rows.map((r: { reply: string | null }) => r.reply)).toEqual([
+      '{"quote": "a planner", "answer": "yes", "explanation": "fits", "confidence": 0.8}',
+      '{"quo',
+      null,
+    ]);
+    expect(rows.map((r: { served: string | null }) => r.served)).toEqual([
+      "gpt-6.1-terra-2026-11-20",
+      null,
+      null,
+    ]);
+  });
+});
+
+describe("the copy of the votes that stays with the analysis", () => {
+  const vote = { provider: "a", decision: true, served: "a-1", reply: '{"answer": "yes"}' };
+
+  it("has no replies, in either spelling, and nothing else is lost", () => {
+    const criteria = [
+      { criterion: "IC1", voting_details: { votes: [vote, vote], vote_count: 2 } },
+      { criterion: "IC2", votingDetails: { votes: [vote], voteCount: 1 } },
+      // One model alone: no votes, and nothing to take out
+      { criterion: "IC3", reasoning: "fits", quote: "a planner" },
+    ];
+    const kept = { provider: "a", decision: true, served: "a-1" };
+    expect(withoutReplies(criteria)).toEqual([
+      { criterion: "IC1", voting_details: { votes: [kept, kept], vote_count: 2 } },
+      { criterion: "IC2", votingDetails: { votes: [kept], voteCount: 1 } },
+      { criterion: "IC3", reasoning: "fits", quote: "a planner" },
+    ]);
+    // What came from the service is not changed: its replies are still to be stored
+    expect(criteria[0].voting_details?.votes[0].reply).toBe('{"answer": "yes"}');
+    expect(withoutReplies(undefined)).toEqual([]);
+  });
+
+  it("goes to the browser without them while a run goes on", () => {
+    const result = {
+      is_relevant: true,
+      confidence: 0.9,
+      inclusion_criteria: [{ criterion: "IC1", voting_details: { votes: [vote] } }],
+      exclusion_criteria: [],
+    };
+    const sent = resultForBrowser(result);
+    expect(JSON.stringify(sent)).not.toContain("reply");
+    expect(sent).toMatchObject({ is_relevant: true, confidence: 0.9, exclusion_criteria: [] });
   });
 });
 

@@ -37,6 +37,7 @@ from src.core.rate_limiter import (
     note_written,
     observe_limits,
 )
+from src.core.replies import note_reply
 from src.core.usage import record_usage
 from src.services.provider_trouble import kind_of, told_to_wait, trouble_of
 
@@ -474,6 +475,7 @@ async def _generate_json_claude(
     # is the answer
     texts = [text for block in msg.content or [] if (text := getattr(block, "text", None))]
     reply = texts[-1] if texts else ""
+    note_reply("claude", model_name, reply, getattr(msg, "model", None))
     logger.info(f"raw_llm_response_preview: {reply[:500]}...")
     stop_reason = getattr(msg, "stop_reason", None)
     if stop_reason == "max_tokens":
@@ -545,6 +547,9 @@ async def _generate_json_openai(
         served=getattr(resp, "model", None),
     )
 
+    # Kept before it is judged: a reply that was cut off or is no JSON is a reply too
+    note_reply("openai", model_name, getattr(resp, "output_text", ""), getattr(resp, "model", None))
+
     if getattr(resp, "error", None):
         raise UnusableReply(f"OpenAI reported an error: {resp.error}")
     details = getattr(resp, "incomplete_details", None)
@@ -556,6 +561,10 @@ async def _generate_json_openai(
     for item in getattr(resp, "output", None) or []:
         for part in getattr(item, "content", None) or []:
             if getattr(part, "type", None) == "refusal":
+                # What the model wrote in place of an answer is its reply
+                note_reply(
+                    "openai", model_name, getattr(part, "refusal", ""), getattr(resp, "model", None)
+                )
                 said = str(getattr(part, "refusal", ""))[:200]
                 raise UnusableReply(f"the model declined to answer: {said}", declined=True)
 
@@ -653,6 +662,7 @@ async def _generate_json_gemini(
         timeout * 1.1,
     )
     text = getattr(response, "text", None) or ""
+    note_reply("gemini", model_name, text, getattr(response, "model_version", None))
     usage = getattr(response, "usage_metadata", None)
     # Thinking tokens are billed as output but reported apart from the reply
     thoughts = getattr(usage, "thoughts_token_count", None) or 0

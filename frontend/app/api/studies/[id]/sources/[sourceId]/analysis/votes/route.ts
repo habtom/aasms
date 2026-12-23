@@ -6,7 +6,8 @@ import { voteAnswer } from "@/lib/votes";
  * GET /api/studies/[id]/sources/[sourceId]/analysis/votes
  *
  * Every model's vote on every criterion of one paper, of the title and abstract
- * screening and of the full-text analysis (see stage), with the words it rests on.
+ * screening and of the full-text analysis (see stage), with the words it rests on and
+ * the reply of the model as it came.
  */
 export async function GET(
   request: NextRequest,
@@ -56,12 +57,16 @@ export async function GET(
           criterionText: vote.criterionText,
           provider: vote.provider,
           model: vote.model,
+          // The model version the provider says answered, where it says so
+          served: vote.served,
           answer: voteAnswer(vote),
           confidence: vote.confidence,
           quote: vote.quote,
           quoteFound: vote.quoteFound,
           reasoning: vote.reasoning,
           error: vote.error,
+          // The reply as the model wrote it, which the fields above were read from
+          reply: vote.reply,
           runId: vote.runId,
           createdAt: vote.createdAt,
         })),

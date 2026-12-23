@@ -3,6 +3,41 @@ import { prisma } from "@/lib/db";
 import { analysisVerdict, type ScreeningOutcome } from "@/lib/screening-outcome";
 
 /**
+ * The criteria of a screening result as they are kept with the paper's analysis: without the
+ * replies of the models. A reply is stored once, with its vote (`AnalysisVote.reply`); the
+ * analysis is read for many papers at once, and its copy of the votes stays small.
+ */
+export function withoutReplies(criteria: any[] | null | undefined): any[] {
+  return (criteria ?? []).map((criterion: any) => {
+    const key = criterion?.votingDetails ? "votingDetails" : "voting_details";
+    const details = criterion?.[key];
+    if (!Array.isArray(details?.votes)) return criterion;
+    return {
+      ...criterion,
+      [key]: {
+        ...details,
+        votes: details.votes.map((vote: any) => {
+          const kept = { ...vote };
+          delete kept.reply;
+          return kept;
+        }),
+      },
+    };
+  });
+}
+
+/** A screening result as the browser gets it while a run goes on: without the replies. */
+export function resultForBrowser<
+  T extends { inclusion_criteria?: unknown[]; exclusion_criteria?: unknown[] },
+>(result: T): T {
+  return {
+    ...result,
+    inclusion_criteria: withoutReplies(result.inclusion_criteria),
+    exclusion_criteria: withoutReplies(result.exclusion_criteria),
+  };
+}
+
+/**
  * Normalize a single criterion from the Python service response,
  * handling both camelCase and snake_case field names.
  */
@@ -74,8 +109,8 @@ export async function persistInclusionAnalysis(
     confidenceScore: parseFloat(analysisResult.confidence || 0),
     relevanceScore: normalized.relevanceScore,
     qualityNotes: normalized.qualityNotes,
-    inclusionCriteria: normalized.inclusionCriteria,
-    exclusionCriteria: normalized.exclusionCriteria,
+    inclusionCriteria: withoutReplies(normalized.inclusionCriteria),
+    exclusionCriteria: withoutReplies(normalized.exclusionCriteria),
     votingEnabled: normalized.votingEnabled,
     votingSummary: normalized.votingSummary,
   };
@@ -92,7 +127,8 @@ export async function persistInclusionAnalysis(
  *
  * Votes are kept per stage and never deleted: when a stage is run again, its earlier
  * votes are marked as superseded and the new ones count. The votes of the title and
- * abstract screening and of the full-text analysis do not touch each other.
+ * abstract screening and of the full-text analysis do not touch each other. Each vote
+ * keeps the reply of the model as it came, and the model version that wrote it.
  */
 export async function persistVotingData(
   analysisId: string,
@@ -120,12 +156,15 @@ export async function persistVotingData(
             criterionText: criterion.criterion,
             provider: vote.provider,
             model: vote.model || null,
+            served: vote.served || null,
             decision: vote.error ? null : (vote.decision ?? null),
             confidence: vote.confidence,
             quote: vote.quote || null,
             quoteFound: vote.quoteFound ?? vote.quote_found ?? null,
             reasoning: vote.reasoning || null,
             error: vote.error || null,
+            // As the model wrote it, also where no vote could be read from it
+            reply: typeof vote.reply === "string" && vote.reply ? vote.reply : null,
             stage,
             runId,
           });

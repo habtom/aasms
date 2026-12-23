@@ -14,6 +14,7 @@ from typing import Any
 from src.core.concurrency import together
 from src.core.llm_provider import LLMProvider
 from src.core.prompts import build_all_criteria_prompt
+from src.core.replies import keep_replies, last_reply
 from src.services.provider_trouble import ProviderTrouble
 from src.services.screening_answers import (
     ALL_ANSWERS_SCHEMA,
@@ -55,9 +56,21 @@ class VoteResult:
     # The words of the paper the answer rests on, and whether they are in its text
     quote: str = ""
     quote_found: bool | None = None
+    # The reply as the model wrote it, which all of the above was read from; with all
+    # criteria in one call, the one reply to all of them. None when no reply came
+    reply: str | None = None
+    # The model version the provider says answered, when it says so
+    served: str | None = None
 
     @classmethod
-    def from_answer(cls, provider: str, model: str | None, answer: Answer) -> "VoteResult":
+    def from_answer(
+        cls,
+        provider: str,
+        model: str | None,
+        answer: Answer,
+        reply: str | None = None,
+        served: str | None = None,
+    ) -> "VoteResult":
         return cls(
             provider=provider,
             decision=answer.decision,
@@ -67,6 +80,8 @@ class VoteResult:
             model=model,
             quote=answer.quote,
             quote_found=answer.quote_found,
+            reply=reply,
+            served=served,
         )
 
     @property
@@ -85,6 +100,8 @@ class VoteResult:
             "error": self.error,
             "quote": self.quote,
             "quote_found": self.quote_found,
+            "reply": self.reply,
+            "served": self.served,
         }
 
 
@@ -271,9 +288,9 @@ class MultiLLMVotingService:
         for criterion_id, criterion in zip(criterion_ids, criteria, strict=True):
             votes = [
                 self._vote_from_evaluation(
-                    name, evaluations.get(criterion_id), error, model, source_content
+                    name, evaluations.get(criterion_id), error, model, source_content, came
                 )
-                for name, model, (evaluations, error) in zip(
+                for name, model, (evaluations, error, came) in zip(
                     self.provider_names, self.provider_models, replies, strict=True
                 )
             ]
@@ -290,31 +307,34 @@ class MultiLLMVotingService:
         response_schema: dict[str, Any],
         max_tokens: int,
         criterion_ids: list[str],
-    ) -> tuple[dict[str, dict[str, Any]], str | None]:
+    ) -> tuple[dict[str, dict[str, Any]], str | None, tuple[str | None, str | None]]:
         """Call one provider for all criteria; return its evaluations keyed by criterion id.
 
         An unusable reply, or one without an "evaluations" list, returns an error message
         instead, which becomes a failed vote on every criterion for this provider. A
-        provider that does not answer at all raises ProviderTrouble.
+        provider that does not answer at all raises ProviderTrouble. The third part is
+        the reply as it came, and the model version that wrote it.
         """
-        try:
-            result = await provider.generate_structured_output(
-                prompt=prompt,
-                response_schema=response_schema,
-                max_tokens=max_tokens,
-            )
-        except ProviderTrouble:
-            raise
-        except Exception as e:
-            logger.error(f"Batch vote failed for {provider_name}: {e}")
-            return {}, str(e)
+        with keep_replies() as kept:
+            try:
+                result = await provider.generate_structured_output(
+                    prompt=prompt,
+                    response_schema=response_schema,
+                    max_tokens=max_tokens,
+                )
+            except ProviderTrouble:
+                raise
+            except Exception as e:
+                logger.error(f"Batch vote failed for {provider_name}: {e}")
+                return {}, str(e), last_reply(kept)
+        came = last_reply(kept)
 
         evaluations = result.get("evaluations") if isinstance(result, dict) else None
         if not isinstance(evaluations, list):
             message = f"malformed structured output, no 'evaluations' list: {str(result)[:200]}"
             logger.error(f"Batch vote failed for {provider_name}: {message}")
-            return {}, message
-        return self._index_evaluations(evaluations, criterion_ids), None
+            return {}, message, came
+        return self._index_evaluations(evaluations, criterion_ids), None, came
 
     @staticmethod
     def _index_evaluations(
@@ -349,11 +369,12 @@ class MultiLLMVotingService:
         error: str | None,
         model: str | None = None,
         source_content: dict[str, Any] | None = None,
+        came: tuple[str | None, str | None] = (None, None),
     ) -> VoteResult:
         """Turn one provider's evaluation of one criterion into a vote.
 
         Same rules as _get_single_vote: an evaluation without a usable answer is a failed
-        vote, never a silent "no".
+        vote, never a silent "no". `came` is the provider's one reply to all criteria.
         """
         if error is None and evaluation is None:
             error = "no evaluation for this criterion in the reply"
@@ -362,7 +383,7 @@ class MultiLLMVotingService:
             if error is not None
             else read_answer(evaluation, source_content)
         )
-        return VoteResult.from_answer(provider_name, model, answer)
+        return VoteResult.from_answer(provider_name, model, answer, *came)
 
     def _aggregate(self, criterion: str, votes: list[VoteResult]) -> AggregatedVote:
         """Majority vote over one criterion's votes; failed votes do not count."""
@@ -453,18 +474,19 @@ class MultiLLMVotingService:
         excluded from the majority. A provider that does not answer at all raises
         ProviderTrouble: the paper is then not judged without it.
         """
-        try:
-            reply = await provider.generate_structured_output(
-                prompt=prompt, response_schema=ANSWER_SCHEMA
-            )
-            answer = read_answer(reply, source_content)
-        except ProviderTrouble:
-            raise
-        except Exception as e:
-            answer = Answer(None, error=str(e) or type(e).__name__)
+        with keep_replies() as kept:
+            try:
+                reply = await provider.generate_structured_output(
+                    prompt=prompt, response_schema=ANSWER_SCHEMA
+                )
+                answer = read_answer(reply, source_content)
+            except ProviderTrouble:
+                raise
+            except Exception as e:
+                answer = Answer(None, error=str(e) or type(e).__name__)
         if answer.error is not None:
             logger.error(f"Vote failed for {provider_name}: {answer.error}")
-        return VoteResult.from_answer(provider_name, _model_of(provider), answer)
+        return VoteResult.from_answer(provider_name, _model_of(provider), answer, *last_reply(kept))
 
     def compute_voting_summary(self, aggregated_votes: list[AggregatedVote]) -> VotingSummary:
         """Compute summary statistics across all voting results.

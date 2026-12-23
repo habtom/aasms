@@ -166,6 +166,23 @@ describe("POST /api/studies/[id]/import/stream", () => {
     ]);
   });
 
+  it("stores the replies of the models and keeps them out of the progress events", async () => {
+    mockPrisma.source.findMany.mockResolvedValue([sourceA]);
+    const vote = { provider: "fake", decision: true, confidence: 0.9, reply: '{"answer": "yes"}' };
+    const result = {
+      ...screeningResult(true, "fits"),
+      inclusion_criteria: [{ criterion: "IC1", voting_details: { votes: [vote] } }],
+    };
+    const line = JSON.stringify({ type: "progress", index: 0, total: 1, result });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(serviceResponse([line + "\n"])));
+
+    const events = await readEvents(await POST(makeRequest(["s1"]), routeParams));
+
+    expect(mockPersistence.saveScreeningResult).toHaveBeenCalledWith(sourceA, result, "run-1");
+    const sent = events[0].result.inclusion_criteria[0].voting_details.votes[0];
+    expect(sent).toEqual({ provider: "fake", decision: true, confidence: 0.9 });
+  });
+
   it("tells the browser about a result that could not be saved", async () => {
     mockPrisma.source.findMany.mockResolvedValue([sourceA]);
     mockPersistence.saveScreeningResult.mockRejectedValueOnce(new Error("database down"));
