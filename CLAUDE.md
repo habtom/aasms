@@ -60,7 +60,7 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 
 **Background runs** (`lib/screening-runs.ts`, `lib/services/screening/background-run.ts`): the full-text screening, the classification and the search for PDFs run in the server and go on when the browser is closed; one run of a kind per study; the pages poll `GET runs/live`. The import screening streams its progress (SSE).
 
-**PDFs** (`python-service/src/services/pdf_retrieval_service.py`, `frontend/lib/services/pdfs/`): every request of the search goes through `_open`, which never contacts the sites in `BY_HAND` (ACM, IEEE, Elsevier, Wiley forbid programs), not at a redirect either, and keeps to `core/pace.py`. A PDF is stored only when `paper_match.py` finds the paper's title or DOI on its first pages; one that a person uploads is asked about (409 with `doubt`). What is known of a paper's PDF stands in `metadataExtension.pdfRetrieval`.
+**PDFs** (`python-service/src/services/pdf_retrieval_service.py`, `frontend/lib/services/pdfs/`): every request of the search goes through `_open`, which never contacts the sites in `BY_HAND` (ACM, IEEE, Elsevier, Wiley forbid programs), not at a redirect either, and keeps to `core/pace.py`. A PDF is stored only when `paper_match.py` finds the paper's title or DOI on its first pages, or when it is a scan without text; one that a person uploads is asked about (409 with `doubt`). What is known of a paper's PDF stands in `metadataExtension.pdfRetrieval`.
 
 **What counts as included** is defined once, in `lib/source-groups.ts` (functions for lists, `INCLUDED_WHERE` for queries). Never test a status directly.
 
