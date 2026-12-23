@@ -1,6 +1,6 @@
 # SMS Assistant, the web app
 
-A Next.js app (App Router, TypeScript, Prisma) with the pages and the API of the SMS Assistant. How to set it up, configure and test it is in the main [README](../README.md); the conventions of the code are in [CLAUDE.md](../CLAUDE.md).
+A Next.js app (App Router, TypeScript, Prisma) with the pages and the API of the SMS Assistant. How to set it up and test it is in [Development](../docs/development.md), its settings are in [Configuration](../docs/configuration.md#frontend-env), and the conventions of the code in [CLAUDE.md](../CLAUDE.md).
 
 ```bash
 npm install

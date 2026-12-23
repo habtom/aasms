@@ -31,7 +31,7 @@ API documentation: `http://localhost:8000/docs`
 
 ## Environment
 
-The settings are read from `.env`; the main [README](../README.md#python-service-env) lists them all with their defaults. The service needs `DATABASE_URL` and at least one API key:
+The settings are read from `.env`; [Configuration](../docs/configuration.md#python-service-env) lists them all with their defaults. The service needs `DATABASE_URL` and at least one API key:
 
 ```env
 DATABASE_URL=postgresql://sms_user:sms_password@localhost:5432/sms_db

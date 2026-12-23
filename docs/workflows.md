@@ -1,6 +1,6 @@
 # Platform Workflows & Gap Analysis
 
-This document maps the SMS/MLR methodology phases (see [methodology.md](methodology.md)) to the platform's implemented features, and identifies gaps. How the screening works in detail (decision rule, runs, estimates, checks) is in the README under "How Screening Works".
+This document maps the SMS/MLR methodology phases (see [methodology.md](methodology.md)) to the platform's implemented features, and identifies gaps. How the screening works in detail (decision rule, runs, estimates, checks) is in [How Screening Works](screening.md).
 
 ---
 

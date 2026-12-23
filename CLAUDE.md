@@ -102,6 +102,11 @@ Core model chain: **Study** → **Source** → **SourceAnalysis** → **Analysis
 - When writing or editing `report/report.tex`, follow the rules in `report/WRITING_RULES.md`
 - Track implementation items discovered during writing in `report/BACKLOG.md`
 
+## Documentation
+- `README.md` is the short guide for researchers: what the tool does, how to start it, a study step by step. The details are in `docs/`, one page per topic, listed in `docs/README.md`: `screening.md`, `pdfs.md`, `snowballing.md`, `classification.md`, `analysis.md`, `features.md` for researchers; `installation.md`, `configuration.md` for whoever runs it; `architecture.md`, `development.md`, `extending.md` for developers
+- A change that a researcher can see goes into the page of its topic, a new setting into `docs/configuration.md`, a new model of the database into `docs/architecture.md`. The README changes only when a step of a study does
+- A new page gets a line in `docs/README.md` and in the README. `python3 scripts/check-docs.py` checks that, and every link between the documents; GitHub Actions runs it
+
 ## Testing
 - **Always** add tests for new features and endpoints
 - **Frontend unit tests**: Vitest with jsdom environment. Run `npm run test` in `frontend/`. Test files use `*.test.ts` or `*.test.tsx` suffix

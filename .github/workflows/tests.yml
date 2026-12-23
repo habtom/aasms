@@ -1,8 +1,8 @@
 name: Tests
 
-# On every push and pull request: the unit tests of both services, the database
-# migrations, and the whole app built and started in its containers and clicked
-# through in a browser.
+# On every push and pull request: the links between the documents, the unit tests of
+# both services, the database migrations, and the whole app built and started in its
+# containers and clicked through in a browser.
 on:
   push:
   pull_request:
@@ -16,6 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  documents:
+    name: Documents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Links between the documents
+        run: python3 scripts/check-docs.py
+
   python-service:
     name: Python service
     runs-on: ubuntu-latest
