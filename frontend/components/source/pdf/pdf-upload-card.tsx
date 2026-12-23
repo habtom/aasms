@@ -18,17 +18,26 @@ const OUTCOME = {
 /**
  * For a paper that passed title and abstract: its PDF, which is screened when it is there.
  * For one that is included already, the PDF is only kept, for the classification.
+ *
+ * Also for a paper whose stored PDF holds no text (`withoutText`: a scan, a locked file): a
+ * copy with text takes its place.
  */
 export function PdfUploadCard({
   studyId,
   sourceId,
   included,
+  screens = !included,
+  withoutText,
   place,
   onDone,
 }: {
   studyId: string;
   sourceId: string;
   included: boolean;
+  /** The paper waits for its full text, so it is screened on the PDF as soon as it is there */
+  screens?: boolean;
+  /** Why the PDF that is stored holds no text, in words */
+  withoutText?: string | null;
   /** Where to get it */
   place: PdfPlace;
   onDone: () => void;
@@ -84,14 +93,16 @@ export function PdfUploadCard({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <FileText className="h-5 w-5" />
-          Its full text is missing
+          {withoutText ? "Its PDF holds no text" : "Its full text is missing"}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          {included
-            ? "The paper is included without it. With its PDF, the classification can read on where the abstract says too little."
-            : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}{" "}
+          {withoutText
+            ? `${withoutText} The search, the screening on the full text and the classification read the text of a PDF, so a copy with text is worth having: upload it here, and it takes the place of this one.`
+            : included
+              ? "The paper is included without it. With its PDF, the classification can read on where the abstract says too little."
+              : "The paper passed title and abstract. With its PDF it is screened again, on the full text."}{" "}
           <a
             href={place.url}
             target="_blank"
@@ -116,7 +127,7 @@ export function PdfUploadCard({
           />
           <Button onClick={() => upload()} disabled={!file || busy}>
             {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-            {busy ? "Working" : included ? "Upload" : "Upload and screen"}
+            {busy ? "Working" : screens ? "Upload and screen" : "Upload"}
           </Button>
         </div>
         {doubt && (
@@ -130,7 +141,7 @@ export function PdfUploadCard({
             </Button>
           </div>
         )}
-        {!included && (
+        {screens && (
           <p className="text-sm text-muted-foreground">
             No way to get it?{" "}
             <button

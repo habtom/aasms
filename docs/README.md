@@ -10,6 +10,7 @@ How each step of a study works in the tool, and what it keeps on record.
 - [How Screening Works](screening.md): the decision rule, the evidence for every vote, the record of every run, measuring the tool against people, the fixed set-up
 - [Getting the PDFs](pdfs.md): free copies, your saved PDFs, the list of what is missing, and the libraries that let no program in
 - [Adding Web Pages](web-pages.md): a page, a report or a PDF by its address or with the Chrome extension, and what the tool does not read
+- [Searching the Texts](text-search.md): how to write a search, what it finds and what it cannot, the page of each find, and how the texts are read
 - [How Snowballing Works](snowballing.md): the start set, a round, the citation matrix
 - [How Classification Works](classification.md): the scheme, a run, keywording and open coding, a second classification
 - [How the Analysis Works](analysis.md): what is counted, the figures, the tables for the paper, the replication package

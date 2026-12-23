@@ -116,6 +116,7 @@ A study is months of work, and it lives in one database. Two scripts keep it saf
 
 "Export the whole study" at the bottom of a study's page downloads one ZIP file with everything in it: parameters, papers, the screening's votes and runs, people's decisions, the exclusion check, the reference decisions, classifications and analyses (every row of the study in each table, read as one snapshot), and, unless you untick it, the PDFs and other stored files. "Import Study" on the list of studies imports such a file, in this or another installation.
 
+- The texts that the [search in the texts](text-search.md) has read from the PDFs and pages are in the file too, so a study that was moved can be searched at once, also when it was exported without its PDFs. An export from before the search existed has none: its texts are read the first time the search is switched on.
 - An import keeps every id, so the study can be in an installation only once, and its exported CSV files and run ids still match. "Import as a copy" gives every record a new id instead (also where ids appear in file paths and settings) and adds "(copy)" to the title.
 - The file names the last database migration of the installation that made it; an installation that lacks it refuses the file until it is updated. An older export imports into a newer installation.
 - Export when no screening is running, so that every run in the file is complete; the import says so otherwise.

@@ -57,6 +57,7 @@ Response includes `active_provider`, `model`, and `available_providers` without 
 - `POST /api/rq-answers`: drafts of answers to the research questions from the counts given, each number checked against them
 - `POST /api/citations/look-up`: what a paper cites and what cites it, from OpenAlex and Semantic Scholar
 - `POST /api/parse-pdf`: text and metadata of a PDF
+- `POST /api/pdf-pages`: the text of a PDF page by page, tidied for the search in the texts (words joined across line breaks, ligatures spelled out), and whether it is a scan or longer than is read. No model is asked
 - `POST /api/scrape-url`: reads the one web page at an address, as far as a program may: what it says of itself in its tags, its text, or the PDF it holds or names (`POST /api/scrape-url/pdf` hands that out). A page that is not read comes back with the reason
 - `POST /api/extract-authors`: who wrote a page whose tags do not say it, by one model, only names that stand in the text
 - `GET /api/screening-config`, `GET /api/classification-config`: models, settings and prompt fingerprints of now

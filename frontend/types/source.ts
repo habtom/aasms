@@ -91,6 +91,11 @@ export interface Source {
   bibtex?: string | null;
   hasPdf?: boolean;
   needsPdf?: boolean;
+  /**
+   * What the search in the texts keeps of the stored PDF or page, once it was read; with
+   * `problem` there is no text in the file: a scan, a locked PDF. Only on a paper's own page.
+   */
+  text?: { pages: number; problem: string | null; incomplete: string | null } | null;
   sourceOrigin?: string | null;
   sourceOrigins?: string[];
   finalDecision?: string | null;

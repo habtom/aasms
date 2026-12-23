@@ -140,7 +140,7 @@ export async function finishRunRecord(
 /** A run that a problem ended early, as the pages say it. */
 export interface StoppedRun {
   id: string;
-  kind: "screening" | "full_text" | "classification" | "pdfs";
+  kind: "screening" | "full_text" | "classification" | "pdfs" | "texts";
   problem: string;
   /** Papers judged, of those it was given */
   judged: number;

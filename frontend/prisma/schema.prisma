@@ -241,6 +241,12 @@ model Source {
   reviewSetPapers        ReviewSetPaper[]
   snowballSeeds          SnowballSeed[]
   snowballCandidates     SnowballCandidate[]
+  // The text of its PDF or web page, kept for the search in the texts
+  text                   SourceText?
+  // The words of title, abstract and venue as that search reads them. The database works
+  // them out (GENERATED ALWAYS, written by hand in the migration); dbgenerated() tells
+  // Prisma to leave that to the database.
+  search                 Unsupported("tsvector")? @default(dbgenerated())
 
   @@index([studyId])
   @@index([status])
@@ -264,6 +270,38 @@ enum VenueType {
   TECHNICAL_REPORT
   BLOG
   OTHER
+}
+
+// The text of a paper as it was read from its PDF or its stored web page, kept for the
+// search in the texts. It can be read again from the stored file at any time.
+model SourceText {
+  id         String           @id @default(uuid())
+  sourceId   String           @unique
+  kind       String           // PDF or PAGE: what the text was read from
+  path       String           // the stored file it was read from
+  pages      Int              // pages of the PDF, or parts of the web page, that were read
+  characters Int
+  problem    String?          // why there is no text to search: "scan" for a PDF whose pages are pictures
+  incomplete String?          // why not all of the file was read, in words for a person
+  readAt     DateTime         @default(now()) // when the reading began: a file stored after that is read again
+  source     Source           @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  parts      SourceTextPage[]
+}
+
+// One page of a PDF, or one part of a web page; a very long page takes several rows.
+model SourceTextPage {
+  id     String                   @id @default(uuid())
+  textId String
+  page   Int                      // from 1
+  text   String
+  // The words of the text as the full-text search reads them. The database works it out
+  // from `text` (GENERATED ALWAYS, written by hand in the migration); dbgenerated() tells
+  // Prisma to leave that to the database.
+  search Unsupported("tsvector")? @default(dbgenerated())
+  of     SourceText               @relation(fields: [textId], references: [id], onDelete: Cascade)
+
+  @@index([textId])
+  @@index([search(ops: raw("tsvector_ops"))], type: Gin)
 }
 
 // ============ ANALYSIS & CLASSIFICATIONS ============

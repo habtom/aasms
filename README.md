@@ -12,6 +12,7 @@ This page is the short guide for researchers: [what the tool does](#what-it-does
 - **Screening**: with two or more API keys, models of Anthropic, OpenAI and Google vote on every criterion with yes, no or unclear, each vote with the words of the paper it rests on. A paper they leave open goes to a person, not out ([How Screening Works](docs/screening.md))
 - **Measured against people**: recall, precision and Cohen's kappa of the tool against a reviewer, two reviewers compared with each other, a random check of the tool's exclusions and a stability check, before you trust it with the rest ([Measuring the screening](docs/screening.md#measuring-the-screening))
 - **Full texts**: finds the free PDFs, matches those you have saved with their papers, and lists the rest by library; a Chrome extension attaches a PDF with one click ([Getting the PDFs](docs/pdfs.md))
+- **Search in the texts**: the text of every stored PDF and web page is read once, page by page, and the Sources page searches inside the papers for words in all their forms, phrases and beginnings of words, and shows each find with its page ([Searching the Texts](docs/text-search.md))
 - **Snowballing** after Wohlin (2014): round by round, what the included papers cite and what cites them ([How Snowballing Works](docs/snowballing.md))
 - **Classification**: every included paper is placed on your scheme of facets and categories, each answer with the words of the paper it rests on; keywording and open coding after Petersen et al. (2008), and a second classification for the agreement ([How Classification Works](docs/classification.md))
 - **Analysis and report**: the PRISMA flow diagram, the systematic map, the method checklist after Petersen et al. (2015), every table of the paper as LaTeX, and a replication package to publish ([How the Analysis Works](docs/analysis.md))
@@ -80,6 +81,7 @@ All of it is in [`docs/`](docs/README.md).
 - [How Screening Works](docs/screening.md): the decision rule, the evidence for every vote, the record of every run, measuring the tool against people, the fixed set-up
 - [Getting the PDFs](docs/pdfs.md): free copies, your saved PDFs, the list of what is missing, and the libraries that let no program in
 - [Adding Web Pages](docs/web-pages.md): a page, a report or a PDF by its address or with the Chrome extension, and what the tool does not read
+- [Searching the Texts](docs/text-search.md): how to write a search, what it finds and what it cannot, the page of each find, and how the texts are read
 - [How Snowballing Works](docs/snowballing.md): the start set, a round, the citation matrix
 - [How Classification Works](docs/classification.md): the scheme, a run, keywording and open coding, a second classification
 - [How the Analysis Works](docs/analysis.md): what is counted, the figures, the tables for the paper, the replication package
@@ -102,7 +104,6 @@ All of it is in [`docs/`](docs/README.md).
 
 - [ ] Grey literature quality assessment
 - [ ] Accounts and roles inside the app. A team server lets in the ORCID iDs on its list, and each of them can do everything; reviewers of a set give their name themselves, and only the reading page hides what others decided
-- [ ] Full-text search across sources
 - [ ] Firefox extension support
 
 Known issues:

@@ -17,6 +17,7 @@ import {
   Download,
   FileDown,
   FileSearch,
+  ScanText,
   Search,
   Tags,
   Users,
@@ -48,6 +49,7 @@ import {
 } from "@/components/source/delete-source-dialogs";
 import { AuditPanel } from "@/components/source/audit/audit-panel";
 import { ScreeningResumeBanner } from "@/components/source/screening-resume-banner";
+import { TextSearchStatus } from "@/components/source/text-search-status";
 import { LiveRuns, liveRunsKey } from "@/components/screening/live-run";
 import { ConfirmScreeningDialog } from "@/components/screening/screening-estimate";
 import { NotLoaded } from "@/components/shared/not-loaded";
@@ -81,6 +83,12 @@ export default function SourcesPage() {
     filteredSources,
     searchQuery,
     setSearchQuery,
+    inTexts,
+    setInTexts,
+    textSearch,
+    textCounts,
+    passages,
+    noteShown,
     contestedOnly,
     setContestedOnly,
     contestedCount,
@@ -301,7 +309,7 @@ export default function SourcesPage() {
           </CardHeader>
           <CardContent>
             <ScreeningResumeBanner studyId={studyId} />
-            <LiveRuns studyId={studyId} kinds={["full_text", "classification", "pdfs"]} />
+            <LiveRuns studyId={studyId} kinds={["full_text", "classification", "pdfs", "texts"]} />
             <Tabs value={tab} onValueChange={handleTabChange}>
               <div className="flex justify-between items-center mb-4">
                 <TabsList className="flex flex-wrap h-auto gap-1">
@@ -425,12 +433,27 @@ export default function SourcesPage() {
                 <div className="relative flex-1 min-w-64">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
-                    placeholder="Search by title or author..."
+                    aria-label={inTexts ? "Search the texts" : "Search by title or author"}
+                    placeholder={
+                      inTexts
+                        ? 'Search the texts: planner "task network" OR hierarch* -survey'
+                        : "Search by title or author..."
+                    }
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-9"
                   />
                 </div>
+                <Button
+                  variant={inTexts ? "default" : "outline"}
+                  aria-pressed={inTexts}
+                  onClick={() => setInTexts(!inTexts)}
+                  className="shrink-0"
+                  title="Search inside the papers: the text of every stored PDF and web page, and every record"
+                >
+                  <ScanText className="h-4 w-4 mr-2" />
+                  In the full texts
+                </Button>
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-muted-foreground">Years</span>
                   <Select
@@ -494,6 +517,16 @@ export default function SourcesPage() {
                 </Button>
               </div>
 
+              {inTexts && (
+                <TextSearchStatus
+                  studyId={studyId}
+                  search={textSearch}
+                  shown={textCounts.found}
+                  among={textCounts.among}
+                  inOrder={sorting.length === 0}
+                />
+              )}
+
               {/* Import Review Mode Banner */}
               {tab === "new_import" && batchIdParam && (
                 <div className="mb-4 p-4 bg-blue-50 dark:bg-blue-950/30 rounded-lg flex items-center justify-between border border-blue-100 dark:border-blue-900">
@@ -541,6 +574,9 @@ export default function SourcesPage() {
                     getSourceUrl={getSourceUrl}
                     sorting={sorting}
                     onSortingChange={setSorting}
+                    found={inTexts ? textSearch.found : undefined}
+                    passages={passages}
+                    onShown={noteShown}
                   />
                 </TabsContent>
               ))}

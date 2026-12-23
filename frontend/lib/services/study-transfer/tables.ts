@@ -41,6 +41,8 @@ export const STUDY_TABLES: StudyTable[] = [
   { model: "FixedSetup", where: byStudy },
   { model: "AnalysisConfiguration", where: byStudy },
   { model: "Source", where: byStudy },
+  { model: "SourceText", where: bySource },
+  { model: "SourceTextPage", where: (studyId) => ({ of: { source: { studyId } } }) },
   { model: "ScreeningRunResult", where: byRun },
   { model: "SourceAnalysis", where: bySource },
   { model: "AnalysisVote", where: byAnalysis },

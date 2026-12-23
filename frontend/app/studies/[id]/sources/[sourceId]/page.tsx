@@ -167,11 +167,17 @@ export default function SourceDetailPage() {
     source.finalDecision !== "EXCLUDE" &&
     source.status !== "EXCLUDED";
 
+  // Its stored PDF holds no text, as the search found when it read it: a scan, a locked file
+  const pdfWithoutText =
+    source.hasPdf && source.finalDecision !== "EXCLUDE" && source.status !== "EXCLUDED"
+      ? (source.text?.problem ?? null)
+      : null;
   // Its PDF is worth having once the paper has passed title and abstract
   const offersPdf =
     source.type === "PDF" &&
     needsPdfAction(source) &&
     (source.status === "PENDING" || isIncluded(source));
+  const waitsForFullText = source.status === "PENDING" && !source.finalDecision;
 
   const batchId = searchParams.get("batchId");
 
@@ -310,11 +316,13 @@ export default function SourceDetailPage() {
             />
           )}
 
-          {offersPdf && (
+          {(offersPdf || pdfWithoutText) && (
             <PdfUploadCard
               studyId={studyId}
               sourceId={sourceId}
               included={isIncluded(source)}
+              screens={waitsForFullText}
+              withoutText={pdfWithoutText}
               place={pdfPlace(source)}
               onDone={() => queryClient.invalidateQueries()}
             />

@@ -47,6 +47,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { FoundIn } from "@/components/source/found-in";
+import type { FoundPaper, Passage } from "@/lib/services/texts/found";
 import { statusWords } from "@/lib/source-groups";
 import { needsPdfAction, pdfPlace } from "@/lib/source-pdf-actions";
 import type { Source } from "@/types/source";
@@ -100,6 +102,11 @@ interface SourceTableProps {
   getSourceUrl: (id: string) => string;
   sorting: SortingState;
   onSortingChange: (sorting: SortingState) => void;
+  /** The papers that the search in the texts found, and where the words stand in them */
+  found?: Map<string, FoundPaper>;
+  passages?: Record<string, Passage[]>;
+  /** Told the papers on the page of the table that is shown, whenever they change */
+  onShown?: (ids: string[]) => void;
 }
 
 function SortableHeader({ column, children }: { column: any; children: React.ReactNode }) {
@@ -211,6 +218,9 @@ export function SourceTable({
   getSourceUrl,
   sorting,
   onSortingChange,
+  found,
+  passages,
+  onShown,
 }: SourceTableProps) {
   const empty = sources.length === 0;
   const frame = useRef<HTMLDivElement>(null);
@@ -254,22 +264,28 @@ export function SourceTable({
         accessorKey: "title",
         size: titleWidth,
         header: ({ column }) => <SortableHeader column={column}>Title</SortableHeader>,
-        cell: ({ row }) => (
-          <div className="flex items-center gap-2 min-w-0">
-            <Link
-              href={getSourceUrl(row.original.id)}
-              className="font-medium hover:underline truncate min-w-0"
-              title={row.original.title}
-            >
-              {row.original.title}
-            </Link>
-            {row.original.sourceOrigins?.map((origin) => (
-              <Badge key={origin} variant="secondary" className="text-xs shrink-0">
-                {origin}
-              </Badge>
-            ))}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const hit = found?.get(row.original.id);
+          return (
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link
+                  href={getSourceUrl(row.original.id)}
+                  className="font-medium hover:underline truncate min-w-0"
+                  title={row.original.title}
+                >
+                  {row.original.title}
+                </Link>
+                {row.original.sourceOrigins?.map((origin) => (
+                  <Badge key={origin} variant="secondary" className="text-xs shrink-0">
+                    {origin}
+                  </Badge>
+                ))}
+              </div>
+              {hit && <FoundIn paper={hit} passages={passages?.[row.original.id]} />}
+            </div>
+          );
+        },
       },
       {
         id: "status",
@@ -443,6 +459,8 @@ export function SourceTable({
     onFetchPdf,
     onApplySuggestions,
     onDelete,
+    found,
+    passages,
   ]);
 
   const table = useReactTable({
@@ -462,6 +480,15 @@ export function SourceTable({
       pagination: { pageSize: 50 },
     },
   });
+
+  // Whoever shows more about the papers of this page of the table asks for it by their ids
+  const shown = table
+    .getRowModel()
+    .rows.map((row) => row.original.id)
+    .join(" ");
+  useEffect(() => {
+    onShown?.(shown ? shown.split(" ") : []);
+  }, [shown, onShown]);
 
   if (sources.length === 0) {
     return (

@@ -66,6 +66,7 @@ This document maps the SMS/MLR methodology phases (see [methodology.md](methodol
 | Many PDFs at once | Each matched with its paper by the DOI or title on its first pages, looked over by a person, then stored | ✅ | Sources → Get the PDFs |
 | PDFs still missing | By library, with links, what is free to read, and why the search found none; CSV and RIS | ✅ | Sources → Get the PDFs |
 | Full-text screening | Every kept paper whose text is stored, against the same criteria, in the server; papers without their text wait for it | ✅ | Sources → Pending → Screen the full texts |
+| A look into the texts | A search inside the stored PDFs and pages and the records: word forms, phrases, OR, exclusion, beginnings of words; each find with its page and passage; what the search cannot see is named; CSV | ✅ | Sources → In the full texts |
 | Manual decision | A person's decision is logged apart from the tool's verdict, with the criterion and a note as the reason | ✅ | Read papers; paper page → Decide |
 | Papers the tool left open | Read one by one with what each model said and quoted; include, uncertain or excluded by a criterion, one key each | ✅ | Read papers |
 | Two people on their own | The same random set for every reviewer, read without the tool's verdict or anyone else's decisions | ✅ | Read papers → Reviewers |
@@ -159,6 +160,8 @@ These are the end-to-end workflows that the E2E tests verify:
 7. **Snowballing**: Look up two included papers → leave out by language and title → screen the rest → a second round finds nothing new → citation matrix
 8. **Classification**: Set up the scheme → classify → correct an answer, which stays → group concepts, undo, take suggestions → a second person classifies a sample
 9. **Analysis**: Every tab before there are papers → the flow diagram follows a paper excluded on its full text → the map, the papers behind a bubble, figure and table saved → answers drafted, an unknown number marked → all tables as LaTeX with their references
-10. **Method checklist**: Tick an action done elsewhere, with a note → write about a threat to validity → the share of the actions follows
+10. **Web pages**: A page added by its address, with what it says of itself and its text → a page that programs may not read, added without its text and with the reason → the PDF that a page names → a page read later; the Chrome extension adds a PDF that is open in the browser, and one that a page shows in itself
+11. **Search in the texts**: Switch it on → the texts are read by themselves → a word found inside a PDF with its page, a phrase, alternatives and an exclusion → a scan is named, and the page of the paper takes a copy with text
+12. **Method checklist**: Tick an action done elsewhere, with a note → write about a threat to validity → the share of the actions follows
 
 The CI starts the whole app in its containers, runs these workflows in a browser there, and checks the app end to end: the database migrations, the setup check, the search check, a study exported and imported again (as it is and as a copy), and the sign-in gate turning away anyone not signed in.

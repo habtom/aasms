@@ -1,4 +1,5 @@
-"""Endpoints for the PDFs of papers: finding a free copy, and telling which paper a PDF is."""
+"""Endpoints for the PDFs of papers: finding a free copy, telling which paper a PDF is, and
+its text page by page."""
 
 import logging
 
@@ -10,6 +11,7 @@ from src.core.config import settings
 from src.services.made_up_sources import made_up_client
 from src.services.paper_match import Paper, UnreadablePdf, match, read_first_pages
 from src.services.pdf_retrieval_service import PdfQuery, PdfRetrievalService, as_header
+from src.services.pdf_text import text_of_pdf_in_turns
 
 logger = logging.getLogger(__name__)
 
@@ -132,4 +134,26 @@ async def match_pdf(file: UploadFile = File(...), papers: UploadFile = File(...)
         heading=next(iter(first.headings), None),
         pages=first.pages,
         has_text=first.has_text,
+    )
+
+
+class PdfPagesResponse(BaseModel):
+    #: The text of each page, the first page first
+    pages: list[str]
+    #: The pages are pictures of text, so there is nothing to search
+    scan: bool
+    pages_in_file: int
+    #: False when the file is longer than is read: `pages` holds its beginning
+    complete: bool
+
+
+@router.post("/pdf-pages", response_model=PdfPagesResponse)
+async def pdf_pages(file: UploadFile = File(...)):
+    """The text of a PDF, page by page, for the search in the texts. No model is asked."""
+    try:
+        read = await text_of_pdf_in_turns(await file.read())
+    except UnreadablePdf as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return PdfPagesResponse(
+        pages=read.pages, scan=read.scan, pages_in_file=read.pages_in_file, complete=read.complete
     )

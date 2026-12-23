@@ -142,19 +142,27 @@ export async function addSourceViaAPI(
   return body.data;
 }
 
-/** The smallest PDF a reader opens, with these lines of text. */
-export function tinyPdf(lines: string[]): Buffer {
-  const text = lines
-    .map((line, i) => `${i ? "0 -16 Td " : ""}(${line.replace(/[\\()]/g, "\\$&")}) Tj`)
-    .join("\n");
-  const stream = `BT /F1 11 Tf 60 760 Td\n${text}\nET`;
+/** The smallest PDF a reader opens, with these lines of text; further lists are further pages. */
+export function tinyPdf(lines: string[], ...furtherPages: string[][]): Buffer {
+  const pages = [lines, ...furtherPages];
+  // After the catalog and the list of pages, each page takes two objects; the font is last
+  const font = 3 + pages.length * 2;
+  const kids = pages.map((_, i) => `${3 + i * 2} 0 R`).join(" ");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
   ];
+  for (const [i, page] of pages.entries()) {
+    const text = page
+      .map((line, n) => `${n ? "0 -16 Td " : ""}(${line.replace(/[\\()]/g, "\\$&")}) Tj`)
+      .join("\n");
+    const stream = `BT /F1 11 Tf 60 760 Td\n${text}\nET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + i * 2} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  }
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   let file = "%PDF-1.4\n";
   const offsets = objects.map((object, i) => {
     const at = file.length;

@@ -109,7 +109,9 @@ cd frontend && npm run db:migrate -- --name what_changed
 
 Installations apply new migrations with `npm run db:deploy`, or by themselves when they run in containers. The CI checks that the migrations apply to an empty database and that they match the schema, so a schema change without its migration fails the build.
 
-A database created before December 2026 with `db push` holds no migration history and cannot be updated: see [Updating an Existing Installation](installation.md#updating-an-existing-installation).
+Two columns are worked out by the database itself and written by hand in their migration: the words that the search in the texts reads (see [The Columns the Database Works Out](architecture.md#the-columns-the-database-works-out)). `db:migrate` leaves them alone as long as their fields in `schema.prisma` keep `@default(dbgenerated())`. For a new column of this kind Prisma writes a plain column into the migration: replace that line by hand with the `GENERATED ALWAYS AS (…) STORED` form before you commit, and the check of the CI still passes.
+
+A database created before December 2026 with `db push` holds no migration history and cannot be updated: see [Updating an Existing Installation](installation.md#updating-an-existing-installation). `db push` also makes those two columns plain ones, so a database made with it finds nothing in the texts.
 
 ## Resetting the Database
 

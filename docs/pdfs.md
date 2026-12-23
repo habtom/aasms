@@ -10,6 +10,8 @@ The full-text screening and the classification read the papers' PDFs. "Get the P
 
 **3. What is still missing, as a list** by library, with a link to the page of each paper and a note where it is free to read; also as a table (CSV) and as RIS, for a reference manager with access. With the [Chrome extension](../chrome-extension/README.md), one click on that page attaches the PDF.
 
+**A PDF without text.** A scan holds pictures of pages, and a PDF can be locked or damaged: there is then nothing for the full-text screening, the classification and the search to read. The [search in the texts](text-search.md) names these files once it has read the PDFs, and the page of such a paper says "Its PDF holds no text" and takes a copy with text in its place.
+
 **Libraries that let no program in.** The terms of ACM, IEEE, Elsevier and Wiley forbid downloads by programs, and ACM may stop them for the whole institution. The tool therefore never opens their sites, not even through a link that an index gives (`BY_HAND` in `python-service/src/services/pdf_retrieval_service.py`). Their papers stay on the list, for you to open one by one with your own access. ACM's have all been free to read since January 2026.
 
 | Setting in `python-service/.env` | Where to get it | What it adds |

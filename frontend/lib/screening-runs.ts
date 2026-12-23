@@ -12,8 +12,17 @@ export const SCREENING_STALL_MS = 10 * 60 * 1000;
 /** A waiting paper counts as left behind only once it has not changed for this long. */
 export const LEFT_BEHIND_AFTER_MS = 2 * 60 * 1000;
 
-/** Three kinds that ask models, the look-up of references and citations, and that of PDFs. */
-export type RunKind = "screening" | "full_text" | "classification" | "snowballing" | "pdfs";
+/**
+ * Three kinds that ask models, the look-up of references and citations, that of PDFs, and
+ * the reading of the papers' texts for the search.
+ */
+export type RunKind =
+  | "screening"
+  | "full_text"
+  | "classification"
+  | "snowballing"
+  | "pdfs"
+  | "texts";
 
 export interface ScreeningRun {
   id: string;

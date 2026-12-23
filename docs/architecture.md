@@ -35,6 +35,7 @@ flowchart LR
 - **Derived rows are derived.** The place of a paper in a category follows from its result and is never written by hand.
 - **Libraries that forbid programs are never contacted.** Every request of the search for PDFs goes through one function that refuses the sites of ACM, IEEE, Elsevier and Wiley, at a redirect too.
 - **A web page is read politely, and only the one that was named.** The reader of pages keeps to the site's robots.txt, refuses the same publishers and every address inside a private network, at each step of a redirect, and follows no link. What is stored of a page is shown in a frame in which nothing runs.
+- **The database keeps the words that are searched.** The text of every stored PDF and page is read once, and the database itself works out the words of each page and of each record and keeps them, so that a search reads nothing again. What is kept is told from the stored file: its path, and the time it was stored.
 - **What is published holds nothing that belongs to others.** The replication package has no abstracts and no texts of papers, and the names of people only when asked for.
 
 ## The Repository
@@ -138,7 +139,7 @@ python-service/src/
 │   ├── export.py           # Full dataset export (Excel)
 │   ├── imports.py          # Import parsing and screening (streamed)
 │   ├── parsing.py          # PDF parsing endpoints
-│   ├── pdf_retrieval.py    # Finds free PDFs, and which paper a PDF is
+│   ├── pdf_retrieval.py    # Finds free PDFs, which paper a PDF is, and its text page by page
 │   ├── scraping.py         # Reads the one web page at an address, and who wrote a page
 │   └── system.py           # LLM check, version, screening set-up
 ├── core/
@@ -182,6 +183,7 @@ python-service/src/
     ├── web_page.py                    # What a page says of itself in its tags, and its text
     ├── page_authors.py                # Who wrote a page, by a model, checked against its text
     ├── paper_match.py                 # Which paper a PDF is, by the DOI or title on its first pages
+    ├── pdf_text.py                    # The text of a PDF page by page, tidied for the search
     ├── pdf_retrieval_service.py       # Free PDFs, and the sites that no program may ask
     ├── made_up_sources.py             # The internet of the test mode
     ├── rq_answer_service.py           # Drafts of RQ answers, and the check of their numbers
@@ -225,7 +227,8 @@ The schema is `frontend/prisma/schema.prisma`. The core chain: **Study** → **S
 ### Core Entities
 
 - **Study**: A systematic mapping study with title, description, research questions
-- **Source**: A research paper or document with metadata and PDF
+- **Source**: A research paper or document with metadata and PDF. Its column `search` holds the words of title, abstract and venue as the search in the texts reads them; the database works it out
+- **SourceText** / **SourceTextPage**: The text of a paper's stored PDF or web page, kept for the search in the texts: which file it was read from and when, how many pages, why there is no text (a scan) or not all of it; and the text of each page of the PDF, or of each part of the web page, with its words (`search`), which the database works out and indexes
 - **Facet**: One question of the classification scheme, with its kind (see below)
 - **FacetCategory**: A category of a facet with its definition
 - **FacetResult**: What is known of one paper on one facet: assigned, no category fits, not applicable, unclear or failed; the quote, the reasoning, how deep was read, each model's answer, why a person should look at it, and whether a person set or confirmed it
@@ -249,6 +252,12 @@ The schema is `frontend/prisma/schema.prisma`. The core chain: **Study** → **S
 - **MethodNote**: What a person says about one action of the method checklist or one kind of validity
 - **SnowballRound** / **SnowballSeed**: One round of snowballing with its directions and years, and the included papers it goes out from, each with what was found, and what may be missing from its lists
 - **SnowballCandidate** / **SnowballLink**: A paper a round found, once, with its state (to look at, in the study already, left out with the reason, or taken into the screening), and through which papers it was found, with the sentences around the reference
+
+### The Columns the Database Works Out
+
+`Source.search` and `SourceTextPage.search` are `tsvector` columns that Postgres fills itself (`GENERATED ALWAYS AS (to_tsvector('english', …)) STORED`), with an index on the pages' column. The migration that brings them is written by hand, since Prisma knows no such columns: in `schema.prisma` they stand as `Unsupported("tsvector")? @default(dbgenerated())`, which tells Prisma to leave them to the database, and the client neither reads nor writes them. The search (`lib/services/texts/search.ts`) asks for them in SQL of its own. Both follow from the text beside them, so nothing has to keep them up to date, and an imported study can be searched as soon as its rows are in.
+
+Measured in a test database with made-up texts of the size of two studies (3,000 papers of 15 pages), on two processor cores: the query of a search took 0.04 to 0.35 seconds, the slowest being words that stand on most pages, and the texts took about 0.1 MB per paper in the database.
 
 ### Kinds of Facets
 

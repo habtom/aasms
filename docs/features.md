@@ -1,6 +1,6 @@
 # Features
 
-Part of the [documentation](README.md) of the SMS Assistant. Everything the tool does, by part. The pages on the [screening](screening.md), the [PDFs](pdfs.md), the [snowballing](snowballing.md), the [classification](classification.md) and the [analysis](analysis.md) say how each of these works.
+Part of the [documentation](README.md) of the SMS Assistant. Everything the tool does, by part. The pages on the [screening](screening.md), the [PDFs](pdfs.md), the [search in the texts](text-search.md), the [snowballing](snowballing.md), the [classification](classification.md) and the [analysis](analysis.md) say how each of these works.
 
 ## 📚 Study Management
 - Create and manage multiple studies with research questions
@@ -17,6 +17,7 @@ Part of the [documentation](README.md) of the SMS Assistant. Everything the tool
 - **Chrome Extension**: Attach the PDF of the paper you have open in a library with one click, or add a paper with its metadata. A PDF that is open in the browser and is no paper of the study yet is added as one
 - **PDF Upload**: Upload PDFs with automatic text extraction and metadata parsing
 - **Web Sources**: Add web pages and grey literature (blogs, technical reports) by their address: the tool reads the one page, fills in what it says of itself (title, authors, date, site) and stores its text, or the PDF that the address holds or the page names. It keeps to the site's robots.txt and never reads where programs are not let in; such pages are added with the Chrome extension, which reads them in your browser (see [Adding Web Pages](web-pages.md))
+- **Search in the texts**: "In the full texts" beside the search box of the Sources page searches inside the papers: the text of every stored PDF, page by page, of every stored web page, and every record. Words are found in all their forms; "words in quotation marks" next to each other; OR, a minus and a star (`plan*`) work as in a library's search. Each paper that is found shows the pieces of its pages with the words marked, and the page. The texts are read from the stored files once, without a model; the page says how many papers the search can see, and names the scans and other files without text, which the page of a paper then takes a better copy of. What a search finds downloads as CSV (see [Searching the Texts](text-search.md))
 - **Snowballing** after Wohlin (2014): round by round, what the included papers cite and what cites them, from OpenAlex and Semantic Scholar together, with the sentences around a reference; what is found goes through the same screening, and the app counts the efficiency of each round, draws the citation matrix and says when it is done (see [How Snowballing Works](snowballing.md))
 
 ## 🤖 AI-Powered Analysis

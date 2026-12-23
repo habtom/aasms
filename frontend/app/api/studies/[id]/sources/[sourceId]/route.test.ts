@@ -9,7 +9,7 @@ vi.mock("@/lib/db", () => ({
   prisma: mockPrisma,
 }));
 
-import { PATCH } from "./route";
+import { GET, PATCH } from "./route";
 
 const routeParams = { params: Promise.resolve({ id: "study-1", sourceId: "source-1" }) };
 
@@ -79,5 +79,54 @@ describe("PATCH /api/studies/[id]/sources/[sourceId]", () => {
     await PATCH(makeRequest({ title: "Paper", status: "PENDING" }), routeParams);
 
     expect(updatedData()).not.toHaveProperty("personDecisions");
+  });
+});
+
+describe("GET /api/studies/[id]/sources/[sourceId]", () => {
+  const stored = {
+    id: "source-1",
+    studyId: "study-1",
+    hasPdf: true,
+    storagePath: "studies/study-1/sources/source-1.pdf",
+    personDecisions: [],
+    auditDecidedBy: null,
+  };
+  const scan = {
+    path: stored.storagePath,
+    readAt: new Date("2026-12-23T10:00:00Z"),
+    pages: 12,
+    problem: "scan",
+    incomplete: null,
+  };
+  const get = async () => {
+    const reply = await GET(new NextRequest("http://x/"), routeParams);
+    return (await reply.json()).data;
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("says in words why the stored PDF holds no text, once the search has read it", async () => {
+    mockPrisma.source.findFirst.mockResolvedValue({ ...stored, text: scan });
+    expect((await get()).text).toEqual({
+      pages: 12,
+      problem: "The PDF is a scan: its pages are pictures, without text that could be searched.",
+      incomplete: null,
+    });
+    mockPrisma.source.findFirst.mockResolvedValue({ ...stored, text: { ...scan, problem: null } });
+    expect((await get()).text).toEqual({ pages: 12, problem: null, incomplete: null });
+  });
+
+  it("says nothing of a text that is not read yet, or was read from the file before this one", async () => {
+    mockPrisma.source.findFirst.mockResolvedValue({ ...stored, text: null });
+    expect((await get()).text).toBeNull();
+    // A new PDF took the scan's place after it was read
+    mockPrisma.source.findFirst.mockResolvedValue({
+      ...stored,
+      text: scan,
+      metadataExtension: {
+        pdfRetrieval: { status: "uploaded", attemptedAt: "2026-12-23T11:00:00Z" },
+      },
+    });
+    expect((await get()).text).toBeNull();
   });
 });

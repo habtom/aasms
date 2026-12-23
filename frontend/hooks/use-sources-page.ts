@@ -2,11 +2,12 @@
 
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { type SortingState } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { Source } from "@/types/source";
 import { getData, saidBy, sendJson } from "@/lib/client";
+import { usePassages, useTextSearch } from "@/hooks/use-text-search";
 import { getSourceConfidence, isContested } from "@/lib/source-confidence";
 import {
   isAnalyzing,
@@ -45,6 +46,10 @@ export function useSourcesPage() {
 
   const [tab, setTab] = useState<string>(filterParam || "all");
   const [searchQuery, setSearchQuery] = useState("");
+  // The search box looks at titles and authors as they are typed, or asks the server to
+  // search the texts of the papers
+  const [inTexts, setInTexts] = useState(false);
+  const [shownIds, setShownIds] = useState<string[]>([]);
   const [contestedOnly, setContestedOnly] = useState(false);
   const [yearRange, setYearRange] = useState<YearRange>(EMPTY_YEAR_RANGE);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -125,15 +130,39 @@ export function useSourcesPage() {
 
   const filteredSources = study ? filterSources(study.sources, tab) : [];
 
+  const textSearch = useTextSearch(studyId, inTexts, searchQuery);
+  const { found } = textSearch;
+
   // Search logic
   const searchedSources = useMemo(() => {
+    if (inTexts) {
+      // Until the first answer is there, and when nothing of the query is searched for: all
+      if (!found) return filteredSources;
+      // The papers with the words on most pages first; sorting by a column comes on top
+      return filteredSources
+        .filter((s) => found.has(s.id))
+        .sort((a, b) => found.get(b.id)!.pages - found.get(a.id)!.pages);
+    }
     if (!searchQuery.trim()) return filteredSources;
     const q = searchQuery.toLowerCase();
     return filteredSources.filter(
       (s) =>
         s.title.toLowerCase().includes(q) || s.authors?.some((a) => a.toLowerCase().includes(q)),
     );
-  }, [filteredSources, searchQuery]);
+  }, [filteredSources, searchQuery, inTexts, found]);
+
+  // Where the words stand, for the papers on the page of the table that is shown
+  const showPassages = inTexts && Boolean(found) && Boolean(textSearch.answer?.marks);
+  const passages = usePassages(
+    studyId,
+    textSearch.q,
+    useMemo(() => shownIds.filter((id) => found?.has(id)), [shownIds, found]),
+    showPassages,
+  );
+  const noteShown = useCallback(
+    (ids: string[]) => setShownIds((before) => (before.join() === ids.join() ? before : ids)),
+    [],
+  );
 
   // Per-year counts reflect the current tab + search, but not the year range
   // itself, so every year stays selectable while a range is applied.
@@ -279,6 +308,13 @@ export function useSourcesPage() {
     filteredSources: visibleSources,
     searchQuery,
     setSearchQuery,
+    inTexts,
+    setInTexts,
+    textSearch,
+    /** How many papers the search found among those of the tab, before the other filters */
+    textCounts: { found: searchedSources.length, among: filteredSources.length },
+    passages: showPassages ? passages : undefined,
+    noteShown,
     contestedOnly,
     setContestedOnly,
     contestedCount: contestedSources.length,

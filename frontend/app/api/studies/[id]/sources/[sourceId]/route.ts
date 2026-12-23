@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { needsReading, problemInWords } from "@/lib/services/texts/read";
 import { parsePublicationDate } from "@/lib/publication-year";
 import { personStatusChange } from "@/lib/api-utils/person-decisions";
 import { currentUser, personLabel } from "@/lib/current-user";
@@ -66,17 +67,27 @@ export async function GET(
         },
         personDecisions: { orderBy: { createdAt: "desc" }, take: 10 },
         auditDraw: { select: { kind: true, createdAt: true } },
+        text: {
+          select: { path: true, readAt: true, pages: true, problem: true, incomplete: true },
+        },
       },
     });
 
     if (!source) {
       return NextResponse.json({ error: "Source not found" }, { status: 404 });
     }
+    // What the search keeps of the stored file; of a file that came later it knows nothing yet
+    const kept = source.text && !needsReading(source) ? source.text : null;
 
     // Names of the people behind the decisions, as the team list knows them
     return NextResponse.json({
       data: {
         ...source,
+        text: kept && {
+          pages: kept.pages,
+          problem: kept.problem && problemInWords(kept.problem),
+          incomplete: kept.incomplete,
+        },
         personDecisions: source.personDecisions.map((d) => ({
           ...d,
           decidedByName: personLabel(d.decidedBy),
