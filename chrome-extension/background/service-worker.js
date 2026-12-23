@@ -5,7 +5,7 @@ importScripts('../utils/schema.js');
 const APP = 'http://localhost:3000';
 const PYTHON_SERVICE = 'http://localhost:8000';
 
-const actions = { studies, find, identify, attach, add, missing };
+const actions = { studies, find, identify, attach, add, addPdf, isPdf, missing };
 
 chrome.runtime.onMessage.addListener(({ action, ...asked }, _sender, sendResponse) => {
   if (!actions[action]) return false;
@@ -85,6 +85,42 @@ async function add({ studyId, tabId, metadata }) {
   );
   await askApp(`/api/studies/${studyId}/sources/add`, form);
   return { hadPdf: Boolean(pdf) };
+}
+
+/**
+ * Adds the PDF that is open in the browser as a paper of its own. It goes in under the
+ * words it begins with; the app reads title, authors and abstract from it, for a person to
+ * check.
+ */
+async function addPdf({ studyId, tabId, url, title }) {
+  const form = await formWithPdf(tabId, url);
+  const named = (title || '').trim() || fileName(url).replace(/\.pdf$/i, '');
+  form.append(
+    'metadata',
+    JSON.stringify({ sourceType: 'pdf', sourceCategory: 'FORMAL', title: named, url }),
+  );
+  await askApp(`/api/studies/${studyId}/sources/add`, form);
+  return { hadPdf: true };
+}
+
+/** Whether an address holds a PDF, whatever it ends in. Asked with the person's own access. */
+async function isPdf({ url }) {
+  try {
+    const response = await fetch(url, { credentials: 'include' });
+    const type = (response.headers.get('Content-Type') || '').toLowerCase();
+    // Only what may be a PDF is read: a server may also send one as "a file"
+    if (type && !type.includes('pdf') && !type.includes('octet-stream')) {
+      await response.body?.cancel();
+      return false;
+    }
+    const blob = await response.blob();
+    const holds = (await blob.slice(0, 1024).text()).includes('%PDF-');
+    // Kept for the next step, so that the site is not asked a second time
+    if (holds) last = { url, pdf: blob };
+    return holds;
+  } catch {
+    return false;
+  }
 }
 
 /** The authors as a model finds them in the text of the page; none when that does not work. */

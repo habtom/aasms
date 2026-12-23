@@ -27,9 +27,27 @@ function readPage() {
   const isArticle =
     ['WEBPAGE', 'BLOG_POST'].includes(metadata.sourceType) &&
     (metadata.textContent || '').length > 500;
-  if (!metadata.pdfUrl && !isArticle) metadata.pdfUrl = linkedPdf();
+  if (!metadata.pdfUrl && !isArticle) metadata.pdfUrl = embeddedPdf() || linkedPdf();
   metadata.hasPDF = Boolean(metadata.pdfUrl);
   return { metadata };
+}
+
+/** A PDF that the page shows in itself: in a frame, or handed to a viewer in its address. */
+function embeddedPdf() {
+  for (const element of document.querySelectorAll('embed, object, iframe')) {
+    const address = element.getAttribute('src') || element.getAttribute('data') || '';
+    const type = (element.getAttribute('type') || '').toLowerCase();
+    const inViewer = /[?&]file=([^&#]+\.pdf)/i.exec(address);
+    try {
+      if (inViewer) return new URL(decodeURIComponent(inViewer[1]), location.href).href;
+      if (address && (type === 'application/pdf' || /\.pdf($|[?#])/i.test(address))) {
+        return new URL(address, location.href).href;
+      }
+    } catch {
+      // Not an address: the next one
+    }
+  }
+  return null;
 }
 
 function linkedPdf() {

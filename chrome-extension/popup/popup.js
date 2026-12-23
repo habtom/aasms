@@ -25,7 +25,10 @@ const study = $('study');
 
 /** The tab that the person was looking at. */
 let tab;
-/** What it holds: { metadata } of a page on a paper, or { isPdf, url } for the PDF itself. */
+/**
+ * What it holds: { metadata } of a page on a paper, or { isPdf, url } for the PDF itself,
+ * with how the PDF begins (`heading`) once the app has read it.
+ */
 let page;
 /** The paper of the study: { id, title } */
 let paper = null;
@@ -78,6 +81,9 @@ async function readPage() {
   if (reply) return reply;
   // The browser's viewer may let no script in, but its PDF has an address
   if (/^https?:.*\.pdf($|[?#])/i.test(tab.url || '')) return { isPdf: true, url: tab.url };
+  // An address need not end in .pdf to be one: arxiv.org/pdf/2401.01234
+  const holdsPdf = /^https?:/.test(tab.url || '') && (await ask('isPdf', { url: tab.url }));
+  if (holdsPdf) return { isPdf: true, url: tab.url };
   throw new Error('An extension cannot read this page. Open the page of a paper, or its PDF.');
 }
 
@@ -146,8 +152,10 @@ async function identified(studyId) {
   const { url } = page;
   const match = await ask('identify', { studyId, tabId: tab.id, url });
   if (!match.paper) {
+    page.heading = match.heading || '';
     const heading = match.heading ? ` It begins: “${match.heading}”` : '';
-    return { paper: null, says: `This PDF is none of the study's papers.${heading}` };
+    // It can be added as a paper of its own; the app then reads its title and authors
+    return { paper: null, says: `This PDF is none of the study's papers.${heading}`, add: true };
   }
   $('title').textContent = match.paper.title;
   const known = standing({ ...match.paper, needsPdf: !match.paper.hasPdf });
@@ -238,6 +246,11 @@ $('attach').addEventListener('click', ({ currentTarget: button }) =>
 
 $('add').addEventListener('click', ({ currentTarget: button }) =>
   work(button, 'Adding…', async (studyId) => {
+    if (page.isPdf) {
+      const { url, heading } = page;
+      await ask('addPdf', { studyId, tabId: tab.id, url, title: heading });
+      return 'Added, with its PDF. The app reads its title and authors from it: check them there.';
+    }
     const { hadPdf } = await ask('add', { studyId, tabId: tab.id, metadata: page.metadata });
     return hadPdf ? 'Added, with its PDF.' : 'Added, without a PDF.';
   }),

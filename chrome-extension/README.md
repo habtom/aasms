@@ -1,6 +1,6 @@
 # SMS Assistant Chrome Extension
 
-For the paper that is open in the browser: is it in the study, and does it have its PDF? One click attaches the PDF, with your own access to the library, or adds the paper with its metadata. Web pages and blog posts can be added as well (grey literature).
+For the paper that is open in the browser: is it in the study, and does it have its PDF? One click attaches the PDF, with your own access to the library, or adds the paper with its metadata. Web pages and blog posts can be added as well (grey literature), and so can a PDF that is open in the browser.
 
 ## Install
 
@@ -21,6 +21,13 @@ The app checks that the title or DOI of the paper is on the first pages of the P
 **When a site does not hand out the PDF**, open the PDF itself in the browser and click the extension there. It finds out which paper of the study the PDF is. And there is always the upload of many saved PDFs at once, on the same page of the app.
 
 Take the papers one by one: libraries do not allow downloading in bulk, and some stop the access of a whole institution for it.
+
+## Add what the study does not have
+
+- **A paper or a web page:** click the extension on its page, then **Add to the study**. A paper comes with its PDF where the page leads to one, also when the page shows the PDF in itself; a web page comes with its text.
+- **A PDF that is open in the browser:** click the extension on the PDF. If it is none of the study's papers, **Add to the study** adds it under the words it begins with. The app then reads title, authors and abstract from it: check them on the source's page. The address of the PDF need not end in `.pdf`.
+
+The app itself reads public pages by their address (**Sources → Add Source → Add URL**). The extension is for what only your browser reaches: pages behind a sign-in, pages that scripts build, and sites that let no program in.
 
 ## Where it works
 

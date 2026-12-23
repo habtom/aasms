@@ -18,6 +18,8 @@ const ROBOTS = { title: "Hierarchical Plans for Office Robots", doi: "10.1109/IC
 const AGENTS = { title: "Agents That Plan Ahead", doi: "10.1145/1234567.1234568" };
 const REPORT = { title: "A Report on the Long Plans of Household Robots" };
 const ELSEWHERE = { title: "Plans Behind a Wall", doi: "10.1109/ICRA.2025.2" };
+const UNKNOWN = { title: "Long Horizons in a Warehouse of Robots" };
+const SHOWN = { title: "Plans for Kitchens That Change" };
 
 const html = (body: string) => ({ contentType: "text/html", body: `<!doctype html>${body}` });
 const pdf = (title: string) => ({
@@ -64,6 +66,13 @@ const PAGES: Record<string, ReturnType<typeof html> | ReturnType<typeof pdf>> = 
     <meta name="citation_author" content="Lovelace, Ada"><meta name="citation_doi" content="10.1000/7">
     <meta name="citation_pdf_url" content="/7.pdf">`),
   "journal.example.org/7.pdf": pdf("Search Trees for Agents in Large Warehouses"),
+  "reports.example.org/files/long-horizons.pdf": pdf(UNKNOWN.title),
+  // An address of a PDF need not end in .pdf
+  "preprints.example.org/pdf/2401.01234": pdf(REPORT.title),
+  // A page that shows its PDF in itself
+  "lab.example.org/reports/7": html(`<title>Report 7</title><h1>${SHOWN.title}</h1>
+    <embed type="application/pdf" src="/files/kitchens.pdf" width="100%" height="600">`),
+  "lab.example.org/files/kitchens.pdf": pdf(SHOWN.title),
 };
 
 test.describe("The Chrome extension", () => {
@@ -171,5 +180,57 @@ test.describe("The Chrome extension", () => {
     await expect(window.getByRole("status")).toHaveText("The PDF is stored.");
     const answer = await request.get(`/api/studies/${study.id}/pdfs`);
     expect(await answer.json()).toMatchObject({ there: [{ from: "Uploaded", papers: 1 }] });
+  });
+
+  test("knows a PDF whose address does not end in .pdf", async ({ request }) => {
+    const title = `Open PDF Without Ending ${Date.now()}`;
+    const study = await studyWithKeptPapers(request, title, [REPORT]);
+    const window = await clickOn("https://preprints.example.org/pdf/2401.01234");
+    await window.getByLabel("Study").selectOption({ label: title });
+    await expect(window.getByRole("heading", { name: REPORT.title })).toBeVisible();
+    await window.getByRole("button", { name: "Attach the PDF" }).click();
+    await expect(window.getByRole("status")).toHaveText("The PDF is stored.");
+    const answer = await request.get(`/api/studies/${study.id}/pdfs`);
+    expect(await answer.json()).toMatchObject({ there: [{ from: "Uploaded", papers: 1 }] });
+  });
+
+  test("adds a PDF that is open in the browser and is none of the study's papers", async ({
+    request,
+  }) => {
+    const title = `Add Open PDF ${Date.now()}`;
+    const study = await studyWithKeptPapers(request, title, [REPORT]);
+    const address = "https://reports.example.org/files/long-horizons.pdf";
+    const window = await clickOn(address);
+    await window.getByLabel("Study").selectOption({ label: title });
+    // The test's PDF is set in one size of letters, so all of its first lines are its heading
+    await expect(window.getByRole("status")).toContainText(
+      `This PDF is none of the study's papers. It begins: “${UNKNOWN.title}`,
+    );
+    await window.getByRole("button", { name: "Add to the study" }).click();
+    await expect(window.getByRole("status")).toContainText("Added, with its PDF.");
+    await expect(window.getByRole("button")).toHaveCount(0);
+    const { data } = await (await request.get(`/api/studies/${study.id}`)).json();
+    expect(data.sources).toHaveLength(2);
+    const added = data.sources.find((s: { title: string }) => s.title.startsWith(UNKNOWN.title));
+    expect(added).toMatchObject({ type: "PDF", hasPdf: true, originalUrl: address });
+
+    // Clicked again, it is known as a paper of the study
+    const again = await clickOn(address);
+    await expect(again.getByRole("status")).toHaveText("In this study, with its PDF.");
+  });
+
+  test("takes the PDF that a page shows in itself", async ({ request }) => {
+    const title = `Embedded PDF ${Date.now()}`;
+    const study = await studyWithKeptPapers(request, title, [REPORT]);
+    const window = await clickOn("https://lab.example.org/reports/7");
+    await window.getByLabel("Study").selectOption({ label: title });
+    await expect(window.getByRole("status")).toHaveText("Not in this study yet.");
+    await window.getByRole("button", { name: "Add to the study" }).click();
+    await expect(window.getByRole("status")).toHaveText("Added, with its PDF.");
+    const { data } = await (await request.get(`/api/studies/${study.id}`)).json();
+    expect(data.sources.find((s: { title: string }) => s.title === SHOWN.title)).toMatchObject({
+      type: "PDF",
+      hasPdf: true,
+    });
   });
 });

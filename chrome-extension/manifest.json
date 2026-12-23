@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SMS Assistant",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Attaches the PDFs that your Systematic Mapping Study is missing, and adds papers and web pages to it",
   "minimum_chrome_version": "123",
   "permissions": ["activeTab", "scripting", "storage"],
