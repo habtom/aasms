@@ -1,6 +1,6 @@
-"""How fast the service calls the open scholarly APIs, which many people share.
+"""How fast the service calls the open scholarly APIs and sites, which many people share.
 
-Most of them name a ceiling in their documentation. arXiv asks for one request every
+Most of the APIs name a ceiling in their documentation. arXiv asks for one request every
 three seconds; Semantic Scholar gives a key one request per second.
 """
 
@@ -17,14 +17,19 @@ _RATES: dict[str, tuple[float, float]] = {
     "semantic-scholar": (1, 1.1),
     "arxiv": (1, 3),
     "elsevier": (2, 1),
-    "ieee": (2, 1),
-    "acm": (1, 2),
-    "download": (4, 1),
+    # Any other site a PDF is downloaded from
+    "site": (1, 1),
+}
+_BY_SITE = {
+    "arxiv.org": "arxiv",
+    "export.arxiv.org": "arxiv",
+    "api.elsevier.com": "elsevier",
+    "content.openalex.org": "openalex",
 }
 _limiters: dict[tuple[str, int], AsyncLimiter] = {}
 
 
-def limiter(name: str) -> AsyncLimiter:
+def limiter(name: str, rate: str | None = None) -> AsyncLimiter:
     """The limiter for `name`, one for each event loop.
 
     aiolimiter warns (and misbehaves) when a limiter is shared across loops, which
@@ -33,5 +38,12 @@ def limiter(name: str) -> AsyncLimiter:
     key = (name, id(asyncio.get_running_loop()))
     found = _limiters.get(key)
     if found is None:
-        found = _limiters[key] = AsyncLimiter(*_RATES[name])
+        found = _limiters[key] = AsyncLimiter(*_RATES[rate or name])
     return found
+
+
+def site_limiter(host: str) -> AsyncLimiter:
+    """The limiter for downloads from a site, which it shares with the site's API."""
+    if host in _BY_SITE:
+        return limiter(_BY_SITE[host])
+    return limiter(host, rate="site")

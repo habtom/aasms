@@ -71,21 +71,19 @@ class Settings(BaseSettings):
     # Papers the full-text screening and the classification work on at the same time
     full_text_concurrency: int = Field(default=3, ge=1, le=50)
 
-    # Open-access PDF retrieval
+    # Free copies of the papers' PDFs (see pdf_retrieval_service.py)
     # Unpaywall requires a contact email; the other open services are told it, too.
     oa_contact_email: str = ""
     # Free, from openalex.org/settings/api. Since 2026 OpenAlex answers only a few calls
-    # a day without a key. Used for open-access PDFs and for snowballing.
+    # a day without a key, and hands out the PDFs of its own archive only with one: 100 a
+    # day for free. Also used for snowballing.
     openalex_api_key: str = ""
     # Optional; without it Semantic Scholar shares one throttled pool with
     # every anonymous caller and answers 429 for most batch lookups.
     semantic_scholar_api_key: str = ""
     pdf_retrieval_timeout_seconds: float = 30.0
     pdf_retrieval_max_mb: int = 50
-
-    # Publisher APIs, all optional. Each resolver is skipped unless its key is
-    # set, and only ever runs for records that belong to that publisher.
-    # One Elsevier key (dev.elsevier.com) covers both the Scopus Search API
+    # Optional. One Elsevier key (dev.elsevier.com) covers both the Scopus Search API
     # (title -> DOI lookup) and the ScienceDirect Article Retrieval API, which
     # serves the PDF for open-access articles.
     elsevier_api_key: str = Field(
@@ -95,15 +93,6 @@ class Settings(BaseSettings):
     # articles: the API ignores IP-based entitlement, so the campus network or
     # VPN does not help without it.
     elsevier_inst_token: str = ""
-    # IEEE Xplore metadata API key from developer.ieee.org.
-    ieee_api_key: str = ""
-    # The ACM DL has no public API. Paste the Cookie header of a logged-in
-    # dl.acm.org session to fetch articles your institution subscribes to;
-    # without it only ACM Open (free) articles can be downloaded.
-    acm_dl_cookie: str = ""
-    # Cloudflare ties that cookie to the browser it was issued to, so send the
-    # same User-Agent string (copy it from the same request as the cookie).
-    acm_dl_user_agent: str = ""
 
     # E2E test mode — uses FakeProvider instead of real LLM APIs
     e2e_test_mode: bool = False

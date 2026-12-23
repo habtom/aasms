@@ -104,8 +104,6 @@ async def setup_report() -> dict[str, Any]:
             "openalex": bool(settings.openalex_api_key),
             "semantic_scholar": bool(settings.semantic_scholar_api_key),
             "elsevier": bool(settings.elsevier_api_key),
-            "ieee": bool(settings.ieee_api_key),
-            "acm": bool(settings.acm_dl_cookie),
         },
     }
 

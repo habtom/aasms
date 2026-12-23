@@ -26,7 +26,7 @@ def test_routes_mounted():
         "/api/process-import",
         "/api/import/process-batch-stream",
         "/api/retrieve-pdf",
-        "/api/resolve-pdf-url",
+        "/api/match-pdf",
     ]
 
     for route in expected_routes:
