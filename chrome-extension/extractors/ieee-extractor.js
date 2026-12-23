@@ -2,7 +2,7 @@
 
 class IEEEExtractor extends BaseExtractor {
   canHandle() {
-    return this.url.includes('ieeexplore.ieee.org');
+    return this.isOn('ieeexplore.ieee.org');
   }
 
   extractMetadata() {
@@ -88,6 +88,13 @@ class IEEEExtractor extends BaseExtractor {
       }
     }
 
+    // By the number of the document, when the page says nothing of the PDF
+    const number = this.url.match(/\/document\/(\d+)|arnumber=(\d+)/);
+    if (!metadata.pdfUrl && number) {
+      const path = `/stamp/stamp.jsp?tp=&arnumber=${number[1] || number[2]}`;
+      metadata.pdfUrl = new URL(path, this.url).href;
+    }
+
     metadata.sourceCategory = 'FORMAL';
     metadata.sourceType = 'PDF';
 
@@ -171,8 +178,8 @@ class IEEEExtractor extends BaseExtractor {
               }
 
               // PDF URL
-              // We prioritize pdfUrl (stamp.jsp) because it handles the authentication redirection flow.
-              // We have updated the content script to parse the wrapper HTML if encountered.
+              // The page with the PDF in a frame (stamp.jsp) comes first, since it takes care of
+              // the access through a library; the content script finds the PDF in it
               if (jsonObj.pdfUrl) {
                 metadata.pdfUrl = new URL(jsonObj.pdfUrl, this.url).href;
               } else if (jsonObj.pdfPath) {

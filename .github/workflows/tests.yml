@@ -304,7 +304,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Click through the app in a browser
         # The Playwright tests of the frontend against the running containers, still with
-        # the fake models: a whole calibration, imports, reading papers, analysis pages
+        # the fake models: a whole calibration, imports, reading papers, analysis pages.
+        # Chrome loads no extension from a folder, so ours is tested in Chromium
         working-directory: frontend
         env:
           E2E_BASE_URL: http://localhost:3000
@@ -312,6 +313,7 @@ jobs:
         run: |
           set -o pipefail
           npm ci --no-audit --no-fund
+          npx playwright install chromium
           NO_COLOR=1 npx playwright test 2>&1 | tee ../browser.log
       - name: Lose a study and put it back from a backup
         run: |

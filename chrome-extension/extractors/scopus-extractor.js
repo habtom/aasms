@@ -2,7 +2,7 @@
 
 class ScopusExtractor extends BaseExtractor {
     canHandle() {
-        return this.url.includes('scopus.com');
+        return this.isOn('scopus.com');
     }
 
     extractMetadata() {

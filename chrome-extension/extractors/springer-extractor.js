@@ -2,7 +2,7 @@
 
 class SpringerExtractor extends BaseExtractor {
   canHandle() {
-    return this.url.includes('link.springer.com');
+    return this.isOn('link.springer.com');
   }
   
   extractMetadata() {

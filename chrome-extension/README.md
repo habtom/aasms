@@ -1,205 +1,51 @@
 # SMS Assistant Chrome Extension
 
-A Chrome extension for adding research sources to Systematic Mapping Studies directly from academic databases and web pages.
+For the paper that is open in the browser: is it in the study, and does it have its PDF? One click attaches the PDF, with your own access to the library, or adds the paper with its metadata. Web pages and blog posts can be added as well (grey literature).
 
-## Features
+## Install
 
-- 🔍 **Smart Metadata Extraction**: Automatically extracts title, authors, venue, DOI, abstract, and more
-- 📚 **Multi-Source Support**: Works with ACM, IEEE, arXiv, Springer, ScienceDirect, and generic web pages
-- 📄 **PDF Download**: Automatically downloads and uploads PDFs (when available)
-- ⚡ **Quick Access**: Recently used studies appear first
-- 🎯 **Simple Workflow**: One-click source addition with metadata preview
+1. Open `chrome://extensions/` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and select this folder, `chrome-extension`.
+3. Pin the extension: the puzzle icon in the toolbar, then the pin.
 
-## Installation
+It needs Chrome 123 or later and the app at `http://localhost:3000`. After an update of the tool, click the refresh arrow of the extension on `chrome://extensions/`.
 
-### Development Mode
+## Attach the PDFs that are missing
 
-1. Open Chrome and navigate to `chrome://extensions/`
-2. Enable "Developer mode" (toggle in top-right corner)
-3. Click "Load unpacked"
-4. Select the `chrome-extension` directory
-5. The extension icon should appear in your toolbar
+1. In the app, open **Sources → Needs PDF → Get the PDFs**. The list at the bottom has a link to the page of each paper.
+2. Open a paper. Where it is not free, sign in through your library, or use its network or VPN.
+3. Click the extension, then **Attach the PDF**. It remembers the study for the next paper.
 
-### Prerequisites
+The app checks that the title or DOI of the paper is on the first pages of the PDF. If not, the extension says what the PDF looks like, and attaches it only when you say so.
 
-- Chrome browser (version 88+)
-- SMS Assistant backend running at `http://localhost:3000`
+**When a site does not hand out the PDF**, open the PDF itself in the browser and click the extension there. It finds out which paper of the study the PDF is. And there is always the upload of many saved PDFs at once, on the same page of the app.
 
-## Usage
+Take the papers one by one: libraries do not allow downloading in bulk, and some stop the access of a whole institution for it.
 
-1. **Navigate to a research paper page** (e.g., ACM Digital Library, IEEE Xplore, arXiv, or any blog/article)
+## Where it works
 
-2. **Click the extension icon** in your browser toolbar
+| Pages | Read by |
+|-------|---------|
+| ACM Digital Library, IEEE Xplore, arXiv, SpringerLink, ScienceDirect, Scopus, also through the proxy of a library | a reader of its own for each |
+| Every other library or repository that describes its papers for Google Scholar (`citation_title` and the like) | `paper-extractor.js` |
+| Any other web page | `website-extractor.js`, with the text of the page |
+| A PDF in the browser's viewer | the app, by the DOI or title on its first pages |
 
-3. **Review extracted metadata**: The extension will automatically extract:
-   - Title
-   - Authors
-   - Venue/Publisher
-   - Publication date
-   - DOI (if available)
-   - Abstract
-   - Keywords
-   - PDF link (if available)
+The extension puts its scripts into a page when you click it, and never before.
 
-4. **Select target study**: Choose from recently used studies or search all studies
+## How it is built
 
-5. **Click "Add to Study"**: The extension will:
-   - Download the PDF (if available)
-   - Upload the source with metadata to your selected study
-   - Show a success message
+No build step. `popup/popup.js` is the window and puts the scripts into the page; `content/content-script.js` reads the page with the first of the `extractors/` that knows it, and fetches the PDF as the page would; `background/service-worker.js` talks to the app, and fetches PDFs that lie on another site than their page.
 
-6. **Done!** The extension will automatically close after 2 seconds
+**A reader for another site** is a class in `extractors/` with `canHandle()` and `extractMetadata()`; see `springer-extractor.js`. Add it to the list in `extractors/index.js`, before `PaperExtractor`, and to `PAGE_SCRIPTS` in `popup/popup.js`.
 
-## Supported Sites
+## Test
 
-### Academic Databases (Custom Extractors)
-- **ACM Digital Library** (dl.acm.org)
-- **IEEE Xplore** (ieeexplore.ieee.org)
-- **arXiv** (arxiv.org)
-- **Springer Link** (link.springer.com)
-- **ScienceDirect** (sciencedirect.com)
+`frontend/e2e/extension.spec.ts` loads the extension into Chromium and uses it on pages built like those of IEEE, ACM and others, against an app in test mode:
 
-### Generic Sites (Fallback Extractor)
-- Blogs and articles with standard meta tags
-- Sites using OpenGraph or schema.org markup
-- Any webpage with extractable metadata
-
-## Architecture
-
-```
-chrome-extension/
-├── manifest.json              # Extension configuration
-├── popup/                     # User interface
-│   ├── popup.html            # Popup layout
-│   ├── popup.js              # Popup logic
-│   └── popup.css             # Popup styles
-├── background/                # Background processing
-│   └── service-worker.js     # API calls & PDF download
-├── content/                   # Page integration
-│   └── content-script.js     # Metadata extraction coordination
-├── extractors/                # Metadata extractors
-│   ├── base-extractor.js     # Base class
-│   ├── acm-extractor.js      # ACM-specific
-│   ├── ieee-extractor.js     # IEEE-specific
-│   ├── arxiv-extractor.js    # arXiv-specific
-│   ├── springer-extractor.js # Springer-specific
-│   ├── sciencedirect-extractor.js # ScienceDirect-specific
-│   ├── generic-extractor.js  # Fallback for any site
-│   └── index.js              # Extractor router
-└── utils/                     # Utility functions
-    ├── api.js                # Backend API communication
-    ├── storage.js            # Chrome storage wrapper
-    └── pdf-handler.js        # PDF detection & download
+```bash
+cd frontend && npx playwright install chromium
+E2E_BASE_URL=http://localhost:3000 npx playwright test e2e/extension.spec.ts
 ```
 
-## Development
-
-### Adding a New Site Extractor
-
-1. Create a new file in `extractors/` (e.g., `springer-extractor.js`)
-2. Extend the `BaseExtractor` class
-3. Implement `canHandle()` and `extractMetadata()` methods
-4. Add to the manifest.json content_scripts array
-5. Add to the extractors list in `extractors/index.js`
-
-Example:
-
-```javascript
-class MyExtractor extends BaseExtractor {
-  canHandle() {
-    return this.url.includes('mysite.com');
-  }
-  
-  extractMetadata() {
-    const metadata = super.extractMetadata();
-    metadata.title = this.getText('h1.article-title');
-    metadata.authors = this.getAllText('.author-name');
-    // ... extract other fields
-    return metadata;
-  }
-}
-```
-
-### Testing
-
-1. Make changes to the extension code
-2. Go to `chrome://extensions/`
-3. Click the refresh icon on the SMS Assistant extension card
-4. Test on various academic sites and blogs
-5. Check the browser console for errors (F12 → Console)
-
-### Debugging
-
-- **Content Script Logs**: Open DevTools on the page (F12) → Console tab
-- **Popup Logs**: Right-click extension icon → Inspect popup → Console tab
-- **Background Logs**: Go to `chrome://extensions/` → Click "service worker" link → Console tab
-
-## API Integration
-
-The extension communicates with the SMS Assistant backend at `http://localhost:3000`.
-
-### Endpoints Used
-
-- `GET /api/studies` - Fetch all studies
-- `POST /api/studies/{id}/sources/add` - Add source with metadata and PDF
-
-### Data Format
-
-The extension sends a FormData object with:
-- `sourceType`: "PDF" or "URL"
-- `file`: PDF blob (when type is "PDF")
-- `metadata`: JSON string with:
-  - title, authors, venue, publicationDate
-  - doi, abstract, keywords
-  - sourceCategory ("FORMAL" or "GREY")
-
-## Limitations
-
-- **PDF Access**: Some PDFs require institutional access or authentication
-- **Paywall Content**: Extension cannot bypass paywalls
-- **Dynamic Sites**: Some JavaScript-heavy sites may not be fully supported
-- **Rate Limiting**: Respect site rate limits when extracting metadata
-
-## Future Enhancements
-
-- [ ] Batch import from multiple tabs
-- [ ] Duplicate detection before adding
-- [ ] Custom metadata editing before saving
-- [ ] Support for more academic databases
-- [ ] Firefox compatibility
-- [ ] Offline mode with queue
-
-## Troubleshooting
-
-### Extension doesn't work on a page
-
-1. Refresh the page
-2. Check if backend is running (`http://localhost:3000`)
-3. Open DevTools console (F12) for error messages
-
-### No studies appear in dropdown
-
-1. Make sure backend is running
-2. Create at least one study in the web interface
-3. Check browser console for API errors
-
-### PDF download fails
-
-1. This is normal for paywalled content
-2. Metadata will still be saved
-3. You can manually upload the PDF later
-
-### "Failed to communicate with page" error
-
-1. Reload the page
-2. Reload the extension (chrome://extensions/)
-3. Check if the site blocks content scripts
-
-## License
-
-Part of the SMS Assistant project.
-
-
-
-
-
+Real sites change, so before a study needs it, try one paper of each library by hand: does the window show the right title and DOI, and does **Attach the PDF** work once you are signed in? When it does not, the messages in the console of the window (right-click on it, **Inspect**) and of the background part (**service worker** on `chrome://extensions/`) say more.

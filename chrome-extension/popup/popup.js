@@ -1,530 +1,273 @@
-// Popup script for SMS Assistant
+// The window of the extension: the study, the paper on the page, and what can be done with it.
 
-// State
-let extractedMetadata = null;
-let allStudies = [];
-let recentStudies = [];
-let currentDuplicateSource = null;
+const APP = 'http://localhost:3000';
 
-// DOM elements
-const loadingState = document.getElementById('loadingState');
-const errorState = document.getElementById('errorState');
-const mainForm = document.getElementById('mainForm');
-const successState = document.getElementById('successState');
-const studySelect = document.getElementById('studySelect');
-const addBtn = document.getElementById('addBtn');
-const attachBtn = document.getElementById('attachBtn');
-const cancelBtn = document.getElementById('cancelBtn');
-const retryBtn = document.getElementById('retryBtn');
-const doneBtn = document.getElementById('doneBtn');
+// What reads a page. It goes into a page when the person clicks the extension, not before.
+const PAGE_SCRIPTS = [
+  'utils/schema.js',
+  'utils/readability.js',
+  'utils/dompurify.js',
+  'extractors/base-extractor.js',
+  'extractors/acm-extractor.js',
+  'extractors/ieee-extractor.js',
+  'extractors/arxiv-extractor.js',
+  'extractors/springer-extractor.js',
+  'extractors/sciencedirect-extractor.js',
+  'extractors/scopus-extractor.js',
+  'extractors/paper-extractor.js',
+  'extractors/website-extractor.js',
+  'extractors/index.js',
+  'content/content-script.js',
+];
 
-// Initialize popup
-async function init() {
+const $ = (id) => document.getElementById(id);
+const study = $('study');
+
+/** The tab that the person was looking at. */
+let tab;
+/** What it holds: { metadata } of a page on a paper, or { isPdf, url } for the PDF itself. */
+let page;
+/** The paper of the study: { id, title } */
+let paper = null;
+/** Counts the looks into a study, since another one may be chosen before the answer is there. */
+let looks = 0;
+
+async function start() {
+  tab = await lookedAt();
+  const [read, studies] = await Promise.all([readPage(), ask('studies')]);
+  page = read;
+  if (studies.length === 0) throw new Error('There is no study yet: create one in the app first.');
+  const { recentStudies: recent = [] } = await chrome.storage.local.get('recentStudies');
+  const place = ({ id }) => (recent.findIndex((r) => r.id === id) + 1 || Infinity);
+  studies.sort((a, b) => place(a) - place(b) || 0);
+  const known = studies.length === 1 || place(studies[0]) < Infinity;
+  study.replaceChildren(
+    ...(known ? [] : [new Option('Choose a study', '')]),
+    ...studies.map(({ id, title }) => new Option(title, id)),
+  );
+  showPage();
+  $('loading').hidden = true;
+  $('form').hidden = false;
+  await look();
+}
+
+/** The active tab. A test opens this window in a tab of its own and names the other one. */
+async function lookedAt() {
+  const named = Number(new URLSearchParams(location.search).get('tab'));
+  if (named) return chrome.tabs.get(named);
+  return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+}
+
+/** Asks the background part. What went wrong is thrown, in words for a person. */
+async function ask(action, data) {
+  const reply = await chrome.runtime.sendMessage({ action, ...data });
+  if (!reply) throw new Error('The extension did not answer. Click it again.');
+  if (reply.error) throw Object.assign(new Error(reply.error), { doubt: reply.doubt });
+  return reply.result;
+}
+
+async function readPage() {
+  const askPage = () => chrome.tabs.sendMessage(tab.id, { action: 'readPage' }).catch(() => null);
+  let reply = await askPage();
+  if (!reply) {
+    const target = { tabId: tab.id };
+    await chrome.scripting.executeScript({ target, files: PAGE_SCRIPTS }).catch(() => null);
+    reply = await askPage();
+  }
+  if (reply?.error) throw new Error(`This page could not be read: ${reply.error}`);
+  if (reply) return reply;
+  // The browser's viewer may let no script in, but its PDF has an address
+  if (/^https?:.*\.pdf($|[?#])/i.test(tab.url || '')) return { isPdf: true, url: tab.url };
+  throw new Error('An extension cannot read this page. Open the page of a paper, or its PDF.');
+}
+
+function showPage() {
+  const about = page.metadata;
+  $('title').textContent = about ? about.title || 'A page without a title' : 'The PDF in this tab';
+  if (!about) return;
+  const authors = about.authors || [];
+  $('byline').textContent = [
+    authors.length > 3 ? `${authors[0]} and ${authors.length - 1} others` : authors.join(', '),
+    about.venue,
+    about.publicationDate,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  $('doi').textContent = about.doi ? `DOI ${about.doi}` : '';
+  const facts = {
+    Kind: `${about.sourceType || 'WEBPAGE'}, ${about.sourceCategory || 'GREY'}`,
+    PDF: about.pdfUrl || 'no link to one',
+    Authors: authors.join(', '),
+    Keywords: (about.keywords || []).join(', '),
+    Abstract: about.abstract,
+  };
+  for (const [name, value] of Object.entries(facts)) {
+    if (!value) continue;
+    const term = document.createElement('dt');
+    const text = document.createElement('dd');
+    term.textContent = name;
+    text.textContent = value;
+    $('facts').append(term, text);
+  }
+  $('more').hidden = false;
+}
+
+function say(text, tone = '') {
+  $('status').textContent = text;
+  $('status').dataset.tone = tone;
+  $('status').hidden = !text;
+}
+
+/** What the study has of this paper, and what can be done about it. */
+async function look() {
+  const now = ++looks;
+  const studyId = study.value;
+  paper = null;
+  for (const id of ['attach', 'add', 'links']) $(id).hidden = true;
+  if (!studyId) return say('Choose the study that this belongs to.');
+  say(page.isPdf ? 'Reading the PDF…' : 'Looking in the study…');
   try {
-    // Show loading state
-    showState('loading');
-
-    // Run extraction and study fetching in parallel
-    const [metadataResult, studiesResult] = await Promise.all([
-      extractMetadata(),
-      fetchStudies()
-    ]);
-
-    if (!metadataResult.success) {
-      showError(metadataResult.error || 'Failed to extract metadata');
-      return;
-    }
-
-    if (!studiesResult.success) {
-      showError(studiesResult.error || 'Failed to fetch studies');
-      return;
-    }
-
-    // Store results
-    extractedMetadata = metadataResult.metadata;
-    allStudies = studiesResult.studies;
-
-    // Load recent studies from storage
-    await loadRecentStudies();
-
-    // Populate studies dropdown
-    populateStudiesDropdown();
-
-    // Display metadata
-    displayMetadata(extractedMetadata);
-
-    // Show main form
-    showState('main');
-
+    const found = page.isPdf ? await identified(studyId) : await inStudy(studyId);
+    if (now !== looks) return;
+    paper = found.paper;
+    say(found.says, found.tone);
+    $('attach').textContent = 'Attach the PDF';
+    $('attach').hidden = !found.attach;
+    $('attach').dataset.sure = found.sure ? 'yes' : '';
+    $('add').textContent = found.paper ? 'Add as another paper' : 'Add to the study';
+    $('add').hidden = !found.add;
   } catch (error) {
-    console.error('Initialization error:', error);
-    showError('An unexpected error occurred');
+    if (now === looks) say(error.message, 'bad');
   }
 }
 
-/**
- * Extract metadata from the current tab
- */
-async function extractMetadata() {
-  return new Promise((resolve) => {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (tabs.length === 0) {
-        resolve({ success: false, error: 'No active tab found' });
-        return;
-      }
-
-      const tab = tabs[0];
-
-      // Send message to content script
-      chrome.tabs.sendMessage(
-        tab.id,
-        { action: 'extractMetadata' },
-        (response) => {
-          if (chrome.runtime.lastError) {
-            resolve({
-              success: false,
-              error: 'Failed to communicate with page. Try reloading the page.'
-            });
-            return;
-          }
-
-          resolve(response || { success: false, error: 'No response from content script' });
-        }
-      );
-    });
-  });
-}
-
-/**
- * Fetch studies from backend via service worker
- */
-async function fetchStudies() {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage(
-      { action: 'fetchStudies' },
-      (response) => {
-        if (chrome.runtime.lastError) {
-          resolve({ success: false, error: chrome.runtime.lastError.message });
-          return;
-        }
-
-        resolve(response || { success: false, error: 'No response from service worker' });
-      }
-    );
-  });
-}
-
-/**
- * Load recent studies from chrome.storage
- */
-async function loadRecentStudies() {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(['recentStudies'], (result) => {
-      recentStudies = result.recentStudies || [];
-
-      // Filter out expired (> 24 hours)
-      const now = Date.now();
-      recentStudies = recentStudies.filter(s => {
-        return (now - s.lastUsed) < (24 * 60 * 60 * 1000);
-      });
-
-      // Sort by most recent
-      recentStudies.sort((a, b) => b.lastUsed - a.lastUsed);
-
-      resolve();
-    });
-  });
-}
-
-/**
- * Populate studies dropdown
- */
-function populateStudiesDropdown() {
-  // Clear existing options (except placeholder)
-  studySelect.innerHTML = '<option value="">Choose a study...</option>';
-
-  if (allStudies.length === 0) {
-    const option = document.createElement('option');
-    option.value = '';
-    option.textContent = 'No studies found';
-    option.disabled = true;
-    studySelect.appendChild(option);
-    return;
+/** For the PDF itself: which paper of the study it is. */
+async function identified(studyId) {
+  const { url } = page;
+  const match = await ask('identify', { studyId, tabId: tab.id, url });
+  if (!match.paper) {
+    const heading = match.heading ? ` It begins: “${match.heading}”` : '';
+    return { paper: null, says: `This PDF is none of the study's papers.${heading}` };
   }
-
-  // Add recent studies first (if any)
-  if (recentStudies.length > 0) {
-    const recentGroup = document.createElement('optgroup');
-    recentGroup.label = 'Recently Used';
-
-    recentStudies.slice(0, 5).forEach(recent => {
-      const study = allStudies.find(s => s.id === recent.id);
-      if (study) {
-        const option = document.createElement('option');
-        option.value = study.id;
-        option.textContent = study.title;
-        recentGroup.appendChild(option);
-      }
-    });
-
-    studySelect.appendChild(recentGroup);
-  }
-
-  // Add all studies
-  const allGroup = document.createElement('optgroup');
-  allGroup.label = 'All Studies';
-
-  allStudies.forEach(study => {
-    const option = document.createElement('option');
-    option.value = study.id;
-    option.textContent = study.title;
-    allGroup.appendChild(option);
-  });
-
-  studySelect.appendChild(allGroup);
-}
-
-/**
- * Validate metadata for required fields
- * @param {Object} metadata - Metadata object
- * @returns {Object} Validation result with valid flag and issues array
- */
-function validateMetadata(metadata) {
-  const issues = [];
-
-  if (!metadata.title || metadata.title.trim().length === 0) {
-    issues.push('Title is required');
-  }
-
-  if (!metadata.authors || metadata.authors.length === 0) {
-    issues.push('At least one author is required');
-  }
-
+  $('title').textContent = match.paper.title;
+  const known = standing({ ...match.paper, needsPdf: !match.paper.hasPdf });
+  if (known) return { paper: match.paper, ...known };
+  const by = { doi: 'its DOI', title: 'its title', similar: 'a similar title', file: 'its name' };
   return {
-    valid: issues.length === 0,
-    issues: issues
+    paper: match.paper,
+    says: `This PDF is a paper of the study, by ${by[match.by]}.${match.note ? ` ${match.note}` : ''}`,
+    tone: match.sure ? 'todo' : 'ask',
+    attach: true,
+    // The person sees which paper it is taken for
+    sure: true,
   };
 }
 
-/**
- * Display extracted metadata
- */
-function displayMetadata(metadata) {
-  // Title
-  document.getElementById('metaTitle').textContent = metadata.title || '—';
-
-  // Authors
-  if (metadata.authors && metadata.authors.length > 0) {
-    document.getElementById('metaAuthors').textContent = metadata.authors.join(', ');
-  } else {
-    document.getElementById('metaAuthors').textContent = '—';
+/** For a page about a paper. */
+async function inStudy(studyId) {
+  const { metadata } = page;
+  if (!metadata.title) return { paper: null, says: 'This page names no paper.' };
+  const found = await ask('find', { studyId, metadata });
+  if (!found.exists) return { paper: null, says: 'Not in this study yet.', add: true };
+  const { source, otherDoi } = found;
+  // Found by a DOI on the page, which may be that of a paper it cites
+  const as = letters(source.title) === letters(metadata.title) ? '' : ` as “${source.title}”`;
+  const known = standing(found, as);
+  if (known) return { paper: source, ...known };
+  const other = otherDoi
+    ? ` It has the same title but another DOI there (${otherDoi}), as a preprint and its published version have.`
+    : '';
+  if (!metadata.pdfUrl) {
+    return {
+      paper: source,
+      says: `In this study${as}, without its PDF.${other} This page has no link to one: open the PDF itself, then click the extension there.`,
+      tone: 'todo',
+      add: Boolean(otherDoi),
+    };
   }
+  return {
+    paper: source,
+    says: `In this study${as}, without its PDF.${other}`,
+    tone: otherDoi || as ? 'ask' : 'todo',
+    attach: true,
+    add: Boolean(otherDoi),
+  };
+}
 
-  // Venue
-  document.getElementById('metaVenue').textContent = metadata.venue || '—';
+const letters = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-  // Date
-  document.getElementById('metaDate').textContent = metadata.publicationDate || '—';
+/** Papers of the study that need nothing. */
+function standing({ excluded, needsPdf }, as = '') {
+  if (excluded) return { says: `In this study${as}, but excluded: it needs no PDF.` };
+  if (!needsPdf) return { says: `In this study${as}, with its PDF.`, tone: 'good' };
+  return null;
+}
 
-  // DOI
-  document.getElementById('metaDoi').textContent = metadata.doi || '—';
-
-  // PDF Status
-  const pdfElem = document.getElementById('metaPdf');
-  if (metadata.hasPDF) {
-    pdfElem.innerHTML = '<span class="badge badge-success">PDF Found</span>';
-  } else {
-    pdfElem.innerHTML = '<span class="badge badge-warning">No PDF</span>';
-  }
-
-  // Source Type
-  document.getElementById('metaType').textContent = metadata.sourceType || 'WEBPAGE';
-
-  // Source Category
-  const category = metadata.sourceCategory || 'GREY';
-  document.getElementById('metaCategory').textContent = category;
-
-  // Abstract (if available)
-  if (metadata.abstract) {
-    document.getElementById('abstractSection').classList.remove('hidden');
-    document.getElementById('metaAbstract').textContent = metadata.abstract;
-  }
-
-  // Validate and show/hide warning
-  const validation = validateMetadata(metadata);
-  const validationWarning = document.getElementById('validation-warning');
-
-  if (!validation.valid) {
-    addBtn.disabled = true;
-    addBtn.title = validation.issues.join(', ');
-    validationWarning.textContent = '⚠️ ' + validation.issues.join(', ');
-    validationWarning.classList.remove('hidden');
-  } else {
-    addBtn.disabled = false;
-    addBtn.title = '';
-    validationWarning.classList.add('hidden');
+/** Does what a button says, with the button showing that it works. */
+async function work(button, words, act) {
+  const label = button.textContent;
+  const buttons = [$('attach'), $('add'), study];
+  for (const control of buttons) control.disabled = true;
+  button.textContent = words;
+  try {
+    const says = await act(study.value);
+    await remember(study.value);
+    for (const id of ['attach', 'add']) $(id).hidden = true;
+    say(says, 'good');
+    await sayWhatIsLeft(study.value);
+  } catch (error) {
+    button.textContent = label;
+    say(error.message, error.doubt ? 'ask' : 'bad');
+    if (error.doubt) {
+      button.textContent = 'Attach it anyway';
+      button.dataset.sure = 'yes';
+    }
+  } finally {
+    for (const control of buttons) control.disabled = false;
   }
 }
 
-/**
- * Show a specific state
- */
-function showState(state) {
-  loadingState.classList.add('hidden');
-  errorState.classList.add('hidden');
-  mainForm.classList.add('hidden');
-  successState.classList.add('hidden');
+$('attach').addEventListener('click', ({ currentTarget: button }) =>
+  work(button, 'Fetching the PDF…', async (studyId) => {
+    const url = page.isPdf ? page.url : page.metadata.pdfUrl;
+    const sure = button.dataset.sure === 'yes';
+    await ask('attach', { studyId, sourceId: paper.id, tabId: tab.id, url, sure });
+    return 'The PDF is stored.';
+  }),
+);
 
-  switch (state) {
-    case 'loading':
-      loadingState.classList.remove('hidden');
-      break;
-    case 'error':
-      errorState.classList.remove('hidden');
-      break;
-    case 'main':
-      mainForm.classList.remove('hidden');
-      break;
-    case 'success':
-      successState.classList.remove('hidden');
-      break;
-  }
+$('add').addEventListener('click', ({ currentTarget: button }) =>
+  work(button, 'Adding…', async (studyId) => {
+    const { hadPdf } = await ask('add', { studyId, tabId: tab.id, metadata: page.metadata });
+    return hadPdf ? 'Added, with its PDF.' : 'Added, without a PDF.';
+  }),
+);
+
+/** The way to the next one. */
+async function sayWhatIsLeft(studyId) {
+  const papers = await ask('missing', { studyId }).catch(() => 0);
+  if (papers === 0) return;
+  $('missing').textContent = `${papers} ${papers === 1 ? 'PDF is' : 'PDFs are'} still missing: open the list`;
+  $('missing').href = `${APP}/studies/${studyId}/sources/pdfs`;
+  $('links').hidden = false;
 }
 
-/**
- * Show error message
- */
-function showError(message) {
-  document.querySelector('.error-message').textContent = message;
-  showState('error');
-}
-
-
-
-// Watch for manual selection change if already loaded
-studySelect.addEventListener('change', () => {
-  const studyId = studySelect.value;
-  addBtn.disabled = !studyId;
-  attachBtn.classList.add('hidden');
-  addBtn.classList.remove('hidden');
-  document.getElementById('validation-warning').classList.add('hidden'); // Clear previous warnings
-
-  if (studyId) {
-    checkDuplicate(studyId);
-  }
+$('missing').addEventListener('click', (event) => {
+  event.preventDefault();
+  chrome.tabs.create({ url: event.currentTarget.href });
 });
 
-/**
- * Check if source already exists in study
- */
-async function checkDuplicate(studyId) {
-  if (!extractedMetadata || !extractedMetadata.title) return;
-
-  try {
-    const response = await new Promise((resolve) => {
-      chrome.runtime.sendMessage(
-        {
-          action: 'checkDuplicate',
-          data: {
-            studyId,
-            metadata: extractedMetadata
-          }
-        },
-        resolve
-      );
-    });
-
-    const validationWarning = document.getElementById('validation-warning');
-
-    if (response && response.exists) {
-      currentDuplicateSource = response.source;
-
-      // Update UI for duplicate
-      addBtn.classList.add('hidden');
-
-      // If needs PDF (or always allow attaching additional info if we want, but sticking to PDF for now)
-      validationWarning.innerHTML = `
-        <strong>Source already exists</strong> in "${response.source.studyTitle}".
-        ${response.needsPdf ? '<br>It is missing a PDF.' : ''}
-      `;
-      validationWarning.classList.remove('hidden');
-      validationWarning.classList.add('warning-message'); // Ensure class
-
-      // Show Attach PDF button
-      attachBtn.classList.remove('hidden');
-      attachBtn.textContent = 'Attach PDF to Existing Source';
-
-    } else {
-      currentDuplicateSource = null;
-      addBtn.classList.remove('hidden');
-      attachBtn.classList.add('hidden');
-      // Validation warning might be used by validateMetadata, so we don't clear it blindly unless it was ours
-      // But validateMetadata is called in displayMetadata, usually static. 
-      // We should re-run validation to be safe or just leave it if it's invalid.
-      // Re-running validation:
-      const validation = validateMetadata(extractedMetadata);
-      if (validation.valid) {
-        validationWarning.classList.add('hidden');
-      }
-    }
-
-  } catch (error) {
-    console.error('Error checking duplicate:', error);
-  }
-}
-
-/**
- * Add source to selected study
- */
-async function addSource() {
-  const studyId = studySelect.value;
-
-  if (!studyId) {
-    alert('Please select a study');
-    return;
-  }
-
-  // Disable button and show loading
-  addBtn.disabled = true;
-  addBtn.textContent = 'Adding...';
-
-  try {
-    // Send to service worker
-    const response = await new Promise((resolve) => {
-      chrome.runtime.sendMessage(
-        {
-          action: 'addSource',
-          data: {
-            studyId,
-            metadata: extractedMetadata
-          }
-        },
-        resolve
-      );
-    });
-
-    if (!response.success) {
-      throw new Error(response.error || 'Failed to add source');
-    }
-
-    // Update recent studies
-    await updateRecentStudies(studyId);
-
-    // Show success
-    showState('success');
-
-    // Auto-close after 2 seconds
-    setTimeout(() => {
-      window.close();
-    }, 2000);
-
-  } catch (error) {
-    console.error('Error adding source:', error);
-    alert(error.message || 'Failed to add source');
-
-    // Re-enable button
-    addBtn.disabled = false;
-    addBtn.textContent = 'Add to Study';
-  }
-}
-
-
-/**
- * Attach PDF to existing source
- */
-async function attachPdf() {
-  if (!currentDuplicateSource || !extractedMetadata.pdfUrl) {
-    alert('No PDF found to attach');
-    return;
-
-
-  }
-
-  const studyId = studySelect.value;
-
-  // Disable button and show loading
-  attachBtn.disabled = true;
-  attachBtn.textContent = 'Attaching PDF...';
-
-  try {
-    const response = await new Promise((resolve) => {
-      chrome.runtime.sendMessage(
-        {
-          action: 'attachPdf',
-          data: {
-            studyId,
-            sourceId: currentDuplicateSource.id,
-            pdfUrl: extractedMetadata.pdfUrl
-          }
-        },
-        resolve
-      );
-    });
-
-    if (!response.success) {
-      throw new Error(response.error || 'Failed to attach PDF');
-    }
-
-    await updateRecentStudies(studyId);
-    showState('success');
-    setTimeout(() => {
-      window.close();
-    }, 2000);
-
-  } catch (error) {
-    console.error('Error attaching PDF:', error);
-    alert(error.message || 'Failed to attach PDF');
-    attachBtn.disabled = false;
-    attachBtn.textContent = 'Attach PDF to Existing Source';
-  }
-}
-
-/**
- * Update recent studies in storage
- */
-async function updateRecentStudies(studyId) {
-  const study = allStudies.find(s => s.id === studyId);
-  if (!study) return;
-
-  // Remove existing entry
-  recentStudies = recentStudies.filter(s => s.id !== studyId);
-
-  // Add to front
-  recentStudies.unshift({
-    id: studyId,
-    title: study.title,
-    lastUsed: Date.now()
-  });
-
-  // Keep only 10
-  recentStudies = recentStudies.slice(0, 10);
-
-  // Save to storage
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ recentStudies }, resolve);
+/** The study is offered first the next time. */
+async function remember(id) {
+  const { recentStudies: recent = [] } = await chrome.storage.local.get('recentStudies');
+  await chrome.storage.local.set({
+    recentStudies: [{ id }, ...recent.filter((other) => other.id !== id)].slice(0, 10),
   });
 }
 
-// Event listeners
-// studySelect listener moved up to be with checkDuplicate logic logic
+study.addEventListener('change', look);
 
-addBtn.addEventListener('click', addSource);
-attachBtn.addEventListener('click', attachPdf);
-
-
-
-cancelBtn.addEventListener('click', () => {
-  window.close();
+start().catch((error) => {
+  $('loading').hidden = true;
+  say(error.message, 'bad');
 });
-
-retryBtn.addEventListener('click', () => {
-  init();
-});
-
-doneBtn.addEventListener('click', () => {
-  window.close();
-});
-
-// Initialize on load
-init();
-

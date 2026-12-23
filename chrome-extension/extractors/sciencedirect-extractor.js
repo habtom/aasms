@@ -1,9 +1,7 @@
 class ScienceDirectExtractor extends BaseExtractor {
   canHandle() {
-    const isMatch = this.url.includes('sciencedirect.com') ||
+    return this.isOn('sciencedirect.com') ||
       !!document.querySelector('meta[content*="ScienceDirect"]');
-    if (isMatch) console.log('ScienceDirectExtractor: matched');
-    return isMatch;
   }
 
   extractMetadata() {
@@ -173,14 +171,6 @@ class ScienceDirectExtractor extends BaseExtractor {
   }
 
   extractFromDOM(metadata) {
-    // 1. Check for S3 Direct Link in DOM
-    const s3Link = document.querySelector('a[href*="pdf.sciencedirectassets.com"], iframe[src*="pdf.sciencedirectassets.com"]');
-    if (s3Link) {
-      metadata.pdfUrl = s3Link.href || s3Link.src;
-      return;
-    }
-
-    // Fallback to meta tags and selectors
     metadata.title = this.getMeta('citation_title') || this.getText('h1.article-title');
 
     const authorMetas = document.querySelectorAll('meta[name="citation_author"]');
@@ -213,9 +203,12 @@ class ScienceDirectExtractor extends BaseExtractor {
       metadata.abstract = this.cleanText(abstractDiv.textContent);
     }
 
-    // PDF
+    // PDF: the file itself where the page names it
+    const file = document.querySelector('a[href*="pdf.sciencedirectassets.com"], iframe[src*="pdf.sciencedirectassets.com"]');
     const pdfMeta = this.getMeta('citation_pdf_url');
-    if (pdfMeta) {
+    if (file) {
+      metadata.pdfUrl = file.href || file.src;
+    } else if (pdfMeta) {
       metadata.pdfUrl = pdfMeta;
     } else {
       const link = document.querySelector('a[href*="/pdfft"]');

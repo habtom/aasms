@@ -2,7 +2,7 @@
 
 class ArXivExtractor extends BaseExtractor {
   canHandle() {
-    return this.url.includes('arxiv.org');
+    return this.isOn('arxiv.org');
   }
 
   extractMetadata() {

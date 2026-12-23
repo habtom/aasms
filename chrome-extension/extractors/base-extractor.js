@@ -6,6 +6,31 @@ class BaseExtractor {
     this.url = window.location.href;
   }
 
+  /**
+   * Whether the page is on this site, also when it was opened through a library, whose proxy
+   * puts its own name behind it: ieeexplore-ieee-org.eaccess.example.edu
+   * @param {string} site - Host name, for example 'ieeexplore.ieee.org'
+   * @returns {boolean}
+   */
+  isOn(site) {
+    const host = window.location.hostname;
+    return [host, host.replace(/-/g, '.')].some((name) => `.${name}.`.includes(`.${site}.`));
+  }
+
+  /**
+   * The DOI of the paper: from the address, as at ACM or Wiley, or from the page's tags.
+   * @returns {string|null}
+   */
+  paperDoi() {
+    const inAddress = window.location.pathname.match(/\/doi\/(?:[a-z]+\/)*(10\.\d{4,9}\/.+)$/i);
+    const doi = inAddress
+      ? decodeURIComponent(inAddress[1])
+      : this.getMeta('citation_doi') ||
+        this.getMeta('prism.doi') ||
+        this.getAttr('meta[name="dc.identifier" i][scheme="doi" i]', 'content') ||
+        '';
+    return doi.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '').replace(/\/$/, '') || null;
+  }
 
   /**
    * Extract metadata from JSON-LD structured data
@@ -139,6 +164,17 @@ class BaseExtractor {
   getMeta(name) {
     const elem = this.doc.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
     return elem ? elem.getAttribute('content') : null;
+  }
+
+  /**
+   * Helper: Get the contents of a meta tag that a page may have several of
+   * @param {string} name - Meta tag name
+   * @returns {Array<string>}
+   */
+  getMetas(name) {
+    return Array.from(this.doc.querySelectorAll(`meta[name="${name}"]`))
+      .map(el => this.cleanText(el.getAttribute('content')))
+      .filter(text => text.length > 0);
   }
 
   /**

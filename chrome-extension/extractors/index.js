@@ -12,8 +12,8 @@ function getExtractor() {
     ScienceDirectExtractor,
     ArXivExtractor,
     SpringerExtractor,
-    WebsiteExtractor, // Prefer WebsiteExtractor (Readability) for generic sites
-    GenericExtractor // Keep as ultimate fallback if needed
+    PaperExtractor, // Any other library or repository
+    WebsiteExtractor // Everything else, with the text of the page
   ];
 
   for (const ExtractorClass of extractors) {
@@ -24,8 +24,8 @@ function getExtractor() {
     }
   }
 
-  // Should never reach here since GenericExtractor always returns true
-  return new GenericExtractor();
+  // Not reached: WebsiteExtractor takes every page
+  return new WebsiteExtractor();
 }
 
 /**
