@@ -9,9 +9,10 @@ declare const chrome: { tabs: { query(of: object): Promise<{ id?: number; url?: 
 /**
  * The Chrome extension on pages built like those of the libraries. Chrome itself no longer
  * loads an extension from a folder, but Chromium does: Playwright's own, or E2E_CHROMIUM.
+ * Named by its path, since otherwise the browser of the other tests (E2E_CHROME) is taken.
  */
 const EXTENSION = path.resolve(__dirname, "../../chrome-extension");
-const CHROMIUM = process.env.E2E_CHROMIUM;
+const CHROMIUM = process.env.E2E_CHROMIUM ?? chromium.executablePath();
 
 const ROBOTS = { title: "Hierarchical Plans for Office Robots", doi: "10.1109/ICRA.2025.1" };
 const AGENTS = { title: "Agents That Plan Ahead", doi: "10.1145/1234567.1234568" };
@@ -66,10 +67,7 @@ const PAGES: Record<string, ReturnType<typeof html> | ReturnType<typeof pdf>> = 
 };
 
 test.describe("The Chrome extension", () => {
-  test.skip(
-    !CHROMIUM && !existsSync(chromium.executablePath()),
-    "needs Chromium: npx playwright install chromium",
-  );
+  test.skip(!existsSync(CHROMIUM), "needs Chromium: npx playwright install chromium");
   test.skip(
     ({ baseURL }) => baseURL !== "http://localhost:3000",
     "the extension knows the app at http://localhost:3000 only",
@@ -78,7 +76,7 @@ test.describe("The Chrome extension", () => {
   let context: BrowserContext;
   test.beforeEach(async () => {
     context = await chromium.launchPersistentContext("", {
-      ...(CHROMIUM ? { executablePath: CHROMIUM } : { channel: "chromium" }),
+      executablePath: CHROMIUM,
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
     });
     await context.route(/^https:/, (route) => {
