@@ -114,6 +114,14 @@ export default function SetupPage() {
                 </div>
               </div>
             ))}
+            {data?.checks.some((check) => check.fix?.includes("python-service/.env")) && (
+              <p className="border-t pt-4 text-sm text-muted-foreground">
+                <code>python-service/.env</code> is a text file in the folder of the tool, on the
+                computer that runs it. Create it if it is not there. Each setting is a line of its
+                own, such as <code>OA_CONTACT_EMAIL=&quot;you@example.org&quot;</code>. After a
+                change, run <code>./scripts/up.sh</code>, or restart the python service.
+              </p>
+            )}
           </CardContent>
         </Card>
 

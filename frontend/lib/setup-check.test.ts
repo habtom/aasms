@@ -127,6 +127,8 @@ describe("checks from the python service", () => {
     const checks = serviceChecks(report({ pdf_retrieval: { ...pdf_retrieval, openalex: false } }));
     expect(byId(checks, "citations").status).toBe("note");
     expect(byId(checks, "citations").fix).toMatch(/OPENALEX_API_KEY/);
+    // Both need the key, so neither says that it is the only one
+    expect(byId(checks, "citations").detail).not.toMatch(/nothing else/i);
     // Only what is missing is asked for
     expect(byId(checks, "pdf").status).toBe("note");
     expect(byId(checks, "pdf").fix).toMatch(/OPENALEX_API_KEY/);

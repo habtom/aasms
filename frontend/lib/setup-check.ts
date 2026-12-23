@@ -304,7 +304,7 @@ export function serviceChecks(report: ServiceReport | null): Check[] {
       (openalex
         ? "OpenAlex key set."
         : "No OpenAlex key. Without one, OpenAlex answers only a few calls a day, which is " +
-          "not enough for snowballing. Nothing else needs it.") +
+          "not enough for snowballing.") +
       (semantic_scholar
         ? " Semantic Scholar key set."
         : " Semantic Scholar works without a key, but is often busy then, and slower."),
