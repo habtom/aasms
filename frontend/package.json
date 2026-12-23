@@ -78,7 +78,7 @@
     "prisma": "^6.2.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5",
-    "@playwright/test": "^1.52.0",
+    "@playwright/test": "^1.63.0",
     "vitest": "^4.0.18"
   }
 }
